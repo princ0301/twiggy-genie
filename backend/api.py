@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import secrets
 import uuid
@@ -12,18 +13,21 @@ from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 
 from backend.auth import Principal, enforce_cookie_csrf, get_principal, revoke_session
 from backend.config import Settings, get_settings
-from backend.db import check_database, engine, get_db
+from backend.db import build_engine, check_database, get_db
 from backend.mcp_server import build_mcp_app, mcp
-from backend.ratelimit import SlidingWindowLimiter
+from backend.ratelimit import SlidingWindowLimiter, database_allow
 from backend.schemas import (
     AddressCreate,
     AddressList,
+    AddressSelectionRequest,
     LoginRequest,
+    MCPTokenRequest,
     ProfileInput,
     ProfilePatch,
     ProfileView,
@@ -36,6 +40,7 @@ from backend.service import (
     authenticate_member,
     create_eval_token,
     create_member_token,
+    issue_mcp_token,
     list_addresses,
     profile_view,
     select_address,
@@ -45,16 +50,109 @@ from backend.service import (
 LOGGER = logging.getLogger("twiggy")
 
 
+class BodyLimitExceeded(Exception):
+    pass
+
+
+class BodyLimitMiddleware:
+    """Bound selected request bodies before FastAPI parses them."""
+
+    def __init__(self, app, limits: dict[str, int]):
+        self.app = app
+        self.limits = limits
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("path") not in self.limits:
+            await self.app(scope, receive, send)
+            return
+        limit = self.limits[scope["path"]]
+        headers = {key.lower(): value for key, value in scope.get("headers", [])}
+        raw_length = headers.get(b"content-length")
+        if raw_length is not None:
+            try:
+                if int(raw_length) > limit:
+                    await self._too_large(send)
+                    return
+            except ValueError:
+                await self._bad_length(send)
+                return
+        seen = 0
+
+        async def limited_receive():
+            nonlocal seen
+            message = await receive()
+            if message.get("type") == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    raise BodyLimitExceeded
+            return message
+
+        try:
+            await self.app(scope, limited_receive, send)
+        except BodyLimitExceeded:
+            await self._too_large(send)
+
+    @staticmethod
+    async def _too_large(send) -> None:
+        body = b'{"error":{"code":"BODY_TOO_LARGE","message":"Request is too large."}}'
+        await send({"type": "http.response.start", "status": 413, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": body})
+
+    @staticmethod
+    async def _bad_length(send) -> None:
+        body = b'{"error":{"code":"INVALID_INPUT","message":"Invalid Content-Length."}}'
+        await send({"type": "http.response.start", "status": 400, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": body})
+
+
 def _principal_dependency(
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Principal:
-    return get_principal(request, db, audience=settings.jwt_audience, settings=settings)
+    try:
+        return get_principal(request, db, audience=settings.jwt_audience, settings=settings)
+    finally:
+        db.rollback()
+
+
+def _profile_principal(principal: Principal = Depends(_principal_dependency)) -> Principal:
+    if principal.channel != "member" or not principal.has_scope("profile"):
+        raise DomainError("FORBIDDEN", "This credential cannot modify profiles.", 403)
+    return principal
 
 
 def _request_id(request: Request) -> str:
-    return request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    value = request.headers.get("X-Request-ID", "")
+    if 1 <= len(value) <= 128 and all(char.isalnum() or char in "-_.:" for char in value):
+        return value
+    return str(uuid.uuid4())
+
+
+def _client_ip(request: Request, settings: Settings) -> str:
+    peer = request.client.host if request.client else "unknown"
+    try:
+        trusted = any(
+            ipaddress.ip_address(peer) in ipaddress.ip_network(cidr, strict=False)
+            for cidr in settings.trusted_proxy_cidrs
+        )
+    except ValueError:
+        trusted = False
+    if trusted:
+        forwarded = request.headers.get("X-Forwarded-For", "").split(",")
+        if forwarded and forwarded[0].strip():
+            return forwarded[0].strip()
+    return peer
+
+
+def _allow_rate(db: Session, local: SlidingWindowLimiter, key: str, limit: int) -> bool:
+    allowed = database_allow(db, key=key, limit=limit)
+    if allowed:
+        return True
+    # If the shared table is unavailable, the DB helper fails closed. The
+    # process limiter remains only a bounded development fallback for a fresh
+    # schema during startup, never an additional production quota store.
+    return False
 
 
 def _set_session_cookies(response: Response, token: str, settings: Settings) -> None:
@@ -79,8 +177,17 @@ def _set_session_cookies(response: Response, token: str, settings: Settings) -> 
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    db_engine: Engine | None = None,
+    session_factory: sessionmaker | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
+    application_engine = db_engine or build_engine(settings)
+    application_session_factory = session_factory or sessionmaker(
+        bind=application_engine, autoflush=False, expire_on_commit=False, class_=Session
+    )
     eval_limiter = SlidingWindowLimiter(settings.eval_rate_limit_per_minute)
     global_eval_limiter = SlidingWindowLimiter(settings.eval_global_rate_limit_per_minute)
     auth_limiter = SlidingWindowLimiter(settings.auth_rate_limit_per_minute)
@@ -90,9 +197,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         LOGGER.info("twiggy_startup", extra={"environment": settings.app_env})
         async with mcp.session_manager.run():
             yield
-        engine.dispose()
+        application_engine.dispose()
 
     app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+    app.state.engine = application_engine
+    app.state.session_factory = application_session_factory
+    app.add_middleware(
+        BodyLimitMiddleware,
+        limits={
+            "/api/eval/token": settings.eval_max_body_bytes,
+            "/api/auth/signup": settings.auth_max_body_bytes,
+            "/api/auth/login": settings.auth_max_body_bytes,
+        },
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
@@ -106,8 +223,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request_id = _request_id(request)
         try:
             response = await call_next(request)
-        except Exception:
-            LOGGER.exception("unhandled_request", extra={"request_id": request_id})
+        except Exception as exc:
+            LOGGER.error(
+                "unhandled_request",
+                extra={"request_id": request_id, "error_type": type(exc).__name__},
+            )
             return JSONResponse(
                 status_code=500,
                 content={"error": {"code": "INTERNAL", "message": "Internal server error."}},
@@ -122,15 +242,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
         )
 
+    @app.exception_handler(IntegrityError)
+    async def integrity_error_handler(request: Request, exc: IntegrityError):
+        LOGGER.warning("integrity_conflict", extra={"request_id": _request_id(request)})
+        return JSONResponse(
+            status_code=409,
+            content={"error": {"code": "CONFLICT", "message": "The requested resource conflicts with existing data."}},
+        )
+
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(_: Request, exc: RequestValidationError):
+        fields = []
+        for error in exc.errors():
+            location = [str(item) for item in error.get("loc", ())]
+            sensitive = any(item.lower() in {"password", "token", "authorization"} for item in location)
+            fields.append(
+                {
+                    "loc": location,
+                    "msg": "Invalid sensitive field." if sensitive else str(error.get("msg", "Invalid value.")),
+                    "type": str(error.get("type", "value_error")),
+                }
+            )
         return JSONResponse(
             status_code=422,
             content={
                 "error": {
                     "code": "INVALID_INPUT",
                     "message": "Request validation failed.",
-                    "details": {"fields": exc.errors()},
+                    "details": {"fields": fields},
                 }
             },
         )
@@ -149,20 +288,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/auth/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
     def signup(payload: SignupRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-        if not auth_limiter.allow(request.client.host if request.client else "unknown"):
+        if not _allow_rate(
+            db, auth_limiter, f"auth:signup:{_client_ip(request, settings)}", settings.auth_rate_limit_per_minute
+        ):
             return JSONResponse(
                 status_code=429,
+                headers={"Retry-After": "60"},
                 content={"error": {"code": "RATE_LIMITED", "message": "Try again later."}},
             )
-        token = create_member_token(db, payload.profile, str(payload.email), payload.password, settings)
+        try:
+            token = create_member_token(db, payload.profile, str(payload.email), payload.password, settings)
+        except IntegrityError as exc:
+            db.rollback()
+            raise DomainError("EMAIL_IN_USE", "Unable to create account with those credentials.", 409) from exc
         _set_session_cookies(response, token, settings)
         return TokenResponse(token=token)
 
     @app.post("/api/auth/login", response_model=TokenResponse)
     def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-        if not auth_limiter.allow(request.client.host if request.client else "unknown"):
+        if not _allow_rate(
+            db, auth_limiter, f"auth:login:{_client_ip(request, settings)}", settings.auth_rate_limit_per_minute
+        ):
             return JSONResponse(
                 status_code=429,
+                headers={"Retry-After": "60"},
                 content={"error": {"code": "RATE_LIMITED", "message": "Try again later."}},
             )
         token = authenticate_member(db, str(payload.email), payload.password, settings)
@@ -179,20 +328,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         enforce_cookie_csrf(request, principal, settings)
         revoke_session(db, principal)
         db.commit()
+        response.status_code = status.HTTP_204_NO_CONTENT
         response.delete_cookie(settings.session_cookie_name, path="/")
         response.delete_cookie(settings.csrf_cookie_name, path="/")
         return response
 
     @app.post("/api/eval/token", response_model=TokenResponse)
     def eval_token(payload: ProfileInput, request: Request, response: Response, db: Session = Depends(get_db)):
-        content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > settings.eval_max_body_bytes:
-            return JSONResponse(
-                status_code=413,
-                content={"error": {"code": "BODY_TOO_LARGE", "message": "Request is too large."}},
-            )
-        key = request.client.host if request.client else "unknown"
-        if not eval_limiter.allow(key) or not global_eval_limiter.allow("global"):
+        key = _client_ip(request, settings)
+        if not _allow_rate(db, eval_limiter, f"eval:ip:{key}", settings.eval_rate_limit_per_minute) or not _allow_rate(
+            db, global_eval_limiter, "eval:global", settings.eval_global_rate_limit_per_minute
+        ):
             return JSONResponse(
                 status_code=429,
                 headers={"Retry-After": "60"},
@@ -203,14 +349,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return TokenResponse(token=token)
 
     @app.get("/api/profile", response_model=ProfileView)
-    def get_profile(principal: Principal = Depends(_principal_dependency), db: Session = Depends(get_db)):
+    def get_profile(principal: Principal = Depends(_profile_principal), db: Session = Depends(get_db)):
         return profile_view(db, principal.user_id)
 
     @app.patch("/api/profile", response_model=ProfileView)
     def patch_profile(
         payload: ProfilePatch,
         request: Request,
-        principal: Principal = Depends(_principal_dependency),
+        principal: Principal = Depends(_profile_principal),
         db: Session = Depends(get_db),
     ):
         enforce_cookie_csrf(request, principal, settings)
@@ -220,28 +366,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def post_address(
         payload: AddressCreate,
         request: Request,
-        principal: Principal = Depends(_principal_dependency),
+        principal: Principal = Depends(_profile_principal),
         db: Session = Depends(get_db),
     ):
         enforce_cookie_csrf(request, principal, settings)
         return add_address(db, principal.user_id, payload)
 
     @app.get("/api/addresses", response_model=AddressList)
-    def get_addresses(principal: Principal = Depends(_principal_dependency), db: Session = Depends(get_db)):
+    def get_addresses(principal: Principal = Depends(_profile_principal), db: Session = Depends(get_db)):
         return {"items": list_addresses(db, principal.user_id)}
 
     @app.put("/api/profile/address", response_model=ProfileView)
     def put_address(
-        address_id: uuid.UUID,
-        expected_version: int,
+        payload: AddressSelectionRequest,
+        request: Request,
+        principal: Principal = Depends(_profile_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        return select_address(db, principal.user_id, payload.address_id, payload.expected_version)
+
+    @app.post("/api/auth/mcp-token", response_model=TokenResponse)
+    def mcp_token(
+        payload: MCPTokenRequest,
         request: Request,
         principal: Principal = Depends(_principal_dependency),
         db: Session = Depends(get_db),
     ):
         enforce_cookie_csrf(request, principal, settings)
-        return select_address(db, principal.user_id, address_id, expected_version)
+        return TokenResponse(token=issue_mcp_token(db, principal, payload.channel, settings))
 
-    mcp_app = build_mcp_app(settings)
+    mcp_app = build_mcp_app(settings, session_factory=application_session_factory)
     app.add_route("/mcp", cast(Any, mcp_app), methods=["GET", "POST", "DELETE"])
     app.mount("/mcp/", mcp_app)
     return app

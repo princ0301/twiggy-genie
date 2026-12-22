@@ -7,7 +7,9 @@ missing or insecure.
 
 from __future__ import annotations
 
+import ipaddress
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,6 +31,7 @@ class Settings(BaseSettings):
     worker_database_url: str | None = Field(default=None, alias="WORKER_DATABASE_URL")
     migration_database_url: str | None = Field(default=None, alias="MIGRATION_DATABASE_URL")
     seed_database_url: str | None = Field(default=None, alias="SEED_DATABASE_URL")
+    retention_database_url: str | None = Field(default=None, alias="RETENTION_DATABASE_URL")
     test_database_url: str | None = Field(default=None, alias="TEST_DATABASE_URL")
     db_schema: str = Field(default="twiggy", alias="DB_SCHEMA")
     pgsslmode: str = Field(default="prefer", alias="PGSSLMODE")
@@ -57,10 +60,12 @@ class Settings(BaseSettings):
     eval_max_body_bytes: int = Field(default=8192, ge=512, le=65536, alias="EVAL_MAX_BODY_BYTES")
     eval_user_max_orders: int = Field(default=100, ge=1, alias="EVAL_USER_MAX_ORDERS")
     eval_user_max_lines: int = Field(default=100, ge=1, alias="EVAL_USER_MAX_LINES")
+    auth_max_body_bytes: int = Field(default=32768, ge=512, le=262144, alias="AUTH_MAX_BODY_BYTES")
+    trusted_proxy_cidrs: list[str] = Field(default_factory=list, alias="TRUSTED_PROXY_CIDRS")
 
     mcp_path: str = Field(default="/mcp", alias="MCP_PATH")
     mcp_stateless: bool = Field(default=True, alias="MCP_STATELESS")
-    mcp_sdk_version: str = Field(default="mcp>=1.13,<2", alias="MCP_SDK_VERSION")
+    mcp_sdk_version: str = Field(default="mcp==1.30.0", alias="MCP_SDK_VERSION")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     request_log_bodies: bool = Field(default=False, alias="REQUEST_LOG_BODIES")
 
@@ -71,12 +76,35 @@ class Settings(BaseSettings):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
+    @field_validator("trusted_proxy_cidrs", mode="before")
+    @classmethod
+    def parse_proxy_cidrs(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
     @field_validator("app_env")
     @classmethod
     def normalize_env(cls, value: str) -> str:
         value = value.lower().strip()
         if value not in {"development", "test", "staging", "production"}:
             raise ValueError("APP_ENV must be development, test, staging or production")
+        return value
+
+    @field_validator("log_level")
+    @classmethod
+    def validate_log_level(cls, value: str) -> str:
+        value = value.upper().strip()
+        if value not in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}:
+            raise ValueError("LOG_LEVEL is invalid")
+        return value
+
+    @field_validator("pgsslmode")
+    @classmethod
+    def validate_sslmode(cls, value: str) -> str:
+        value = value.lower().strip()
+        if value not in {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}:
+            raise ValueError("PGSSLMODE is invalid")
         return value
 
     @model_validator(mode="before")
@@ -92,6 +120,32 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_security(self) -> Settings:
+        if self.db_schema != "twiggy":
+            raise ValueError("DB_SCHEMA is fixed to the private twiggy schema")
+        if self.mcp_path != "/mcp":
+            raise ValueError("MCP_PATH is fixed to /mcp")
+        if self.mcp_stateless is not True:
+            raise ValueError("MCP_STATELESS must remain true")
+        if self.mcp_sdk_version not in {"mcp==1.30.0", "1.30.0"}:
+            raise ValueError("MCP_SDK_VERSION must remain 1.30.0")
+        if self.jwt_audience == self.jwt_mcp_audience:
+            raise ValueError("API and MCP audiences must be distinct")
+        if any(origin == "*" or "*" in origin for origin in self.allowed_origins):
+            raise ValueError("wildcard origins are not allowed")
+        for cidr in self.trusted_proxy_cidrs:
+            try:
+                ipaddress.ip_network(cidr, strict=False)
+            except ValueError as exc:
+                raise ValueError("TRUSTED_PROXY_CIDRS contains an invalid network") from exc
+        if self.app_env in {"staging", "production"}:
+            if not self.allowed_origins or any(urlsplit(origin).scheme != "https" for origin in self.allowed_origins):
+                raise ValueError("staging and production require explicit HTTPS origins")
+            if self.request_log_bodies:
+                raise ValueError("REQUEST_LOG_BODIES must be false outside development")
+            if self.pgsslmode != "verify-full" or not self.pgsslrootcert:
+                raise ValueError("staging and production require PGSSLMODE=verify-full and PGSSLROOTCERT")
+            if self.cookie_secure is not True:
+                raise ValueError("staging and production require COOKIE_SECURE=true")
         if self.app_env == "production":
             if self.database_url == "postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev":
                 raise ValueError("DATABASE_URL must be supplied in production")
@@ -101,12 +155,8 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SIGNING_KEY must contain at least 32 characters in production")
             if self.jwt_algorithm != "HS256":
                 raise ValueError("JWT_ALGORITHM must remain HS256 for the pinned verifier")
-            if self.pgsslmode != "verify-full" or not self.pgsslrootcert:
-                raise ValueError("production requires PGSSLMODE=verify-full and PGSSLROOTCERT")
             if not self.allowed_origins:
                 raise ValueError("production requires ALLOWED_ORIGINS")
-            if self.cookie_secure is not True:
-                raise ValueError("production requires COOKIE_SECURE=true")
         return self
 
 

@@ -7,6 +7,7 @@ from collections.abc import Generator
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.requests import Request
 
 from backend.config import Settings, get_settings
 
@@ -35,8 +36,9 @@ engine = build_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, class_=Session)
 
 
-def get_db() -> Generator[Session, None, None]:
-    session = SessionLocal()
+def get_db(request: Request) -> Generator[Session, None, None]:
+    session_factory = getattr(request.app.state, "session_factory", SessionLocal)
+    session = session_factory()
     try:
         yield session
     finally:

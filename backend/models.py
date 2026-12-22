@@ -110,6 +110,7 @@ class Address(Base):
         CheckConstraint("lat between -90 and 90", name="ck_addresses_lat"),
         CheckConstraint("lng between -180 and 180", name="ck_addresses_lng"),
         CheckConstraint("source in ('user', 'eval_fixture')", name="ck_addresses_source"),
+        CheckConstraint("version >= 1", name="ck_addresses_version"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -195,6 +196,7 @@ class Cart(Base):
             name="fk_carts_address_owner",
         ),
         CheckConstraint("version >= 1", name="ck_carts_version"),
+        CheckConstraint("default_override_limit is null or default_override_limit >= 0", name="ck_carts_override"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -241,6 +243,15 @@ class AuthSession(Base):
     __tablename__ = "auth_sessions"
     __table_args__ = (
         UniqueConstraint("jti_digest", name="uq_auth_sessions_jti_digest"),
+        UniqueConstraint("id", "user_id", name="uq_auth_sessions_owner_id"),
+        CheckConstraint("channel in ('member', 'external', 'eval', 'genie')", name="ck_auth_sessions_channel"),
+        CheckConstraint("length(scopes) > 0", name="ck_auth_sessions_scopes"),
+        CheckConstraint("expires_at > created_at", name="ck_auth_sessions_expiry"),
+        ForeignKeyConstraint(
+            ["parent_session_id", "user_id"],
+            [f"{SCHEMA}.auth_sessions.id", f"{SCHEMA}.auth_sessions.user_id"],
+            name="fk_auth_sessions_parent_owner",
+        ),
         Index("ix_auth_sessions_user_active", "user_id", "revoked_at", "expires_at"),
         Index("ix_auth_sessions_parent", "parent_session_id"),
     )
@@ -252,6 +263,7 @@ class AuthSession(Base):
     parent_session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     jti_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    audience: Mapped[str] = mapped_column(String(128), nullable=False)
     scopes: Mapped[str] = mapped_column(String(512), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -264,6 +276,11 @@ class Confirmation(Base):
         UniqueConstraint("user_id", "id_digest", name="uq_confirmations_owner_digest"),
         ForeignKeyConstraint(["cart_id", "user_id"], [f"{SCHEMA}.carts.id", f"{SCHEMA}.carts.user_id"]),
         CheckConstraint("expires_at > created_at", name="ck_confirmations_expiry"),
+        ForeignKeyConstraint(
+            ["user_id", "address_id"],
+            [f"{SCHEMA}.addresses.user_id", f"{SCHEMA}.addresses.id"],
+            name="fk_confirmations_address_owner",
+        ),
         Index("ix_confirmations_cart_version", "cart_id", "cart_version"),
     )
 
@@ -288,11 +305,13 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         UniqueConstraint("user_id", "confirmation_digest", name="uq_orders_confirmation"),
+        UniqueConstraint("id", "user_id", name="uq_orders_owner_id"),
         ForeignKeyConstraint(
             ["user_id", "confirmation_digest"],
             [f"{SCHEMA}.confirmations.user_id", f"{SCHEMA}.confirmations.id_digest"],
             name="fk_orders_confirmation_owner",
         ),
+        ForeignKeyConstraint(["restaurant_id"], [f"{SCHEMA}.restaurants.id"], ondelete="RESTRICT"),
         CheckConstraint(
             "state in ('PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED')",
             name="ck_orders_state",
@@ -337,7 +356,14 @@ class OrderItem(Base):
 
 class StatusEvent(Base):
     __tablename__ = "status_events"
-    __table_args__ = (PrimaryKeyConstraint("order_id", "seq"),)
+    __table_args__ = (
+        PrimaryKeyConstraint("order_id", "seq"),
+        CheckConstraint(
+            "status in ('PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED')",
+            name="ck_status_events_status",
+        ),
+        CheckConstraint("seq >= 1", name="ck_status_events_seq"),
+    )
 
     order_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.orders.id", ondelete="CASCADE"), nullable=False
@@ -349,7 +375,15 @@ class StatusEvent(Base):
 
 class PreferenceMemory(Base):
     __tablename__ = "preference_memory"
-    __table_args__ = (PrimaryKeyConstraint("user_id", "dish_id"),)
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "dish_id"),
+        ForeignKeyConstraint(
+            ["source_order_id", "user_id"],
+            [f"{SCHEMA}.orders.id", f"{SCHEMA}.orders.user_id"],
+            name="fk_preference_memory_order_owner",
+        ),
+        CheckConstraint("delivered_quantity > 0", name="ck_preference_memory_quantity"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
@@ -364,6 +398,7 @@ class PreferenceMemory(Base):
 
 class Conversation(Base):
     __tablename__ = "conversations"
+    __table_args__ = (CheckConstraint("version >= 1", name="ck_conversations_version"),)
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
@@ -374,7 +409,10 @@ class Conversation(Base):
 
 class Turn(Base):
     __tablename__ = "turns"
-    __table_args__ = (UniqueConstraint("conversation_id", "sequence", name="uq_turns_sequence"),)
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "sequence", name="uq_turns_sequence"),
+        CheckConstraint("sequence >= 1", name="ck_turns_sequence"),
+    )
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.conversations.id", ondelete="CASCADE"), nullable=False
@@ -400,6 +438,14 @@ class MutationReceipt(Base):
 
 class ActionChallenge(Base):
     __tablename__ = "action_challenges"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["cart_id", "user_id"],
+            [f"{SCHEMA}.carts.id", f"{SCHEMA}.carts.user_id"],
+            name="fk_action_challenges_cart_owner",
+        ),
+        CheckConstraint("cart_version >= 1", name="ck_action_challenges_cart_version"),
+    )
     nonce_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
@@ -410,3 +456,13 @@ class ActionChallenge(Base):
     proposal: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RateLimitBucket(Base):
+    __tablename__ = "rate_limit_buckets"
+    __table_args__ = (Index("ix_rate_limit_buckets_updated", "updated_at"),)
+
+    bucket_key: Mapped[str] = mapped_column(String(320), primary_key=True)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

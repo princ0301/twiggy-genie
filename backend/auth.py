@@ -75,17 +75,14 @@ def create_session_record(
         parent_session_id=parent_session_id,
         jti_digest=_digest(jti),
         channel=channel,
+        audience=(settings.jwt_mcp_audience if channel in {"eval", "external", "genie"} else settings.jwt_audience),
         scopes=" ".join(sorted(scopes)),
         created_at=now,
         expires_at=expires,
     )
     db.add(record)
     db.flush()
-    audience: str | list[str] = (
-        settings.jwt_mcp_audience
-        if channel in {"eval", "genie"}
-        else [settings.jwt_audience, settings.jwt_mcp_audience]
-    )
+    audience: str = record.audience
     claims: dict[str, Any] = {
         "iss": settings.jwt_issuer,
         "aud": audience,
@@ -129,6 +126,7 @@ def decode_token(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials") from exc
 
     scopes = frozenset(str(claims["scope"]).split())
+    channel = str(claims.get("channel", ""))
     if required_scopes and not required_scopes.issubset(scopes):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient scope")
     record = db.scalar(
@@ -146,13 +144,16 @@ def decode_token(
         or record.expires_at <= now
         or user is None
         or user.disabled_at is not None
+        or record.channel != channel
+        or frozenset(record.scopes.split()) != scopes
+        or record.audience != audience
     ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     return Principal(
         user_id=user_id,
         session_id=session_id,
         jti=str(claims["jti"]),
-        channel=str(claims.get("channel", "member")),
+        channel=channel,
         scopes=scopes,
         auth_method="bearer",
     )
@@ -212,12 +213,23 @@ def enforce_cookie_csrf(request: Request, principal: Principal, settings: Settin
 
 
 def revoke_session(db: Session, principal: Principal) -> None:
-    records = db.scalars(
-        select(AuthSession).where(
-            AuthSession.user_id == principal.user_id,
-            (AuthSession.id == principal.session_id) | (AuthSession.parent_session_id == principal.session_id),
-        )
-    ).all()
+    records: list[AuthSession] = []
+    frontier = {principal.session_id}
+    while frontier:
+        batch = db.scalars(
+            select(AuthSession).where(
+                AuthSession.user_id == principal.user_id,
+                (AuthSession.id.in_(frontier) if len(frontier) > 1 else AuthSession.id == next(iter(frontier))),
+            ).with_for_update()
+        ).all()
+        records.extend(batch)
+        children = db.scalars(
+            select(AuthSession.id).where(
+                AuthSession.user_id == principal.user_id,
+                AuthSession.parent_session_id.in_(frontier),
+            ).with_for_update()
+        ).all()
+        frontier = set(children) - {record.id for record in records}
     now = datetime.now(UTC)
     for record in records:
         record.revoked_at = now

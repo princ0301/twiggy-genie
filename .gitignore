@@ -11,6 +11,8 @@ wheels/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+coverage.xml
+.coverage
 
 # Frontend generated files
 node_modules/

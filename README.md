@@ -67,6 +67,13 @@ Create a fresh evaluation principal with `POST /api/eval/token` using the
 profile object from `docs/API_CONTRACT.md`. The response is exactly
 `{"token":"..."}` and the bearer is usable at `/mcp`.
 
+Browser signup/login tokens are API/profile-scoped and are not accepted by the
+MCP transport. An authenticated member may explicitly request a child MCP
+credential with `POST /api/auth/mcp-token` and body `{"channel":"external"}`
+or `{"channel":"genie"}`. Child credentials carry only the `mcp` scope,
+inherit the parent expiry boundary, and are revoked when the parent session is
+revoked. They cannot call profile mutation endpoints.
+
 P2 exposes no commerce MCP tools. The authenticated official Python SDK
 Streamable HTTP transport is qualified with `initialize` and `tools/list`; P3
 adds the eight commerce tools. Both `/mcp` and `/mcp/` are redirect-free.
@@ -80,5 +87,7 @@ follow the operational runbook in `docs/DATABASE_SCHEMA.md` before deployment.
 No Supabase Auth integration is used.
 
 Expired evaluation accounts are cleaned with the explicit command
-`uv run python -m scripts.cleanup_eval_accounts --confirm`. The command never
-deletes member accounts and uses the configured retention-job database role.
+`uv run python -m scripts.cleanup_eval_accounts --confirm`. Configure
+`RETENTION_DATABASE_URL` with the dedicated retention role first. Use
+`--dry-run` to inspect eligibility; the command never deletes member accounts,
+uses bounded `SKIP LOCKED` batches, and logs only aggregate counts.

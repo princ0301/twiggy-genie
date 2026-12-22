@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+import anyio
 from fastapi import HTTPException
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.auth import decode_token
@@ -52,9 +53,10 @@ async def _json_error(send: Send, status_code: int, message: str) -> None:
 
 
 class AuthenticatedMCPApp:
-    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+    def __init__(self, app: ASGIApp, settings: Settings, session_factory: sessionmaker) -> None:
         self.app = app
         self.settings = settings
+        self.session_factory = session_factory
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -70,27 +72,35 @@ class AuthenticatedMCPApp:
         if scheme.lower() != "bearer" or not token:
             await _json_error(send, 401, "Authentication required")
             return
-        db: Session = SessionLocal()
         try:
-            decode_token(
+            principal = await anyio.to_thread.run_sync(self._authenticate, token)
+        except HTTPException as exc:
+            await _json_error(send, exc.status_code, str(exc.detail))
+            return
+        inner_scope = dict(scope)
+        inner_scope["twiggy.principal"] = principal
+        state = dict(inner_scope.get("state", {}))
+        state["twiggy_principal"] = principal
+        inner_scope["state"] = state
+        if inner_scope.get("path") in {"/mcp", "/mcp/"}:
+            inner_scope["path"] = "/"
+        await self.app(inner_scope, receive, send)
+
+    def _authenticate(self, token: str):
+        db: Session = self.session_factory()
+        try:
+            return decode_token(
                 token,
                 db,
                 audience=self.settings.jwt_mcp_audience,
                 required_scopes={"mcp"},
                 settings=self.settings,
             )
-        except HTTPException as exc:
-            await _json_error(send, exc.status_code, str(exc.detail))
-            return
         finally:
             db.close()
-        inner_scope = dict(scope)
-        if inner_scope.get("path") in {"/mcp", "/mcp/"}:
-            inner_scope["path"] = "/"
-        await self.app(inner_scope, receive, send)
 
 
-def build_mcp_app(settings: Settings) -> ASGIApp:
+def build_mcp_app(settings: Settings, *, session_factory: sessionmaker = SessionLocal) -> ASGIApp:
     # The SDK performs its own DNS-rebinding checks before our principal gate.
     # Keep its host allowlist aligned with the configured browser origins while
     # retaining exact bare-host entries needed by local ASGI clients.
@@ -105,4 +115,4 @@ def build_mcp_app(settings: Settings) -> ASGIApp:
     security.allowed_hosts = sorted(hosts)
     security.allowed_origins = list(settings.allowed_origins)
     inner = mcp.streamable_http_app()
-    return AuthenticatedMCPApp(inner, settings)
+    return AuthenticatedMCPApp(inner, settings, session_factory)
