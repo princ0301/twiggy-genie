@@ -8,6 +8,13 @@ All cart, order, confirmation, memory, conversation and SSE reads use verified u
 
 ## Shared service checks
 
+Ordinary cart mutations persist canonical restrictions rather than raw request
+fields. Budget, ETA and maximum-spice limits can only tighten in an ordinary
+mutation; relaxing an explicit limit requires the purpose-bound revision or
+default-override challenge. Profile defaults remain distinct from explicit
+caps and authorized overrides. Pending browser actions are additionally bound
+to their originating session and current cart, profile and address versions.
+
 | Rule | Enforcement before mutation, preview and placement | Boundary probe |
 |---|---|---|
 | Diet | Allowed source categories: veg → veg; eggetarian → veg or egg; nonveg → all three; Jain → veg AND jain_friendly. Intersect profile and explicit request. Unknown values fail validation. | Each category × each diet plus false Jain flag. |
@@ -32,6 +39,18 @@ Graph-level extraction cannot guarantee that an LLM understands every free-form 
 ## Concurrency checks
 
 Lock order and unique constraints are specified in [database schema](DATABASE_SCHEMA.md). Race two placements, edit versus placement, simulator versus cancellation and two cart writes with the same expected version against actual PostgreSQL. Assert one serializable business outcome, no partial replacement, no second order, one terminal branch. Retry deadlocks only for operations with proven idempotency; surface version conflicts for re-read. Never log secrets to diagnose a failed approval.
+
+### Commerce lock hierarchy
+
+All mutating commerce commands acquire rows in this order: `profiles` (owner),
+then `carts`, then `mutation_receipts` for an idempotency key, then
+`confirmations`, then `action_challenges`/`approval_actions`, and finally
+`orders` and `status_events`. Catalogue rows are read after the owner/cart
+lock and are never used as an authorization lock. The lifecycle worker locks
+only due `orders` with `FOR UPDATE SKIP LOCKED`; cancellation takes the same
+order lock before changing state. A command either commits its complete unit
+of work or rolls back, and unique owner/request, confirmation and event keys
+make retries deterministic.
 
 ## Database and transport controls
 

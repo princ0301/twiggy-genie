@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     mcp_sdk_version: str = Field(default="mcp==1.30.0", alias="MCP_SDK_VERSION")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     request_log_bodies: bool = Field(default=False, alias="REQUEST_LOG_BODIES")
+    confirmation_encryption_key: SecretStr = Field(
+        default=SecretStr("development-only-confirmation-key-change-me"), alias="CONFIRMATION_ENCRYPTION_KEY"
+    )
 
     @field_validator("allowed_origins", mode="before")
     @classmethod
@@ -174,6 +177,11 @@ class Settings(BaseSettings):
                 raise ValueError("production requires ALLOWED_ORIGINS")
             if not self.mcp_allowed_hosts:
                 raise ValueError("production requires MCP_ALLOWED_HOSTS")
+            if (
+                self.confirmation_encryption_key.get_secret_value() == "development-only-confirmation-key-change-me"
+                or len(self.confirmation_encryption_key.get_secret_value()) < 32
+            ):
+                raise ValueError("CONFIRMATION_ENCRYPTION_KEY must contain at least 32 characters in production")
         return self
 
 

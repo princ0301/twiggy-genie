@@ -36,6 +36,8 @@ The typed Cart, Line, Order, Event, Preview, Filters, Constraints, Restaurant, D
 | POST /cart/reset | {expected_version:int} | Cart; explicit owner action, clears lines, constraints, override and previews, advances version |
 | POST /cart/budget-override | {expected_version:int,new_default_limit:int,action_nonce:string} | Cart; user-action endpoint, applies to current cart only, cannot relax explicit cap |
 | POST /orders/preview | preview_order input | Preview |
+| GET /actions/pending | none | Read-only browser-bound pending confirmations; it never mints an action nonce |
+| POST /confirmations/challenge | {confirmation_id:string,stage:"normal" or "high"} | Creates a single-use browser/session-bound approval nonce; cookie requests require CSRF |
 | POST /confirmations/decline | {confirmation_id:string,action_nonce:string} | {revoked:true}; interactive owner action, invalidates preview |
 | POST /confirmations/approve | {confirmation_id:string,stage:"normal" or "high",action_nonce:string} | {recorded:true,remaining_steps:int}; interactive browser session only, stable receipt for identical action |
 | POST /orders | place_order input | 201 Order |
@@ -44,6 +46,18 @@ The typed Cart, Line, Order, Event, Preview, Filters, Constraints, Restaurant, D
 | GET /orders/{id}/events | Last-Event-ID header optional | authenticated text/event-stream, event: status, id=seq, data=Event |
 | POST /chat/turns | {conversation_id?:string,text:string,request_id:string} | authenticated streamed events with conversation_id, turn_id, seq, kind (delta/tool_start/tool_end/cart/preview/question/done/error), data object per kind. tool events include call_id/name and sanitized input or result, cart wraps the typed cart and preview carries the display-safe subset specified below. No raw secrets in trace. |
 | GET /preferences; DELETE /preferences | none | {items:[{dish_id:string,delivered_quantity:int}]} or 204; owner only |
+
+Cart replacement never truncates quantities. The projected target quantity must
+remain within 1..99 or the complete mutation is rejected with INVALID_INPUT;
+the source line, cart version and receipt remain unchanged. Ordinary constraint
+fields are canonicalized as tightening operations, while relaxing explicit
+budget, ETA or spice limits uses the challenge routes below.
+
+P3 also exposes `POST /restaurants/search-dishes` with the shared
+`SearchDishesRequest` (`quantity`, `filters`, optional replacement source and
+cursor) for deterministic candidate selection. It returns the full-catalogue
+ranked candidates with projected total, projected ETA and cart version; it does
+not mutate the cart. Production MCP registration of this same operation is P4.
 
 ProfileInput = {diet:enum,allergens:string[],city:string,budget?:int|null}. ProfileView adds version:int and address_id:string|null. Address adds id:string and version:int to address creation fields. Validate city consistency and geographic bounds; profile changes invalidate prior preview. Catalogue and all commerce/chat endpoints require authentication.
 
@@ -55,7 +69,7 @@ For example POST /cart/items with {"dish_id":"D0001","quantity":2,"constraints":
 
 ## Interactive action binding
 
-The Next.js server signs a user in through the identity service and establishes the secure browser session. A model-facing credential lacks profile-write, reset and approval scopes. The browser retrieves pending summary/stage and single-use nonce with GET /api/actions/pending (session only; no-store), returning {actions:[{confirmation_id:string,stage:"normal" or "high",action_nonce:string,cart:Cart,address_label:string}]}. Issue a new high-stage nonce only after normal approval commits. A tagged affirmative chat turn and its nonce travel from the browser to the approval handler; the graph receives only the resulting authorized stage. For default override, POST /api/cart/budget-override/challenge with {expected_version:int,new_default_limit:int} returns {action_nonce:string,expires_at:string}; bind nonce to actor, version, purpose, five-minute expiry and proposed limit. Ordinary external bearer may attest an override this way. Reject delegated credentials. Reset is restricted to an explicit browser action or an external owner token.
+The Next.js server signs a user in through the identity service and establishes the secure browser session. A model-facing credential lacks profile-write, reset and approval scopes. The browser retrieves pending confirmation IDs and stages with GET /api/actions/pending (session only; no-store), then explicitly POSTs /api/confirmations/challenge to mint a single-use nonce. A tagged affirmative chat turn and its nonce travel from the browser to the approval handler; the graph receives only the resulting authorized stage. For default override, POST /api/cart/budget-override/challenge with {expected_version:int,new_default_limit:int} returns {action_nonce:string,expires_at:string}; bind nonce to actor, version, purpose, five-minute expiry and proposed limit. Ordinary external bearer may attest an override this way. Reject delegated credentials. Reset is restricted to an explicit browser action or an external owner token.
 
 ## Evaluator capacity and retention
 
@@ -63,7 +77,7 @@ Proposed eval bearer lifetime is two hours from issue, with seven-day account re
 
 ## Cart actions and recovery
 
-POST /api/cart/constraints/challenge takes {expected_version:int,patch:Revision}; POST /api/cart/constraints/revise adds action_nonce:string and returns Cart. Both share the revision semantics in the MCP contract. The interactive UI can pick up a delegated proposal via GET /api/actions/pending: extend its actions union with {purpose:"default_override"|"constraint_revision",proposal:object,cart_version:int,expires_at:string,action_nonce:string}. Bind to the issuing browser session and exact proposal. After the user reviews it, submit to the matching budget-override or constraints/revise route. The server records the interactive action and commits the change atomically. External clients can complete both changes entirely over MCP. Reset remains an optional explicit discard. Profile edits take effect immediately, retain lines with visible violations, clear overrides and invalidate old actions. Resolve incompatible contents before checkout.
+POST /api/cart/constraints/challenge takes {expected_version:int,patch:Revision}; POST /api/cart/constraints/revise adds action_nonce:string and returns Cart. Both share the revision semantics in the MCP contract. The interactive UI can pick up a delegated proposal via GET /api/actions/pending, then POST /api/confirmations/challenge to obtain {purpose,cart_version,expires_at,action_nonce} bound to the issuing browser session and exact proposal. After the user reviews it, submit to the matching budget-override or constraints/revise route. The server records the interactive action and commits the change atomically. External clients can complete both changes entirely over MCP. Reset remains an optional explicit discard. Profile edits take effect immediately, retain lines with visible violations, clear overrides and invalidate old actions. Resolve incompatible contents before checkout.
 
 REST placement supports the same optional request_id, acknowledgment and idempotent result semantics as MCP. GET /api/orders/by-confirmation accepts the preview handle in an X-Confirmation-Id header and returns the authenticated owner's committed Order or 404. Redact header in logs. Additional codes: 409 ACK_INVALID, CART_INCOMPATIBLE or CURSOR_STALE, 410 ACK_EXPIRED. See the [MCP placement examples](MCP_CONTRACT.md) for challenge details.
 
@@ -82,6 +96,6 @@ Use UTF-8 event streams. For chat set event to kind, id to turn-local sequence a
 | done | {finish_reason:"complete" or "awaiting_user" or "cancelled"} |
 | error | {code:string,message:string,retryable:bool} |
 
-Preview SSE carries display fields only. Retrieve the active action through the session-bound pending-actions route. POST /api/chat/turns/{turn_id}/cancel (owner, empty object) requests cooperative cancellation and returns {cancel_requested:true}. Reconcile any dispatched mutation before producing final state.
+Preview SSE carries display fields only. Retrieve active confirmation IDs through the session-bound pending-actions route and mint an approval nonce with the explicit confirmation challenge route. POST /api/chat/turns/{turn_id}/cancel (owner, empty object) requests cooperative cancellation and returns {cancel_requested:true}. Reconcile any dispatched mutation before producing final state.
 
-Interactive pending-action reads issue a fresh session-bound form nonce on demand. Keep recoverable Genie preview handles only in protected, expiring server-side session state. The commerce confirmation table and durable SSE/turn logs store no recoverable secret. Fetching a form nonce is never an approval.
+Interactive pending-action reads are read-only. Recoverable browser confirmation and high-value handles are encrypted with the deployment confirmation key, stored alongside their owner-bound digest and expiry, and can be recovered after an API-worker restart without plaintext secret storage. Fetching a form nonce is never an approval.

@@ -98,9 +98,7 @@ class ProfileAllergen(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
     )
-    slug: Mapped[str] = mapped_column(
-        String(64), ForeignKey(f"{SCHEMA}.allergens.slug"), nullable=False
-    )
+    slug: Mapped[str] = mapped_column(String(64), ForeignKey(f"{SCHEMA}.allergens.slug"), nullable=False)
 
 
 class Address(Base):
@@ -292,9 +290,11 @@ class Confirmation(Base):
     address_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     address_version: Mapped[int] = mapped_column(Integer, nullable=False)
     summary: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    handle_ciphertext: Mapped[str | None] = mapped_column(String(1024))
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     session_binding: Mapped[str | None] = mapped_column(String(64))
     high_ack_digest: Mapped[str | None] = mapped_column(String(64))
+    high_ack_ciphertext: Mapped[str | None] = mapped_column(String(1024))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -327,6 +327,8 @@ class Order(Base):
     address_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     total: Mapped[int] = mapped_column(Integer, nullable=False)
     eta_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    prep_minutes_snapshot: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    travel_minutes_snapshot: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     state: Mapped[str] = mapped_column(String(24), nullable=False, default="PLACED")
     state_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     next_transition_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -452,10 +454,48 @@ class ActionChallenge(Base):
     )
     cart_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     cart_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    confirmation_digest: Mapped[str | None] = mapped_column(String(64))
     purpose: Mapped[str] = mapped_column(String(32), nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False, default="member", server_default="member")
+    session_binding: Mapped[str | None] = mapped_column(String(64))
     proposal: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    proposed_limit: Mapped[int | None] = mapped_column(Integer)
+    normalized_patch: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ApprovalAction(Base):
+    __tablename__ = "approval_actions"
+    __table_args__ = (
+        UniqueConstraint("action_nonce_digest", name="uq_approval_actions_nonce"),
+        UniqueConstraint("confirmation_digest", "kind", name="uq_approval_actions_confirmation_kind"),
+        ForeignKeyConstraint(
+            ["confirmation_digest", "user_id"],
+            [f"{SCHEMA}.confirmations.id_digest", f"{SCHEMA}.confirmations.user_id"],
+            name="fk_approval_actions_confirmation_owner",
+        ),
+        ForeignKeyConstraint(["cart_id", "user_id"], [f"{SCHEMA}.carts.id", f"{SCHEMA}.carts.user_id"]),
+        CheckConstraint(
+            "kind in ('normal', 'high', 'default_override', 'constraint_revision')",
+            name="ck_approval_actions_kind",
+        ),
+        CheckConstraint("source in ('web_action', 'external_assertion')", name="ck_approval_actions_source"),
+        CheckConstraint("cart_version >= 1", name="ck_approval_actions_cart_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
+    )
+    confirmation_digest: Mapped[str | None] = mapped_column(String(64))
+    cart_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    cart_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    approved_limit: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(24), nullable=False)
+    action_nonce_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class RateLimitBucket(Base):

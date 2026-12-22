@@ -32,17 +32,19 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON twiggy.users, twiggy.profiles, twiggy.pr
     twiggy.addresses, twiggy.carts, twiggy.cart_items, twiggy.auth_sessions,
     twiggy.confirmations, twiggy.orders, twiggy.order_items, twiggy.status_events,
     twiggy.conversations, twiggy.turns, twiggy.mutation_receipts, twiggy.action_challenges,
-    twiggy.preference_memory, twiggy.rate_limit_buckets TO twiggy_runtime;
+    twiggy.preference_memory, twiggy.rate_limit_buckets, twiggy.approval_actions TO twiggy_runtime;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA twiggy TO twiggy_runtime;
 -- Worker can update lifecycle tables but cannot alter schema.
 GRANT SELECT, INSERT, UPDATE, DELETE ON twiggy.orders, twiggy.order_items, twiggy.status_events TO twiggy_worker;
 GRANT SELECT, UPDATE ON twiggy.carts, twiggy.cart_items TO twiggy_worker;
+GRANT SELECT, INSERT, UPDATE ON twiggy.preference_memory TO twiggy_worker;
 -- Seed owns catalogue writes only.
 GRANT SELECT, INSERT, UPDATE, DELETE ON twiggy.restaurants, twiggy.dishes, twiggy.allergens, twiggy.dish_allergens TO twiggy_seed;
 -- Retention can delete expired user trees, but cannot alter tables or catalogue.
 GRANT SELECT, DELETE ON twiggy.users, twiggy.profiles, twiggy.profile_allergens, twiggy.addresses,
     twiggy.carts, twiggy.cart_items, twiggy.auth_sessions, twiggy.confirmations,
     twiggy.conversations, twiggy.turns, twiggy.mutation_receipts, twiggy.action_challenges TO twiggy_retention;
+GRANT SELECT, DELETE ON twiggy.approval_actions TO twiggy_retention;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE twiggy_owner IN SCHEMA twiggy REVOKE ALL ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE twiggy_owner IN SCHEMA twiggy REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM twiggy_runtime;
