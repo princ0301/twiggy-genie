@@ -27,6 +27,9 @@ Prior hosted run [51136149517](https://github.com/princ0301/twiggy-genie/actions
 passed for implementation commit `59ca77fe7da2c66d1b3ca936d7ebbc9c1f22b88e`:
 70 backend tests, 85% overall coverage, 83% commerce coverage, restricted-role
 verification, frontend lint/typecheck/build and migration downgrade/re-upgrade.
-The final documentation commit will receive a second hosted run before merge
-review. Local database tests were not substituted with fabricated results, and
-Supabase was never used as a destructive target.
+Final implementation commit [`8824df2`](https://github.com/princ0301/twiggy-genie/commit/8824df2a29223a86bb942bb2d271b79f35e72028)
+was verified by hosted [CI run 51145022621](https://github.com/princ0301/twiggy-genie/actions/runs/51145022621):
+74 backend tests passed, backend coverage was 87%, migrations passed downgrade
+and re-upgrade verification, restricted-role verification passed, and frontend
+lint/typecheck/build passed. Local database tests were not substituted with
+fabricated results, and Supabase was never used as a destructive target.
