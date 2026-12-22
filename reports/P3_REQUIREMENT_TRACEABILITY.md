@@ -13,7 +13,7 @@
 | Lifecycle simulator | Absolute immutable timing snapshots, `SKIP LOCKED`, monotonic catch-up sequence, cancellation and terminal deadline clearing | P3.1 frozen-clock service/PostgreSQL tests |
 | CSRF and pending actions | Cookie CSRF on every authenticated mutation; GET pending is read-only; explicit challenge POST mints nonces | API route audit and security suite |
 | Durable recovery | AES-GCM encrypted confirmation and high-ack handles; no process-local sole recovery path | Session recreation regression |
-| Database engineering | Forward migrations `0003_p3_commerce` and `0004_p31_integrity`, scoped grants and private schema | Offline migration passed; hosted migration pending final run |
-| Acceptance coverage | Pure policy, service stale-preview/high-value/recovery/lifecycle tests and guarded PostgreSQL tests | P3.1 hosted run pending; no Supabase destructive tests |
-| Quality gates | Ruff, mypy, full local pytest and offline migration | P3.1 hosted run pending; report overall and critical-path coverage separately |
+| Database engineering | Forward migrations `0003_p3_commerce` and `0004_p31_integrity`, scoped grants and private schema | Offline migration plus hosted upgrade/downgrade/re-upgrade passed |
+| Acceptance coverage | Pure policy, service stale-preview/high-value/recovery/lifecycle tests and guarded PostgreSQL tests | GitHub Actions run #15: 49 backend tests passed; no Supabase destructive tests |
+| Quality gates | Ruff, mypy, full local pytest and offline migration | GitHub Actions run #15 passed; backend coverage 81%; frontend lint/typecheck/build passed |
 | Scope boundary | MCP commerce registration, Genie, LangGraph, voice, group orders and bonus work remain deferred | No P4 implementation started |
