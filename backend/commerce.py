@@ -77,6 +77,11 @@ def _stable_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def _utc(value: datetime) -> datetime:
+    """Normalize database timestamps from drivers that return naive UTC values."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
 def _haversine(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     if not all(math.isfinite(v) for v in (lat1, lng1, lat2, lng2)):
         raise ValueError("coordinates must be finite")
@@ -157,7 +162,8 @@ def effective_constraints(
     excluded = sorted(
         profile_allergens | set(current.get("exclude_allergens", [])) | set(incoming.get("exclude_allergens", []))
     )
-    base_budget = current.get("default_override_limit", profile.default_budget)
+    override_limit = current.get("default_override_limit")
+    base_budget = profile.default_budget if override_limit is None else override_limit
     limits = [
         value for value in (base_budget, current.get("max_total"), incoming.get("max_total")) if value is not None
     ]
@@ -277,7 +283,7 @@ def _cart_payload(
         for dish, als, qty in lines
     ]
     return {
-        "cart_id": cart.id,
+        "cart_id": str(cart.id),
         "version": cart.version,
         "restaurant_id": cart.restaurant_id,
         "items": output_lines,
@@ -512,7 +518,7 @@ def _consume_challenge(
     )
     if challenge is None or challenge.purpose != purpose:
         raise DomainError("ACK_INVALID", "Action nonce is invalid.", 409)
-    if challenge.consumed_at is not None or challenge.expires_at <= datetime.now(UTC):
+    if challenge.consumed_at is not None or _utc(challenge.expires_at) <= datetime.now(UTC):
         raise DomainError("ACK_EXPIRED", "Action nonce expired.", 410)
     if challenge.cart_id != cart.id or challenge.cart_version != cart.version:
         raise DomainError("CART_CHANGED", "Cart changed after the action was issued.", 409)
@@ -683,7 +689,7 @@ def pending_actions(db: Session, principal: Principal) -> dict[str, Any]:
     actions = []
     for row in rows:
         handle = _CONFIRMATION_HANDLES.get(row.id_digest)
-        if handle is None or handle[1] <= datetime.now(UTC):
+        if handle is None or _utc(handle[1]) <= datetime.now(UTC):
             continue
         stage = (
             "high"
@@ -977,7 +983,7 @@ def _load_confirmation(db: Session, user_id: uuid.UUID, token: str) -> Confirmat
     now = datetime.now(UTC)
     if row.revoked_at is not None or row.consumed_at is not None:
         raise DomainError("CONFIRMATION_INVALID", "Confirmation is no longer valid.", 409)
-    if row.expires_at <= now:
+    if _utc(row.expires_at) <= now:
         raise DomainError("CONFIRMATION_EXPIRED", "Confirmation expired.", 410)
     return row
 
@@ -1104,7 +1110,7 @@ def place_order(
                 pending_high = True
             elif high_value_ack is None:
                 stored = _HIGH_ACK_HANDLES.get(confirmation.high_ack_digest)
-                if stored is None or stored[1] <= datetime.now(UTC):
+                if stored is None or _utc(stored[1]) <= datetime.now(UTC):
                     raise DomainError("ACK_INVALID", "High-value acknowledgment is unavailable.", 409)
                 ack = stored[0]
                 pending_high = True
