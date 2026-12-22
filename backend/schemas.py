@@ -179,6 +179,11 @@ class Constraints(StrictModel):
 
 
 class Filters(Constraints):
+    # FastAPI's query dependency builder does not resolve an inherited
+    # ``default_factory`` reliably on the current Pydantic release.  Keep an
+    # explicit immutable-looking empty default here; Pydantic copies mutable
+    # defaults per instance.
+    exclude_allergens: list[str] = []
     city: str | None = None
     cuisine: str | None = None
     query: str | None = None

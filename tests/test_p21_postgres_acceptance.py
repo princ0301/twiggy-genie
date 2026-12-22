@@ -243,7 +243,22 @@ def _signup_api_user(client: TestClient, *, budget: int | None) -> tuple[str, di
     )
     assert response.status_code == 201
     token = response.json()["token"]
-    return token, {"Authorization": f"Bearer {token}"}
+    headers = {"Authorization": f"Bearer {token}"}
+    profile = client.get("/api/profile", headers=headers)
+    assert profile.status_code == 200
+    address = client.post(
+        "/api/addresses",
+        headers=headers,
+        json={"label": "Home", "address_text": "P31 test address", "city": "Bengaluru", "lat": 12.97, "lng": 77.59},
+    )
+    assert address.status_code == 201
+    selected = client.put(
+        "/api/profile/address",
+        headers=headers,
+        json={"address_id": address.json()["id"], "expected_version": profile.json()["version"]},
+    )
+    assert selected.status_code == 200
+    return token, headers
 
 
 def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple[str, str]:
