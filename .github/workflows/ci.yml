@@ -100,6 +100,7 @@ jobs:
       - name: provision and verify restricted roles
         run: |
           APP_ENV=test DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev TEST_DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test uv run python -m scripts.verify_disposable_database
+          APP_ENV=test DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev MIGRATION_DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test TEST_DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test uv run alembic upgrade head
           PGPASSWORD=twiggy psql -h localhost -U twiggy -d twiggy_test -v ON_ERROR_STOP=1 \
             -v migration_password=ci_migrator -v runtime_password=ci_runtime \
             -v worker_password=ci_worker -v seed_password=ci_seed -v retention_password=ci_retention \
