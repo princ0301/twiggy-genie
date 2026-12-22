@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictFloat, StrictInt
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.auth import Principal
@@ -135,6 +135,14 @@ class BudgetChallenge(MCPModel):
     expires_at: str
     cart_version: int
     proposal: BudgetProposal
+
+
+class BudgetActionResult(RootModel[BudgetChallenge | ActionApplied]):
+    pass
+
+
+class ConstraintActionResult(RootModel[ActionChallenge | ActionApplied]):
+    pass
 
 
 MCPLimit = Annotated[StrictInt, Field(ge=1, le=100)]
@@ -512,7 +520,7 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
 
     def update_cart_budget_tool(
         ctx: Context, expected_version: MCPVersion, new_default_limit: MCPBudget, ack: str | None = None
-    ) -> BudgetChallenge | ActionApplied:
+    ) -> BudgetActionResult:
         principal = _principal(ctx)
         if ack is None:
             result = _run(
@@ -525,18 +533,20 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
                 )
             )
             cart = _run(lambda db: view_cart(db, principal.user_id))
-            return BudgetChallenge(
-                ack=result["action_nonce"],
-                expires_at=result["expires_at"],
-                cart_version=cart["version"],
-                proposal=BudgetProposal(new_default_limit=new_default_limit),
+            return BudgetActionResult(
+                BudgetChallenge(
+                    ack=result["action_nonce"],
+                    expires_at=result["expires_at"],
+                    cart_version=cart["version"],
+                    proposal=BudgetProposal(new_default_limit=new_default_limit),
+                )
             )
         result = _run(lambda db: apply_budget_override(db, principal, expected_version, new_default_limit, ack))
-        return ActionApplied(cart=CartView.model_validate(result))
+        return BudgetActionResult(ActionApplied(cart=CartView.model_validate(result)))
 
     def revise_cart_constraints_tool(
         ctx: Context, expected_version: MCPVersion, patch: ConstraintRevisionPatch, ack: str | None = None
-    ) -> ActionChallenge | ActionApplied:
+    ) -> ConstraintActionResult:
         principal = _principal(ctx)
         if not patch.model_fields_set:
             raise _tool_error("INVALID_INPUT", "Constraint revision must change at least one bound.")
@@ -544,15 +554,17 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
         if ack is None:
             result = _run(lambda db: create_constraint_challenge(db, principal, expected_version, full_patch))
             cart = _run(lambda db: view_cart(db, principal.user_id))
-            return ActionChallenge(
-                ack=result["action_nonce"],
-                expires_at=result["expires_at"],
-                cart_version=cart["version"],
-                proposal=ConstraintProposal(**full_patch.model_dump(exclude_unset=True)),
-                purpose="constraint_revision",
+            return ConstraintActionResult(
+                ActionChallenge(
+                    ack=result["action_nonce"],
+                    expires_at=result["expires_at"],
+                    cart_version=cart["version"],
+                    proposal=ConstraintProposal(**full_patch.model_dump(exclude_unset=True)),
+                    purpose="constraint_revision",
+                )
             )
         result = _run(lambda db: apply_constraint_revision(db, principal, expected_version, full_patch, ack))
-        return ActionApplied(cart=CartView.model_validate(result))
+        return ConstraintActionResult(ActionApplied(cart=CartView.model_validate(result)))
 
     _register(
         mcp, name="search_restaurants", description="Search the safe restaurant catalogue.", fn=search_restaurants_tool
