@@ -4,11 +4,12 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
+import sys
 from datetime import timedelta
 
 import httpx
 import pytest
-import uvicorn
 from asgi_lifespan import LifespanManager
 from jsonschema import validate
 from mcp.client.session import ClientSession
@@ -207,19 +208,50 @@ async def test_official_sdk_real_http_listener_view_cart() -> None:
             Base.metadata.create_all(connection)
         validate_disposable_test_database(settings)
         seed(ROOT / "1797832421911-twiggy_genie_v1.zip", factory)
-        app = create_app(settings, db_engine=engine, session_factory=factory)
-        app.dependency_overrides[get_settings] = lambda: settings
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-        task = asyncio.create_task(server.serve())
+        child_env = os.environ.copy()
+        child_env.update(
+            {
+                "APP_ENV": "test",
+                "DATABASE_URL": test_url,
+                "TEST_DATABASE_URL": test_url,
+                "SEED_DATABASE_URL": test_url,
+                "JWT_SIGNING_KEY": "test-only-signing-key-with-more-than-32-chars",
+                "MCP_CURSOR_SIGNING_KEY": "test-only-cursor-signing-key-with-more-than-32-chars",
+                "ALLOWED_ORIGINS": "http://frontend.example.test",
+                "MCP_ALLOWED_HOSTS": "127.0.0.1,127.0.0.1:*",
+                "PGSSLMODE": "disable",
+            }
+        )
+        child = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "backend.api:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--log-level",
+                "error",
+            ],
+            cwd=ROOT,
+            env=child_env,
+        )
         try:
             for _ in range(100):
-                if server.started:
-                    break
-                await asyncio.sleep(0.05)
-            assert server.started
+                if child.poll() is not None:
+                    raise AssertionError(f"uvicorn exited with code {child.returncode}")
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                        break
+                except OSError:
+                    await asyncio.sleep(0.05)
+            else:
+                raise AssertionError("uvicorn listener did not start")
             async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
                 token_response = await http.post(
                     "/api/eval/token",
@@ -246,8 +278,12 @@ async def test_official_sdk_real_http_listener_view_cart() -> None:
                         assert not cart.isError
                         assert cart.structuredContent["items"] == []
         finally:
-            server.should_exit = True
-            await task
+            child.terminate()
+            try:
+                await asyncio.to_thread(child.wait, 10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                await asyncio.to_thread(child.wait, 10)
     finally:
         validate_disposable_test_database(settings)
         with engine.begin() as connection:
