@@ -165,6 +165,16 @@ def _constraint_dict(value: Constraints | dict[str, Any] | None) -> dict[str, An
     return {key: val for key, val in value.items() if val is not None}
 
 
+def _constraint_patch(value: Constraints) -> dict[str, Any]:
+    """Preserve explicit nulls for an authorized revision proposal.
+
+    ``None`` means remove a request-level restriction.  This is intentionally
+    separate from ordinary cart constraints, where omitted/null values are not
+    allowed to widen policy implicitly.
+    """
+    return value.model_dump(exclude_none=False, exclude_unset=True)
+
+
 def _combine_diet(profile_diet: str, requested: str | None, persisted: str | None) -> str:
     allowed = DIET_ALLOWED[profile_diet]
     for diet in (persisted, requested):
@@ -545,9 +555,9 @@ def create_constraint_challenge(
                 purpose=purpose,
                 channel=principal.channel,
                 session_binding=str(principal.session_id),
-                proposal=patch.model_dump(exclude_none=True),
+                proposal=_constraint_patch(patch),
                 proposed_limit=patch.max_total,
-                normalized_patch=patch.model_dump(exclude_none=True),
+                normalized_patch=_constraint_patch(patch),
                 expires_at=expires,
             )
         )
@@ -594,7 +604,7 @@ def apply_constraint_revision(
         if cart.version != expected_version:
             raise DomainError("CART_CHANGED", "Cart changed. Reload and retry.", 409)
         challenge = _consume_challenge(db, principal, action_nonce, "constraint_revision", cart)
-        if _stable_json(challenge.proposal) != _stable_json(patch.model_dump(exclude_none=True)):
+        if _stable_json(challenge.proposal) != _stable_json(_constraint_patch(patch)):
             raise DomainError("ACK_INVALID", "Action proposal does not match.", 409)
         proposed = {**cart.active_constraints, **challenge.proposal}
         effective = effective_constraints(profile, allergens, proposed)

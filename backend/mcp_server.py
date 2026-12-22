@@ -1,8 +1,4 @@
-"""Authenticated Streamable HTTP MCP transport foundation.
-
-P2 deliberately exposes no commerce tools.  The official SDK is mounted and
-authenticated so P2 can qualify initialize and tools/list before P3 adds tools.
-"""
+"""Authenticated Streamable HTTP MCP transport and commerce tool mounting."""
 
 from __future__ import annotations
 
@@ -16,6 +12,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from backend.auth import decode_token
 from backend.config import Settings
 from backend.db import SessionLocal
+from backend.mcp_tools import register_tools
 
 mcp = FastMCP(
     "Twiggy Genie",
@@ -44,7 +41,10 @@ mcp = FastMCP(
 
 
 async def _json_error(send: Send, status_code: int, message: str) -> None:
-    body = ('{"error":{"code":"UNAUTHENTICATED","message":"' + message + '"}}').encode()
+    import json
+
+    code = "UNAUTHENTICATED" if status_code == 401 else "FORBIDDEN"
+    body = json.dumps({"error": {"code": code, "message": message, "details": {}}}).encode()
     headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
     await send({"type": "http.response.start", "status": status_code, "headers": headers})
     await send({"type": "http.response.body", "body": body})
@@ -106,5 +106,6 @@ def build_mcp_app(settings: Settings, *, session_factory: sessionmaker = Session
     assert security is not None
     security.allowed_hosts = sorted(hosts)
     security.allowed_origins = list(settings.allowed_origins)
+    register_tools(mcp, session_factory)
     inner = mcp.streamable_http_app()
     return AuthenticatedMCPApp(inner, settings, session_factory)

@@ -74,7 +74,50 @@ async def test_official_sdk_initializes_and_lists_foundation_tools() -> None:
                     ) as session:
                         await session.initialize()
                         result = await session.list_tools()
-                        assert result.tools == []
+                        names = {tool.name for tool in result.tools}
+                        assert names == {
+                            "search_restaurants",
+                            "get_menu",
+                            "add_to_cart",
+                            "view_cart",
+                            "preview_order",
+                            "place_order",
+                            "track_order",
+                            "cancel_order",
+                            "search_dishes",
+                            "update_cart_budget",
+                            "revise_cart_constraints",
+                        }
+                        restaurants = await session.call_tool(
+                            "search_restaurants", {"filters": {"city": "Bengaluru", "limit": 1}}
+                        )
+                        assert not restaurants.isError
+                        restaurant = restaurants.structuredContent["items"][0]
+                        menu = await session.call_tool(
+                            "get_menu", {"restaurant_id": restaurant["id"], "limit": 1}
+                        )
+                        assert not menu.isError
+                        dish = menu.structuredContent["items"][0]
+                        cart = await session.call_tool(
+                            "add_to_cart", {"dish_id": dish["id"], "request_id": "mcp-add-1"}
+                        )
+                        assert not cart.isError
+                        preview = await session.call_tool(
+                            "preview_order", {"expected_version": cart.structuredContent["version"]}
+                        )
+                        assert not preview.isError
+                        confirmation = preview.structuredContent["confirmation_id"]
+                        placed = await session.call_tool(
+                            "place_order", {"confirmation_id": confirmation, "request_id": "mcp-place-1"}
+                        )
+                        assert not placed.isError
+                        order_id = placed.structuredContent["order_id"]
+                        tracked = await session.call_tool("track_order", {"order_id": order_id})
+                        assert not tracked.isError
+                        cancelled = await session.call_tool("cancel_order", {"order_id": order_id})
+                        assert not cancelled.isError
+                        unknown = await session.call_tool("view_cart", {"unexpected": True})
+                        assert unknown.isError
     finally:
         validate_disposable_test_database(settings)
         with engine.begin() as connection:

@@ -15,6 +15,9 @@ def test_mcp_paths_are_canonical_and_require_bearer_auth() -> None:
         response = client.post(path, follow_redirects=False)
         assert response.status_code == 401
         assert response.history == []
+        assert response.json() == {
+            "error": {"code": "UNAUTHENTICATED", "message": "Authentication required", "details": {}}
+        }
 
 
 def test_invalid_eval_profile_is_rejected_before_database_allocation() -> None:
