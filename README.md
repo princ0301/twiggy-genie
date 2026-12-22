@@ -5,6 +5,11 @@ checks, versioned carts, transactional previews and orders, approval records,
 cancellation, lifecycle simulation and REST/SSE adapters. Genie ordering and
 production MCP commerce tool registration remain later phases.
 
+P3.1 adds canonical preview verification, durable encrypted confirmation
+recovery, browser CSRF coverage for every commerce mutation, immutable order
+timing snapshots and PostgreSQL acceptance coverage for stale previews,
+high-value browser approval and lifecycle catch-up.
+
 ## Local setup
 
 Requirements are Python 3.12+, uv, Node 22+, pnpm 10.6+, and Docker Desktop

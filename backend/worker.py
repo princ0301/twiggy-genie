@@ -7,15 +7,18 @@ due orders with PostgreSQL row locks and appends exactly one sequenced event.
 from __future__ import annotations
 
 import argparse
+import logging
+import math
 import time
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.config import get_settings
 from backend.db import build_engine
-from backend.models import Dish, Order, OrderItem, StatusEvent
+from backend.models import Order, StatusEvent
 
 TRANSITIONS = {
     "PLACED": "ACCEPTED",
@@ -23,26 +26,24 @@ TRANSITIONS = {
     "PREPARING": "OUT_FOR_DELIVERY",
     "OUT_FOR_DELIVERY": "DELIVERED",
 }
+LOGGER = logging.getLogger("twiggy.worker")
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 def _next_deadline(db: Session, order: Order, next_state: str, now: datetime) -> datetime | None:
+    prep = max(0, order.prep_minutes_snapshot)
+    travel = max(0, order.travel_minutes_snapshot)
     if next_state == "ACCEPTED":
-        return order.placed_at + timedelta(minutes=1)
+        return order.placed_at + timedelta(minutes=max(1, min(30, math.ceil(prep / 3))))
     if next_state == "PREPARING":
-        return order.placed_at + timedelta(minutes=2)
+        return order.placed_at + timedelta(minutes=max(1, min(60, math.ceil(prep * 2 / 3))))
     if next_state == "OUT_FOR_DELIVERY":
-        dish_ids = db.scalars(select(OrderItem.dish_id).where(OrderItem.order_id == order.id)).all()
-        prep = (
-            db.scalar(
-                select(Dish.prep_minutes).where(Dish.id.in_(dish_ids)).order_by(Dish.prep_minutes.desc()).limit(1)
-            )
-            or 10
-        )
-        # The order ETA is authoritative and includes the maximum preparation
-        # time plus travel; use a bounded midpoint for the preparation phase.
-        return order.placed_at + timedelta(minutes=max(2, min(order.eta_minutes, int(prep))))
+        return order.placed_at + timedelta(minutes=prep)
     if next_state == "DELIVERED":
-        return order.placed_at + timedelta(minutes=order.eta_minutes)
+        return order.placed_at + timedelta(minutes=prep + travel)
     return None
 
 
@@ -63,31 +64,37 @@ def process_due_orders(db: Session, *, now: datetime | None = None, limit: int =
             while (
                 order.state in TRANSITIONS
                 and order.next_transition_at is not None
-                and order.next_transition_at <= clock
+                and _utc(order.next_transition_at) <= clock
             ):
                 next_state = TRANSITIONS[order.state]
                 transition_at = order.next_transition_at
                 order.state = next_state
                 order.state_version += 1
-                order.next_transition_at = _next_deadline(db, order, next_state, clock)
-                seq = (
-                    db.scalar(
-                        select(StatusEvent.seq)
-                        .where(StatusEvent.order_id == order.id)
-                        .order_by(StatusEvent.seq.desc())
-                        .limit(1)
-                    )
-                    or 0
+                order.next_transition_at = (
+                    None if next_state == "DELIVERED" else _next_deadline(db, order, next_state, clock)
                 )
-                db.add(StatusEvent(order_id=order.id, seq=seq + 1, status=next_state, occurred_at=transition_at))
+                # autoflush is disabled; state_version is the in-transaction
+                # monotonic sequence and avoids duplicate seq values during
+                # overdue catch-up.
+                db.add(
+                    StatusEvent(
+                        order_id=order.id,
+                        seq=order.state_version,
+                        status=next_state,
+                        occurred_at=transition_at,
+                    )
+                )
                 changed += 1
     return changed
 
 
 def run_forever(factory: sessionmaker, poll_seconds: float = 1.0) -> None:
     while True:
-        with factory() as db:
-            process_due_orders(db)
+        try:
+            with factory() as db:
+                process_due_orders(db)
+        except SQLAlchemyError:
+            LOGGER.exception("order_lifecycle_poll_failed")
         time.sleep(max(0.05, poll_seconds))
 
 

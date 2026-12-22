@@ -1,21 +1,19 @@
-# P3 requirement traceability
+# P3/P3.1 requirement traceability
 
-| P3 area | Implementation | Evidence / status |
+| Area | Implementation | Evidence / status |
 |---|---|---|
-| Catalogue and search | `search_restaurants`, `get_menu`, `search_dishes`; stable ID ordering, same-dish filtering, hidden descriptions, full-catalogue ranking | Pure policy suite; guarded PostgreSQL/CI acceptance pending |
-| Deterministic policy | `effective_constraints`, authoritative `DishAllergen` checks, diet intersection, union exclusions, integer totals and strict quantities | `tests/test_p3_policy.py` passed |
-| ETA | Haversine, radius 6371 km, 20 km/h, parallel preparation, null without same-city address | `test_eta_*` passed |
-| Cart service | add/set/remove/replace/reset, owner locks, version checks, rollback-on-error and mutation receipts | `backend/commerce.py`; guarded integration pending |
-| Constraint revisions | Challenge digest, actor/session/purpose/version binding, exact proposal matching; Genie cannot approve | Service and REST routes implemented; integration pending |
-| Preview/confirmation | Five-minute opaque handles, durable digests, version snapshots and invalidation through version checks | Service implemented; integration pending |
-| High-value protection | External first-stage acknowledgment for totals above INR 2,000; browser normal/high approval records | Service implemented; integration pending |
-| Atomic placement | Locked owner/cart/confirmation validation, snapshots, first event, cart clear, unique confirmation and request-ID receipt | Service implemented; integration pending |
-| Lifecycle simulator | `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, `SKIP LOCKED`, sequenced events, cancellation | `backend/worker.py`; frozen-clock integration pending |
-| REST and schemas | Strict Pydantic models and documented routes/error vocabulary | Existing REST security suite plus new route registration |
-| Database engineering | Forward `0003_p3_commerce`, approval table, challenge fields and scoped role grants | Offline Alembic generation passed; live migration in CI |
-| Acceptance coverage | Pure policy boundaries and service-level cart/order regressions added; guarded PostgreSQL migration, seed, role and integration suites run in CI | Hosted run 12: 41 passed, no unexpected skips |
-| Quality gates | Ruff, mypy, full local pytest and offline migration passed | Hosted run 12 passed; 76% backend coverage, so 90% new-critical-policy target is not claimed |
-| Deliverables | README, architecture updates and this report/matrix | Complete on branch |
-
-P3 deliberately does not claim P4 MCP registration, P5 Genie, P6 independent
-40-case evaluation or production deployment qualification.
+| Catalogue and search | `search_restaurants`, `get_menu`, `search_dishes`; stable ID ordering, city/open/ETA constraints, hidden descriptions and full-catalogue ranking | Pure policy plus guarded PostgreSQL acceptance |
+| Deterministic policy | `effective_constraints`, authoritative allergen checks, diet intersection, union exclusions, integer totals and strict quantities | `tests/test_p3_policy.py` passed |
+| ETA | Haversine, fixed travel speed, parallel preparation and null cross-city ETA | Policy regressions passed |
+| Cart service | Add/set/remove/replace/reset, owner locks, version checks, rollback and receipts | Service regressions plus guarded integration |
+| Constraint revisions | Purpose/session/version binding, exact proposals and delegated-credential rejection | Service and REST routes |
+| Preview integrity | Encrypted durable handle, canonical item/price/quantity/total/address/constraint snapshot and profile/cart/address versions | P3.1 stale-price/address/profile/quantity/closed regressions |
+| High-value confirmation | External acknowledgment retry excludes ack from request digest; browser uses distinct normal/high approvals without external ack | P3.1 service and guarded PostgreSQL tests |
+| Atomic placement | Owner/cart/receipt/confirmation locks, complete snapshot revalidation, item/timing/address snapshots, cart clear and idempotent receipt | Service and guarded PostgreSQL tests |
+| Lifecycle simulator | Absolute immutable timing snapshots, `SKIP LOCKED`, monotonic catch-up sequence, cancellation and terminal deadline clearing | P3.1 frozen-clock service/PostgreSQL tests |
+| CSRF and pending actions | Cookie CSRF on every authenticated mutation; GET pending is read-only; explicit challenge POST mints nonces | API route audit and security suite |
+| Durable recovery | AES-GCM encrypted confirmation and high-ack handles; no process-local sole recovery path | Session recreation regression |
+| Database engineering | Forward migrations `0003_p3_commerce` and `0004_p31_integrity`, scoped grants and private schema | Offline migration passed; hosted migration pending final run |
+| Acceptance coverage | Pure policy, service stale-preview/high-value/recovery/lifecycle tests and guarded PostgreSQL tests | P3.1 hosted run pending; no Supabase destructive tests |
+| Quality gates | Ruff, mypy, full local pytest and offline migration | P3.1 hosted run pending; report overall and critical-path coverage separately |
+| Scope boundary | MCP commerce registration, Genie, LangGraph, voice, group orders and bonus work remain deferred | No P4 implementation started |

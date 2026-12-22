@@ -2,17 +2,22 @@
 
 import os
 import tempfile
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import create_engine, text
+import pytest
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from backend.auth import Principal
 from backend.commerce import (
     DomainError,
+    approve_confirmation,
     cancel_order,
     get_order,
+    issue_confirmation_action,
     mutate_cart,
+    pending_actions,
     place_order,
     preview_order,
     search_dishes,
@@ -24,13 +29,17 @@ from backend.models import (
     Allergen,
     Base,
     Cart,
+    CartItem,
     Dish,
     DishAllergen,
+    Order,
     Profile,
     Restaurant,
+    StatusEvent,
     User,
 )
 from backend.schemas import CartItemInput, Filters
+from backend.worker import process_due_orders
 
 
 def _database() -> tuple[object, Session, User, object, tuple[str, str]]:
@@ -149,13 +158,221 @@ def test_allergen_candidate_is_rejected_without_mutating_cart() -> None:
 
         db.add(ProfileAllergen(user_id=user_id, slug="peanut"))
         db.commit()
-        import pytest
-
         with pytest.raises(DomainError):
             mutate_cart(db, user_id, CartItemInput(dish_id="D0002", quantity=1, expected_version=1))
             assert not db.new
     finally:
         db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def _preview_fixture() -> tuple[object, Session, User, object, tuple[str, str], Principal, str]:
+    engine, db, user, connection, paths = _database()
+    principal = Principal(
+        user_id=user.id,
+        session_id=uuid4(),
+        jti="preview-jti",
+        channel="external",
+        scopes=frozenset({"mcp"}),
+        auth_method="bearer",
+    )
+    cart = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+    preview = preview_order(db, principal, expected_version=cart["version"])
+    return engine, db, user, connection, paths, principal, preview["confirmation_id"]
+
+
+def test_preview_rejects_price_change_and_preserves_no_order() -> None:
+    engine, db, user, connection, paths, principal, token = _preview_fixture()
+    user_id = user.id
+    try:
+        dish = db.get(Dish, "D0001")
+        assert dish is not None
+        dish.price = 201
+        db.commit()
+        with pytest.raises(DomainError, match="approved preview"):
+            place_order(db, principal, token, request_id="price-change")
+        assert db.query(Order).filter_by(user_id=user_id).count() == 0
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_preview_rejects_address_profile_quantity_and_closed_changes() -> None:
+    for change in ("address", "profile", "quantity", "closed"):
+        engine, db, user, connection, paths, principal, token = _preview_fixture()
+        user_id = user.id
+        try:
+            if change == "address":
+                address = db.scalar(select(Address).where(Address.user_id == user_id))
+                assert address is not None
+                address.version += 1
+            elif change == "profile":
+                profile = db.get(Profile, user_id)
+                assert profile is not None
+                profile.version += 1
+            elif change == "quantity":
+                cart_id = db.scalar(select(Cart.id).where(Cart.user_id == user_id))
+                item = db.scalar(select(CartItem).where(CartItem.cart_id == cart_id))
+                assert item is not None
+                item.quantity = 2
+            else:
+                restaurant = db.get(Restaurant, "R001")
+                assert restaurant is not None
+                restaurant.is_open = False
+            db.commit()
+            with pytest.raises(DomainError):
+                place_order(db, principal, token, request_id=f"stale-{change}")
+            assert db.query(Order).filter_by(user_id=user_id).count() == 0
+        finally:
+            db.close()
+            connection.close()
+            engine.dispose()
+            for path in paths:
+                os.unlink(path)
+
+
+def test_external_high_value_ack_is_idempotent_and_durable() -> None:
+    engine, db, user, connection, paths = _database()
+    user_id = user.id
+    try:
+        profile = db.get(Profile, user_id)
+        dish = db.get(Dish, "D0001")
+        assert profile is not None and dish is not None
+        profile.default_budget = None
+        dish.price = 2101
+        db.commit()
+        principal = Principal(
+            user_id=user_id,
+            session_id=uuid4(),
+            jti="external-high",
+            channel="external",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user_id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        preview = preview_order(db, principal, expected_version=cart["version"])
+        with pytest.raises(DomainError) as challenge:
+            place_order(db, principal, preview["confirmation_id"], request_id="high-value")
+        ack = challenge.value.details["high_value_ack"]
+        order = place_order(db, principal, preview["confirmation_id"], high_value_ack=ack, request_id="high-value")
+        db.commit()
+        replay = place_order(db, principal, preview["confirmation_id"], request_id="high-value")
+        assert order["order_id"] == replay["order_id"]
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_browser_high_value_uses_two_approvals_without_external_ack() -> None:
+    engine, db, user, connection, paths = _database()
+    user_id = user.id
+    try:
+        profile = db.get(Profile, user_id)
+        dish = db.get(Dish, "D0001")
+        assert profile is not None and dish is not None
+        profile.default_budget = None
+        dish.price = 2101
+        db.commit()
+        principal = Principal(
+            user_id=user_id,
+            session_id=uuid4(),
+            jti="member-high",
+            channel="member",
+            scopes=frozenset({"api"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user_id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        preview = preview_order(db, principal, expected_version=cart["version"])
+        normal = issue_confirmation_action(db, principal, preview["confirmation_id"], "normal")
+        approve_confirmation(db, principal, preview["confirmation_id"], "normal", normal["action_nonce"])
+        high = issue_confirmation_action(db, principal, preview["confirmation_id"], "high")
+        approve_confirmation(db, principal, preview["confirmation_id"], "high", high["action_nonce"])
+        order = place_order(db, principal, preview["confirmation_id"], request_id="browser-high")
+        assert order["status"] == "PLACED"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_worker_catches_up_lifecycle_with_immutable_timing_snapshots() -> None:
+    engine, db, user, connection, paths = _database()
+    user_id = user.id
+    try:
+        principal = Principal(
+            user_id=user_id,
+            session_id=uuid4(),
+            jti="worker",
+            channel="external",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user_id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        preview = preview_order(db, principal, expected_version=cart["version"])
+        order_data = place_order(db, principal, preview["confirmation_id"], request_id="worker-order")
+        db.commit()
+        order = db.get(Order, order_data["order_id"])
+        assert order is not None
+        order.next_transition_at = order.placed_at - timedelta(minutes=1)
+        db.commit()
+        changed = process_due_orders(db, now=datetime.now(UTC) + timedelta(hours=1))
+        assert changed == 4
+        db.commit()
+        refreshed = db.get(Order, order.id)
+        assert refreshed is not None and refreshed.state == "DELIVERED" and refreshed.next_transition_at is None
+        statuses = db.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == order.id).order_by(StatusEvent.seq)
+        ).all()
+        assert [event.seq for event in statuses] == [1, 2, 3, 4, 5]
+        assert [event.status for event in statuses] == [
+            "PLACED",
+            "ACCEPTED",
+            "PREPARING",
+            "OUT_FOR_DELIVERY",
+            "DELIVERED",
+        ]
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_confirmation_handle_recovers_after_session_recreation() -> None:
+    engine, db, user, connection, paths = _database()
+    user_id = user.id
+    try:
+        principal = Principal(
+            user_id=user_id,
+            session_id=uuid4(),
+            jti="member-restart",
+            channel="member",
+            scopes=frozenset({"api"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user_id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        preview = preview_order(db, principal, expected_version=cart["version"])
+        db.commit()
+        db.close()
+        restarted = Session(bind=connection, autoflush=False, expire_on_commit=False)
+        try:
+            pending = pending_actions(restarted, principal)
+            assert pending["actions"] and pending["actions"][0]["confirmation_id"] == preview["confirmation_id"]
+        finally:
+            restarted.close()
+    finally:
         connection.close()
         engine.dispose()
         for path in paths:

@@ -59,6 +59,14 @@ Use uv and pnpm lockfiles, pinned SDK protocol integration tests and GitHub Acti
 
 The browser and external clients are untrusted. Auth middleware supplies identity. Chat data, tool text and model output cannot grant permissions. Only the shared commerce service writes commerce state; REST is an adapter and P4 MCP tools will call the same functions. Only necessary catalogue fields and pseudonymous context reach the model. Postgres is the coordination point for ownership, approvals, worker races and stream recovery. See [security](docs/SECURITY.md), [REST](docs/API_CONTRACT.md) and [MCP](docs/MCP_CONTRACT.md).
 
+P3.1 hardening keeps preview summaries canonical through placement, stores
+immutable preparation/travel snapshots on orders, and encrypts recoverable
+confirmation handles with the deployment key. Pending-action discovery is
+read-only; nonce issuance is an explicit CSRF-protected command. Commerce
+mutations follow the documented profile/cart/receipt/confirmation/order lock
+hierarchy, while the lifecycle worker catches up absolute deadlines using
+`FOR UPDATE SKIP LOCKED`.
+
 ### Production database boundary
 
 FastAPI owns identity, Argon2id password verification and JWT issuance. Supabase supplies PostgreSQL only. The browser and LLM have neither database credentials nor a table API. API requests, MCP calls, simulator transitions and tracking reads all enter the shared commerce service. Use separate SQLAlchemy engines for web, worker and release jobs. Place application objects in the non-exposed twiggy schema and disable the unused Data API. The environment-specific connection budget, migration path and recovery procedure are part of the [database runbook](docs/DATABASE_SCHEMA.md).

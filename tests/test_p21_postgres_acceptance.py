@@ -16,10 +16,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.api import create_app
 from backend.auth import decode_token
 from backend.config import Settings, get_settings
-from backend.models import SCHEMA, Base, User
+from backend.models import SCHEMA, Base, Dish, Order, StatusEvent, User
 from backend.seed import ROOT, seed
 from backend.service import cleanup_expired_eval_accounts
 from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
+from backend.worker import process_due_orders
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
@@ -229,3 +230,113 @@ def test_expired_eval_cleanup_is_bounded_and_preserves_members(client: TestClien
         removed = cleanup_expired_eval_accounts(session, batch_size=1)
         assert removed == 1
         assert session.scalar(select(User.id).where(User.kind == "eval", User.id == eval_user.id)) is None
+
+
+def _signup_api_user(client: TestClient, *, budget: int | None) -> tuple[str, dict[str, str]]:
+    response = client.post(
+        "/api/auth/signup",
+        json={
+            "email": f"p31-{uuid.uuid4().hex}@example.com",
+            "password": "correct horse battery staple",
+            "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": budget},
+        },
+    )
+    assert response.status_code == 201
+    token = response.json()["token"]
+    return token, {"Authorization": f"Bearer {token}"}
+
+
+def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple[str, str]:
+    restaurants = client.get("/api/restaurants", headers=headers)
+    assert restaurants.status_code == 200 and restaurants.json()["items"]
+    restaurant_id = restaurants.json()["items"][0]["id"]
+    menu = client.get(f"/api/restaurants/{restaurant_id}/menu", headers=headers)
+    assert menu.status_code == 200 and menu.json()["items"]
+    dish_id = menu.json()["items"][0]["id"]
+    cart = client.get("/api/cart", headers=headers)
+    assert cart.status_code == 200
+    added = client.post(
+        "/api/cart/items",
+        headers=headers,
+        json={"dish_id": dish_id, "quantity": 1, "expected_version": cart.json()["version"]},
+    )
+    assert added.status_code == 200
+    return restaurant_id, dish_id
+
+
+def test_p31_postgres_preview_integrity_rejects_catalogue_and_address_changes(client: TestClient) -> None:
+    _, headers = _signup_api_user(client, budget=5000)
+    _, dish_id = _add_seed_dish_to_cart(client, headers)
+    cart = client.get("/api/cart", headers=headers).json()
+    preview = client.post("/api/orders/preview", headers=headers, json={"expected_version": cart["version"]})
+    assert preview.status_code == 200
+    factory = client.app.state.session_factory
+    with factory() as session:
+        dish = session.get(Dish, dish_id)
+        assert dish is not None
+        dish.price += 1
+        session.commit()
+    stale = client.post(
+        "/api/orders",
+        headers=headers,
+        json={"confirmation_id": preview.json()["confirmation_id"], "request_id": "p31-price"},
+    )
+    assert stale.status_code == 409
+    with factory() as session:
+        assert session.scalar(select(Order.id)) is None
+
+
+def test_p31_postgres_browser_high_value_approvals_and_worker_catch_up(client: TestClient) -> None:
+    _, headers = _signup_api_user(client, budget=None)
+    restaurant_id, dish_id = _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        dish = session.get(Dish, dish_id)
+        assert dish is not None
+        dish.price = 2101
+        session.commit()
+    cart = client.get("/api/cart", headers=headers).json()
+    preview = client.post("/api/orders/preview", headers=headers, json={"expected_version": cart["version"]})
+    assert preview.status_code == 200
+    confirmation_id = preview.json()["confirmation_id"]
+    normal = client.post(
+        "/api/confirmations/challenge", headers=headers, json={"confirmation_id": confirmation_id, "stage": "normal"}
+    )
+    assert normal.status_code == 200
+    approved = client.post(
+        "/api/confirmations/approve",
+        headers=headers,
+        json={
+            "confirmation_id": confirmation_id,
+            "stage": "normal",
+            "action_nonce": normal.json()["action_nonce"],
+        },
+    )
+    assert approved.status_code == 200
+    high = client.post(
+        "/api/confirmations/challenge", headers=headers, json={"confirmation_id": confirmation_id, "stage": "high"}
+    )
+    assert high.status_code == 200
+    assert client.post(
+        "/api/confirmations/approve",
+        headers=headers,
+        json={"confirmation_id": confirmation_id, "stage": "high", "action_nonce": high.json()["action_nonce"]},
+    ).status_code == 200
+    placed = client.post(
+        "/api/orders", headers=headers, json={"confirmation_id": confirmation_id, "request_id": "p31-browser"}
+    )
+    assert placed.status_code == 201
+    order_id = uuid.UUID(placed.json()["order_id"])
+    with factory() as session:
+        order = session.get(Order, order_id)
+        assert order is not None
+        order.next_transition_at = order.placed_at - timedelta(minutes=1)
+        session.commit()
+        assert process_due_orders(session, now=datetime.now(UTC) + timedelta(hours=1)) == 4
+        session.commit()
+        refreshed = session.get(Order, order_id)
+        assert refreshed is not None and refreshed.state == "DELIVERED" and refreshed.next_transition_at is None
+        events = session.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == order_id).order_by(StatusEvent.seq)
+        ).all()
+        assert [event.seq for event in events] == [1, 2, 3, 4, 5]

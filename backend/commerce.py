@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import secrets
 import uuid
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -63,8 +66,6 @@ EARTH_RADIUS_KM = 6371.0
 TRAVEL_SPEED_KMH = 20.0
 PREVIEW_MINUTES = 5
 MAX_QUANTITY = 99
-_CONFIRMATION_HANDLES: dict[str, tuple[str, datetime]] = {}
-_HIGH_ACK_HANDLES: dict[str, tuple[str, datetime]] = {}
 
 
 def _digest(value: str) -> str:
@@ -75,6 +76,25 @@ def _stable_json(value: Any) -> str:
     import json
 
     return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _handle_key() -> bytes:
+    secret = os.getenv("CONFIRMATION_ENCRYPTION_KEY", "development-only-confirmation-key-change-me")
+    return hashlib.sha256(secret.encode("utf-8")).digest()
+
+
+def _seal_handle(value: str) -> str:
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(_handle_key()).encrypt(nonce, value.encode("utf-8"), None)
+    return urlsafe_b64encode(nonce + ciphertext).decode("ascii")
+
+
+def _open_handle(value: str) -> str:
+    try:
+        raw = urlsafe_b64decode(value.encode("ascii"))
+        return AESGCM(_handle_key()).decrypt(raw[:12], raw[12:], None).decode("utf-8")
+    except Exception as exc:
+        raise DomainError("ACK_INVALID", "The confirmation handle is unavailable.", 409) from exc
 
 
 def _utc(value: datetime) -> datetime:
@@ -101,6 +121,13 @@ def eta_minutes(restaurant: Restaurant, address: Address | None, prep_minutes: i
         / TRAVEL_SPEED_KMH
     )
     return int(prep_minutes + travel)
+
+
+def _eta_allowed(restaurant: Restaurant, address: Address | None, prep_minutes: int, maximum: int | None) -> bool:
+    if maximum is None:
+        return True
+    value = eta_minutes(restaurant, address, prep_minutes)
+    return value is not None and value <= maximum
 
 
 def _allergen_map(db: Session, dish_ids: Iterable[str]) -> dict[str, list[str]]:
@@ -328,9 +355,13 @@ def _validate_request_id(
         .with_for_update()
     )
     if receipt:
-        if receipt.input_digest != digest:
-            raise DomainError("REQUEST_ID_CONFLICT", "Request ID was already used with different arguments.", 409)
-        return {"cart_id": uuid.UUID(receipt.result_reference)}
+        if receipt.expires_at is not None and _utc(receipt.expires_at) <= datetime.now(UTC):
+            db.delete(receipt)
+            db.flush()
+        else:
+            if receipt.input_digest != digest:
+                raise DomainError("REQUEST_ID_CONFLICT", "Request ID was already used with different arguments.", 409)
+            return {"cart_id": uuid.UUID(receipt.result_reference)}
     db.add(
         MutationReceipt(
             user_id=user_id,
@@ -589,6 +620,18 @@ def issue_confirmation_action(db: Session, principal: Principal, confirmation_to
     if stage not in {"normal", "high"}:
         raise DomainError("INVALID_INPUT", "Invalid approval stage.")
     with db.begin():
+        confirmation_digest = _digest(confirmation_token)
+        confirmation_probe = db.scalar(
+            select(Confirmation).where(
+                Confirmation.user_id == principal.user_id,
+                Confirmation.id_digest == confirmation_digest,
+            )
+        )
+        if confirmation_probe is None:
+            raise DomainError("NOT_FOUND", "Confirmation not found.", 404)
+        cart = db.scalar(select(Cart).where(Cart.id == confirmation_probe.cart_id).with_for_update())
+        if cart is None or cart.version != confirmation_probe.cart_version:
+            raise DomainError("CART_CHANGED", "Cart changed after preview.", 409)
         confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
         if confirmation.channel != "member" or confirmation.session_binding != str(principal.session_id):
             raise DomainError("FORBIDDEN", "Confirmation is not bound to this browser session.", 403)
@@ -676,32 +719,40 @@ def decline_confirmation(
 def pending_actions(db: Session, principal: Principal) -> dict[str, Any]:
     if principal.channel != "member":
         raise DomainError("FORBIDDEN", "Only browser sessions have interactive actions.", 403)
-    rows = db.scalars(
-        select(Confirmation).where(
-            Confirmation.user_id == principal.user_id,
-            Confirmation.channel == "member",
-            Confirmation.consumed_at.is_(None),
-            Confirmation.revoked_at.is_(None),
-            Confirmation.expires_at > datetime.now(UTC),
-        )
-    ).all()
-    db.rollback()
-    actions = []
-    for row in rows:
-        handle = _CONFIRMATION_HANDLES.get(row.id_digest)
-        if handle is None or _utc(handle[1]) <= datetime.now(UTC):
-            continue
-        stage = (
-            "high"
-            if row.summary.get("total", 0) > 2000
-            and db.scalar(
-                select(ApprovalAction).where(
-                    ApprovalAction.confirmation_digest == row.id_digest, ApprovalAction.kind == "normal"
-                )
+    with db.begin():
+        rows = db.execute(
+            select(
+                Confirmation.id_digest,
+                Confirmation.summary,
+                Confirmation.handle_ciphertext,
+                Confirmation.expires_at,
+                ApprovalAction.kind,
             )
-            else "normal"
+            .outerjoin(
+                ApprovalAction,
+                (ApprovalAction.confirmation_digest == Confirmation.id_digest)
+                & (ApprovalAction.kind == "normal"),
+            )
+            .where(
+                Confirmation.user_id == principal.user_id,
+                Confirmation.channel == "member",
+                Confirmation.consumed_at.is_(None),
+                Confirmation.revoked_at.is_(None),
+                Confirmation.expires_at > datetime.now(UTC),
+            )
+        ).all()
+    actions = []
+    for _digest, summary, ciphertext, expires_at, normal_kind in rows:
+        if not ciphertext or _utc(expires_at) <= datetime.now(UTC):
+            continue
+        stage = "high" if summary.get("total", 0) > 2000 and normal_kind else "normal"
+        actions.append(
+            {
+                "confirmation_id": _open_handle(ciphertext),
+                "stage": stage,
+                "expires_at": _utc(expires_at).isoformat(),
+            }
         )
-        actions.append(issue_confirmation_action(db, principal, handle[0], stage))
     return {"actions": actions}
 
 
@@ -771,6 +822,12 @@ def get_menu(db: Session, user_id: uuid.UUID, restaurant_id: str, filters: Filte
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
         raise DomainError("NOT_FOUND", "Restaurant not found.", 404)
+    if filters.city and restaurant.city != filters.city:
+        return {"items": [], "next_offset": None}
+    if not filters.city and restaurant.city != profile.city:
+        return {"items": [], "next_offset": None}
+    if filters.open_only and not restaurant.is_open:
+        return {"items": [], "next_offset": None}
     effective = effective_constraints(
         profile, allergens, {**cart.active_constraints, "default_override_limit": cart.default_override_limit}, filters
     )
@@ -796,6 +853,7 @@ def get_menu(db: Session, user_id: uuid.UUID, restaurant_id: str, filters: Filte
         and _dish_allowed(d, als.get(d.id, []), effective)
         and (filters.max_price is None or d.price <= filters.max_price)
         and (filters.min_rating is None or float(d.rating) >= filters.min_rating)
+        and _eta_allowed(restaurant, address, d.prep_minutes, filters.max_eta_minutes)
     ]
     return {
         "items": output[filters.offset : filters.offset + filters.limit],
@@ -933,6 +991,15 @@ def preview_order(
             raise DomainError("ADDRESS_REQUIRED", "Select a delivery address.")
         if restaurant is None or not restaurant.is_open:
             raise DomainError("CLOSED", "Restaurant is not accepting orders.", 409)
+        payload["address"] = {
+            "id": str(address.id),
+            "version": address.version,
+            "label": address.label,
+            "address_text": address.address_text,
+            "city": address.city,
+            "lat": float(address.lat),
+            "lng": float(address.lng),
+        }
         token, digest = _confirmation_token()
         db.execute(update_confirmations_revoke(cart.id))
         expires = datetime.now(UTC) + timedelta(minutes=PREVIEW_MINUTES)
@@ -946,17 +1013,17 @@ def preview_order(
                 address_id=address.id,
                 address_version=address.version,
                 summary=payload,
+                handle_ciphertext=_seal_handle(token),
                 channel=principal.channel,
                 session_binding=str(principal.session_id),
                 created_at=utcnow(),
                 expires_at=expires,
             )
         )
-        _CONFIRMATION_HANDLES[digest] = (token, expires)
         return PreviewView(
             confirmation_id=token,
             expires_at=expires.isoformat(),
-            cart=CartView.model_validate(payload),
+            cart=CartView.model_validate({key: value for key, value in payload.items() if key != "address"}),
             address_label=address.label,
             requires_extra_confirmation=payload["total"] > 2000,
         ).model_dump()
@@ -1024,15 +1091,18 @@ def place_order(
     high_value_ack: str | None = None,
     request_id: str | None = None,
 ) -> dict[str, Any]:
+    if principal.channel == "genie":
+        raise DomainError("FORBIDDEN", "Delegated Genie credentials cannot place or approve orders.", 403)
     pending_high = False
     ack = None
     with db.begin():
+        # Global lock order: profile -> cart -> receipt -> confirmation -> order.
+        profile, allergens, cart = _profile_context(db, principal.user_id, lock=True)
         if request_id:
             digest = _digest(
                 _stable_json(
                     {
                         "confirmation_id": confirmation_token,
-                        "high_value_ack": high_value_ack,
                         "channel": principal.channel,
                     }
                 )
@@ -1047,13 +1117,34 @@ def place_order(
                 .with_for_update()
             )
             if receipt:
-                if receipt.input_digest != digest:
-                    raise DomainError(
-                        "REQUEST_ID_CONFLICT", "Request ID was already used with different arguments.", 409
-                    )
-                if receipt.result_reference:
-                    return get_order(db, principal.user_id, uuid.UUID(receipt.result_reference))
-            else:
+                if receipt.expires_at is not None and _utc(receipt.expires_at) <= datetime.now(UTC):
+                    db.delete(receipt)
+                    db.flush()
+                    receipt = None
+                else:
+                    if receipt.input_digest != digest:
+                        raise DomainError(
+                            "REQUEST_ID_CONFLICT", "Request ID was already used with different arguments.", 409
+                        )
+                    if receipt.result_reference:
+                        if high_value_ack is not None:
+                            completed_confirmation = db.scalar(
+                                select(Confirmation).where(
+                                    Confirmation.user_id == principal.user_id,
+                                    Confirmation.id_digest == _digest(confirmation_token),
+                                )
+                            )
+                            if (
+                                principal.channel == "member"
+                                or completed_confirmation is None
+                                or not completed_confirmation.high_ack_digest
+                                or not secrets.compare_digest(
+                                    completed_confirmation.high_ack_digest, _digest(high_value_ack)
+                                )
+                            ):
+                                raise DomainError("ACK_INVALID", "High-value acknowledgment is invalid.", 409)
+                        return get_order(db, principal.user_id, uuid.UUID(receipt.result_reference))
+            if receipt is None:
                 db.add(
                     MutationReceipt(
                         user_id=principal.user_id,
@@ -1069,14 +1160,35 @@ def place_order(
             confirmation.session_binding and confirmation.session_binding != str(principal.session_id)
         ):
             raise DomainError("CONFIRMATION_INVALID", "Confirmation is bound to another session.", 409)
-        profile, allergens, cart = _profile_context(db, principal.user_id, lock=True)
+        current_address_id = cart.address_id or profile.active_address_id
         if (
             cart.version != confirmation.cart_version
             or profile.version != confirmation.profile_version
-            or cart.address_id != confirmation.address_id
+            or current_address_id != confirmation.address_id
         ):
             raise DomainError("CART_CHANGED", "Cart changed after preview.", 409)
-        payload = _cart_payload(db, profile, allergens, cart)
+        address = db.get(Address, confirmation.address_id)
+        if address is None or address.version != confirmation.address_version:
+            raise DomainError("CART_CHANGED", "Delivery address changed after preview.", 409)
+        approved_constraints = Constraints.model_validate(confirmation.summary.get("constraints", {}))
+        effective = effective_constraints(
+            profile,
+            allergens,
+            {**cart.active_constraints, "default_override_limit": cart.default_override_limit},
+            approved_constraints,
+        )
+        payload = _cart_payload(db, profile, allergens, cart, constraints=effective)
+        payload["address"] = {
+            "id": str(address.id),
+            "version": address.version,
+            "label": address.label,
+            "address_text": address.address_text,
+            "city": address.city,
+            "lat": float(address.lat),
+            "lng": float(address.lng),
+        }
+        if _stable_json(payload) != _stable_json(confirmation.summary):
+            raise DomainError("PREVIEW_STALE", "The cart no longer matches the approved preview.", 409)
         if payload["violations"]:
             raise DomainError(payload["violations"][0]["code"], "Cart no longer satisfies constraints.")
         restaurant = db.get(Restaurant, cart.restaurant_id)
@@ -1102,17 +1214,16 @@ def place_order(
                 )
                 if high_approval is None:
                     raise DomainError("HIGH_VALUE_CONFIRMATION_REQUIRED", "A second browser approval is required.", 409)
-        if payload["total"] > 2000:
+        if principal.channel != "member" and payload["total"] > 2000:
             if not confirmation.high_ack_digest:
                 ack, digest = _confirmation_token()
                 confirmation.high_ack_digest = digest
-                _HIGH_ACK_HANDLES[digest] = (ack, confirmation.expires_at)
+                confirmation.high_ack_ciphertext = _seal_handle(ack)
                 pending_high = True
             elif high_value_ack is None:
-                stored = _HIGH_ACK_HANDLES.get(confirmation.high_ack_digest)
-                if stored is None or _utc(stored[1]) <= datetime.now(UTC):
+                if not confirmation.high_ack_ciphertext or _utc(confirmation.expires_at) <= datetime.now(UTC):
                     raise DomainError("ACK_INVALID", "High-value acknowledgment is unavailable.", 409)
-                ack = stored[0]
+                ack = _open_handle(confirmation.high_ack_ciphertext)
                 pending_high = True
             elif not secrets.compare_digest(confirmation.high_ack_digest, _digest(high_value_ack)):
                 raise DomainError("ACK_INVALID", "High-value acknowledgment is invalid.", 409)
@@ -1121,8 +1232,12 @@ def place_order(
         if pending_high:
             pass
         else:
-            address = db.get(Address, confirmation.address_id)
-            assert address is not None
+            cart_items = db.scalars(select(CartItem).where(CartItem.cart_id == cart.id)).all()
+            cart_dish_rows = db.scalars(select(Dish).where(Dish.id.in_([item.dish_id for item in cart_items]))).all()
+            prep_snapshot = max((dish.prep_minutes for dish in cart_dish_rows), default=0)
+            travel_snapshot = max(0, (payload["eta_minutes"] or 0) - prep_snapshot)
+            placed_at = utcnow()
+            accepted_offset = max(1, min(30, math.ceil(prep_snapshot / 3)))
             order = Order(
                 user_id=principal.user_id,
                 confirmation_digest=confirmation.id_digest,
@@ -1137,16 +1252,16 @@ def place_order(
                 },
                 total=payload["total"],
                 eta_minutes=payload["eta_minutes"] or 0,
+                prep_minutes_snapshot=prep_snapshot,
+                travel_minutes_snapshot=travel_snapshot,
                 state="PLACED",
                 state_version=1,
-                next_transition_at=utcnow() + timedelta(minutes=1),
-                placed_at=utcnow(),
+                next_transition_at=placed_at + timedelta(minutes=accepted_offset),
+                placed_at=placed_at,
             )
             db.add(order)
             db.flush()
-            dishes = {
-                item.dish_id: item for item in db.scalars(select(CartItem).where(CartItem.cart_id == cart.id)).all()
-            }
+            dishes = {item.dish_id: item for item in cart_items}
             dish_rows = {d.id: d for d in db.scalars(select(Dish).where(Dish.id.in_(list(dishes)))).all()}
             als = _allergen_map(db, list(dishes))
             for dish_id, item in dishes.items():

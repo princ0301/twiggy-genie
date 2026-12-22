@@ -19,6 +19,7 @@ def test_production_accepts_explicit_security_configuration() -> None:
         pgsslrootcert="/run/secrets/supabase-ca.crt",
         allowed_origins=["https://example.test"],
         cookie_secure=True,
+        confirmation_encryption_key=SecretStr("b" * 48),
         **security,
     )
     assert settings.app_env == "production"

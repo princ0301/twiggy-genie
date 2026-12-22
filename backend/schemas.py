@@ -326,6 +326,11 @@ class ConfirmationActionRequest(StrictModel):
     action_nonce: str
 
 
+class ConfirmationChallengeRequest(StrictModel):
+    confirmation_id: str
+    stage: Literal["normal", "high"] = "normal"
+
+
 class OrderEventView(StrictModel):
     seq: int
     status: Literal["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]

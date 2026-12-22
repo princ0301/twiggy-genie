@@ -33,6 +33,18 @@ Graph-level extraction cannot guarantee that an LLM understands every free-form 
 
 Lock order and unique constraints are specified in [database schema](DATABASE_SCHEMA.md). Race two placements, edit versus placement, simulator versus cancellation and two cart writes with the same expected version against actual PostgreSQL. Assert one serializable business outcome, no partial replacement, no second order, one terminal branch. Retry deadlocks only for operations with proven idempotency; surface version conflicts for re-read. Never log secrets to diagnose a failed approval.
 
+### Commerce lock hierarchy
+
+All mutating commerce commands acquire rows in this order: `profiles` (owner),
+then `carts`, then `mutation_receipts` for an idempotency key, then
+`confirmations`, then `action_challenges`/`approval_actions`, and finally
+`orders` and `status_events`. Catalogue rows are read after the owner/cart
+lock and are never used as an authorization lock. The lifecycle worker locks
+only due `orders` with `FOR UPDATE SKIP LOCKED`; cancellation takes the same
+order lock before changing state. A command either commits its complete unit
+of work or rolls back, and unique owner/request, confirmation and event keys
+make retries deterministic.
+
 ## Database and transport controls
 
 Production uses Supabase PostgreSQL, the private twiggy schema and verified TLS. Only backend processes receive their own role-specific DSNs via environment variables or deployment secret managers. Restrict network access to approved backend/release hosts where supported. Disable unused Supabase Data API and review default privileges in migrations without changing unrelated `public` schema privileges. No Supabase Auth or service-role key is needed. FastAPI verifies custom JWTs and Argon2id passwords. No SQL tool, browser table client or JWT-to-database login. [Supabase API security](https://supabase.com/docs/guides/api/securing-your-api)

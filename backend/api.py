@@ -28,6 +28,7 @@ from backend.commerce import (
     decline_confirmation,
     get_menu,
     get_order,
+    issue_confirmation_action,
     list_orders,
     mutate_cart,
     pending_actions,
@@ -52,6 +53,7 @@ from backend.schemas import (
     CartItemInput,
     CartResetRequest,
     ConfirmationActionRequest,
+    ConfirmationChallengeRequest,
     ConstraintChallengeRequest,
     ConstraintRevisionRequest,
     Constraints,
@@ -575,68 +577,98 @@ def create_app(
     @app.post("/api/cart/constraints/challenge", response_model=dict)
     def constraint_challenge(
         payload: ConstraintChallengeRequest,
+        request: Request,
         principal: Principal = Depends(commerce_principal),
         db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
         return create_constraint_challenge(db, principal, payload.expected_version, payload.patch)
 
     @app.post("/api/cart/constraints/revise", response_model=dict)
     def constraint_revision(
         payload: ConstraintRevisionRequest,
+        request: Request,
         principal: Principal = Depends(commerce_principal),
         db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
         return apply_constraint_revision(db, principal, payload.expected_version, payload.patch, payload.action_nonce)
 
     @app.post("/api/cart/budget-override/challenge", response_model=dict)
     def budget_challenge(
         payload: BudgetOverrideChallengeRequest,
+        request: Request,
         principal: Principal = Depends(commerce_principal),
         db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
         patch = Constraints(max_total=payload.new_default_limit)
         return create_constraint_challenge(db, principal, payload.expected_version, patch, purpose="default_override")
 
     @app.post("/api/cart/budget-override", response_model=dict)
     def budget_override(
         payload: BudgetOverrideRequest,
+        request: Request,
         principal: Principal = Depends(commerce_principal),
         db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
         return apply_budget_override(
             db, principal, payload.expected_version, payload.new_default_limit, payload.action_nonce
         )
 
     @app.post("/api/orders/preview", response_model=dict)
     def order_preview(
-        payload: PreviewRequest, principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)
+        payload: PreviewRequest,
+        request: Request,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
         return preview_order(db, principal, payload.constraints, payload.expected_version)
 
     @app.get("/api/actions/pending", response_model=dict)
     def actions_pending(principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)):
         return pending_actions(db, principal)
 
-    @app.post("/api/confirmations/approve", response_model=dict)
-    def confirmation_approve(
-        payload: ConfirmationActionRequest,
+    @app.post("/api/confirmations/challenge", response_model=dict)
+    def confirmation_challenge(
+        payload: ConfirmationChallengeRequest,
+        request: Request,
         principal: Principal = Depends(commerce_principal),
         db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
+        return issue_confirmation_action(db, principal, payload.confirmation_id, payload.stage)
+
+    @app.post("/api/confirmations/approve", response_model=dict)
+    def confirmation_approve(
+        payload: ConfirmationActionRequest,
+        request: Request,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
         return approve_confirmation(db, principal, payload.confirmation_id, payload.stage, payload.action_nonce)
 
     @app.post("/api/confirmations/decline", response_model=dict)
     def confirmation_decline(
         payload: ConfirmationActionRequest,
+        request: Request,
         principal: Principal = Depends(commerce_principal),
         db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
         return decline_confirmation(db, principal, payload.confirmation_id, payload.action_nonce)
 
     @app.post("/api/orders", response_model=dict, status_code=201)
     def create_order(
-        payload: PlaceOrderRequest, principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)
+        payload: PlaceOrderRequest,
+        request: Request,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
     ):
+        enforce_cookie_csrf(request, principal, settings)
         return place_order(db, principal, payload.confirmation_id, payload.high_value_ack, payload.request_id)
 
     @app.get("/api/orders", response_model=dict)
