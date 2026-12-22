@@ -1034,7 +1034,6 @@ def search_dishes(
                     ).model_dump(),
                     "projected_total": projected_total,
                     "projected_eta_minutes": projected_eta,
-                    "cart_version": cart.version,
                 },
             )
         )
