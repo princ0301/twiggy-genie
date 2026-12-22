@@ -30,17 +30,18 @@ fixtures remain guarded for local `twiggy_test` only.
 ## Verification performed
 
 ```text
-uv run ruff format backend/api.py backend/commerce.py backend/worker.py backend/schemas.py tests/test_p3_policy.py
 uv run ruff check backend scripts tests                         PASS
 uv run mypy backend                                               PASS (14 source files)
-uv run pytest -q tests/test_p3_policy.py tests/test_p21_security.py tests/test_config.py tests/test_roles_template.py
-                                                                  PASS (25 passed, 4 warnings)
+uv run pytest -q --basetemp .pytest-tmp\p3                       PASS (33 passed, 9 expected PostgreSQL skips, 3 warnings)
 APP_ENV=test ... uv run alembic upgrade head --sql               PASS (0001 -> 0002 -> 0003 generated)
 ```
 
 The offline migration command intentionally did not connect to a database. A
-full PostgreSQL acceptance run is delegated to the guarded GitHub-hosted CI
-service database after push. Supabase was not used.
+full PostgreSQL acceptance run completed on the guarded GitHub-hosted CI
+service database: [workflow run 11](https://github.com/princ0301/twiggy-genie/actions/runs/51105452185)
+passed with 41 tests and no unexpected skips. Backend coverage was 76%; the
+new commerce service and worker still need deeper branch coverage before a
+90%-coverage quality target can be claimed. Supabase was not used.
 
 ## Known limitations before senior review
 
@@ -53,5 +54,6 @@ service database after push. Supabase was not used.
 - Supabase plan, pooler, TLS, backup/restore and role qualification remain
   deployment gates described in `docs/DATABASE_SCHEMA.md`.
 
-The branch is ready for hosted acceptance and senior P3 review. It must not be
-merged until the P3 pull request receives approval.
+The implementation commit is `d8c6a544683819d5dcc8cd09e5fda1ebfc303db0` on
+[PR #2](https://github.com/princ0301/twiggy-genie/pull/2). The branch must not
+be merged until the P3 pull request receives senior approval.
