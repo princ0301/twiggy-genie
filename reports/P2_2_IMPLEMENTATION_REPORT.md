@@ -19,7 +19,7 @@ changes were made.
 | 5. Database privileges | Removed global `public` schema modification. Runtime catalogue tables are SELECT-only; user tables receive only service DML. Worker, seed and retention grants remain scoped, and default privileges revoke catalogue writes. | `db/roles.sql`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `tests/test_role_permissions.py`, `tests/test_roles_template.py` | Restricted role test passed for catalogue SELECT, catalogue INSERT denial and DDL denial. |
 | 6. Trusted proxies | Forwarded addresses are parsed as IPs, malformed/ambiguous chains fall back to the peer, and only a configured trusted proxy may supply a valid client identity. | `backend/api.py`, `tests/test_p21_security.py` | Valid, malformed and ambiguous forwarded-IP regression tests passed. |
 | 7. Errors and body limits | OpenAPI now documents the common `ProblemResponse` envelope for 401/403/409/413/422/429. Body middleware buffers only bounded request bytes and rejects both Content-Length and chunked overflow before FastAPI parsing. | `backend/api.py`, `docs/API_CONTRACT.md`, `tests/test_p21_security.py` | OpenAPI, Content-Length and streamed-body tests passed. |
-| 8. Hosted CI / PR | CI now guards each destructive migration target, tests the preserved P2 revision path, runs role permissions, PostgreSQL integration, coverage, lint, typing, secret scan and frontend checks. A PR into `main` is opened after this commit; the hosted result is recorded below only after it completes. | `.github/workflows/ci.yml` | Pending GitHub-hosted run for the final commit; no result is fabricated. |
+| 8. Hosted CI / PR | CI now guards each destructive migration target, tests the preserved P2 revision path, runs role permissions, PostgreSQL integration, coverage, lint, typing, secret scan and frontend checks. A PR into `main` is open and remains unmerged pending senior approval. | `.github/workflows/ci.yml` | Hosted CI completed successfully for the implementation commit; frontend and backend jobs passed, including the restricted-role job. |
 
 ## Exact verification commands and actual results
 
@@ -55,13 +55,12 @@ host/database identity and never exposed credentials.
 ## GitHub evidence
 
 - Branch: `p2.2-corrective-hardening`
-- Final commit SHA: **pending final report commit**
-- Pull request: **pending creation after implementation commit**
-- GitHub Actions run: **pending hosted execution**
+- Implementation commit SHA: `a12df42001d79fa0e1cb4612dcf5fb9c9334c30c`
+- Pull request: [#1 — P2.2 corrective hardening into `main`](https://github.com/princ0301/twiggy-genie/pull/1)
+- GitHub Actions run: [CI run 5 — successful](https://github.com/princ0301/twiggy-genie/actions/runs/51040142464)
 
-These fields will be replaced with exact links and SHA after the PR workflow
-completes. The repository's workflow runs on pull requests and does not run
-merely because a feature branch is pushed.
+The report metadata update is committed after this verified implementation
+run. The pull request remains open and unmerged for senior review.
 
 ## Remaining deployment limitations
 
