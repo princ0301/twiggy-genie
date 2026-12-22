@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
@@ -36,12 +37,13 @@ from backend.models import (
     DishAllergen,
     Order,
     Profile,
+    ProfileAllergen,
     Restaurant,
     StatusEvent,
     User,
 )
 from backend.schemas import CartItemInput, Filters
-from backend.worker import process_due_orders
+from backend.worker import _next_deadline, process_due_orders
 
 
 def _database() -> tuple[object, Session, User, object, tuple[str, str]]:
@@ -153,6 +155,50 @@ def test_cart_preview_place_cancel_and_search() -> None:
             os.unlink(path)
 
 
+def test_search_requires_an_active_delivery_address() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        profile = db.get(Profile, user.id)
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
+        assert profile is not None and cart is not None
+        profile.active_address_id = None
+        cart.address_id = None
+        db.commit()
+        with pytest.raises(DomainError) as error:
+            search_dishes(db, user.id, 1, Filters())
+        assert error.value.code == "ADDRESS_REQUIRED"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_catalogue_revision_changes_for_eligibility_and_eta_fields() -> None:
+    from backend.commerce import catalogue_revision
+
+    engine, db, user, connection, paths = _database()
+    try:
+        before = catalogue_revision(db)
+        dish = db.get(Dish, "D0001")
+        restaurant = db.get(Restaurant, "R001")
+        assert dish is not None and restaurant is not None
+        dish.jain_friendly = False
+        db.commit()
+        after_jain = catalogue_revision(db)
+        assert after_jain != before
+        restaurant.lat = 12.98
+        db.commit()
+        assert catalogue_revision(db) != after_jain
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
 def test_allergen_candidate_is_rejected_without_mutating_cart() -> None:
     engine, db, user, connection, paths = _database()
     try:
@@ -205,6 +251,88 @@ def test_replace_omitted_quantity_preserves_source_and_explicit_quantity_overrid
         assert cart is not None
         persisted = db.scalar(select(CartItem).where(CartItem.cart_id == cart.id))
         assert persisted is not None and persisted.quantity == 1
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_set_requires_explicit_quantity_before_any_cart_mutation() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        with pytest.raises(ValidationError):
+            CartItemInput(dish_id="D0001", operation="set")
+        assert view_cart(db, user.id)["version"] == 1
+        assert db.scalar(select(CartItem)) is None
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_search_replacement_merges_target_and_matches_mutation_projection() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        profile = db.get(Profile, user.id)
+        assert profile is not None
+        profile.default_budget = None
+        db.commit()
+        first = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=2, expected_version=1))
+        second = mutate_cart(
+            db, user.id, CartItemInput(dish_id="D0002", quantity=3, expected_version=first["version"])
+        )
+        candidates = search_dishes(db, user.id, 2, Filters(), replacing_dish_id="D0001")
+        candidate = next(item for item in candidates["items"] if item["dish"]["id"] == "D0002")
+        assert candidate["projected_total"] == 500
+        db.commit()
+        replaced = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0001",
+                operation="replace",
+                replacement_dish_id="D0002",
+                quantity=2,
+                expected_version=second["version"],
+            ),
+        )
+        assert replaced["items"] == [
+            {
+                **replaced["items"][0],
+                "dish_id": "D0002",
+                "quantity": 5,
+                "line_total": 500,
+            }
+        ]
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_ineligible_replacement_source_can_be_replaced_safely() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        first = mutate_cart(db, user.id, CartItemInput(dish_id="D0002", quantity=1, expected_version=1))
+        db.add(ProfileAllergen(user_id=user.id, slug="peanut"))
+        db.commit()
+        replaced = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0002",
+                operation="replace",
+                replacement_dish_id="D0001",
+                expected_version=first["version"],
+            ),
+        )
+        assert [item["dish_id"] for item in replaced["items"]] == ["D0001"]
     finally:
         db.close()
         connection.close()
@@ -647,6 +775,15 @@ def test_worker_catches_up_lifecycle_with_immutable_timing_snapshots() -> None:
         engine.dispose()
         for path in paths:
             os.unlink(path)
+
+
+def test_worker_uses_absolute_next_state_deadlines_at_boundaries() -> None:
+    placed = datetime(2026, 1, 1, tzinfo=UTC)
+    order = Order(placed_at=placed, prep_minutes_snapshot=15, travel_minutes_snapshot=10)
+    assert _next_deadline(None, order, "ACCEPTED", placed) == placed + timedelta(minutes=5)
+    assert _next_deadline(None, order, "PREPARING", placed) == placed + timedelta(minutes=10)
+    assert _next_deadline(None, order, "OUT_FOR_DELIVERY", placed) == placed + timedelta(minutes=15)
+    assert _next_deadline(None, order, "DELIVERED", placed) == placed + timedelta(minutes=25)
 
 
 def test_confirmation_handle_recovers_after_session_recreation() -> None:

@@ -195,6 +195,26 @@ def _tool_error(code: str, message: str, details: dict[str, Any] | None = None) 
     return ToolError(json.dumps({"error": {"code": code, "message": message, "details": details or {}}}))
 
 
+def _approved_error_body(value: str) -> str | None:
+    """Return only validated domain JSON; never expose arbitrary SDK text."""
+    try:
+        payload = json.loads(value)
+        error = payload["error"]
+        if (
+            isinstance(payload, dict)
+            and set(payload) == {"error"}
+            and isinstance(error, dict)
+            and set(error) == {"code", "message", "details"}
+            and isinstance(error["code"], str)
+            and isinstance(error["message"], str)
+            and isinstance(error["details"], dict)
+        ):
+            return value
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        pass
+    return None
+
+
 def _run[T](fn: Callable[[Session], T]) -> T:
     try:
         with _db() as db:
@@ -240,6 +260,7 @@ def _cursor(
             "v": payload["cart_version"],
             "p": payload["profile_version"],
             "c": payload["catalogue_revision"],
+            "d": payload["address_revision"],
             "a": sort_key,
         },
         sort_keys=True,
@@ -281,7 +302,7 @@ def _decode_cursor(
         if not hmac.compare_digest(signature, expected):
             raise ValueError
         value = json.loads(body)
-        if not isinstance(value, dict) or set(value) != {"u", "q", "n", "r", "v", "p", "c", "a"}:
+        if not isinstance(value, dict) or set(value) != {"u", "q", "n", "r", "v", "p", "c", "d", "a"}:
             raise ValueError
         sort_key = value["a"]
         if (
@@ -302,6 +323,8 @@ def _decode_cursor(
             or not isinstance(value["c"], str)
             or len(value["c"]) != 64
             or not all(character in "0123456789abcdef" for character in value["c"])
+            or not isinstance(value["d"], str)
+            or len(value["d"]) > 128
             or not isinstance(sort_key, list)
             or len(sort_key) != 5
             or not isinstance(sort_key[0], int)
@@ -343,9 +366,16 @@ def _register(mcp: FastMCP, *, name: str, description: str, fn: Any) -> None:
         except ToolError as exc:
             marker = f"Error executing tool {name}: "
             message = str(exc)
-            if message.startswith(marker):
-                raise ToolError(message[len(marker) :]) from exc
-            raise
+            candidate = message[len(marker) :] if message.startswith(marker) else message
+            approved = _approved_error_body(candidate)
+            if approved is not None:
+                raise ToolError(approved) from exc
+            # Argument validation is a protocol/schema failure and remains
+            # distinguishable to clients. Output conversion failures and all
+            # other exceptions are sanitized to the generic internal envelope.
+            if not convert_result and "validation error for" in candidate:
+                raise
+            raise _tool_error("INTERNAL_ERROR", "The request could not be completed.") from exc
 
     object.__setattr__(tool, "run", run_without_business_prefix)
 
@@ -504,6 +534,7 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
                 expected_cart_version=None if cursor_state is None else cursor_state["v"],
                 expected_profile_version=None if cursor_state is None else cursor_state["p"],
                 expected_catalogue_revision=None if cursor_state is None else cursor_state["c"],
+                expected_address_revision=None if cursor_state is None else cursor_state["d"],
             )
         )
         return DishSearchPage(
@@ -532,12 +563,11 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
                     purpose="default_override",
                 )
             )
-            cart = _run(lambda db: view_cart(db, principal.user_id))
             return BudgetActionResult(
                 BudgetChallenge(
                     ack=result["action_nonce"],
                     expires_at=result["expires_at"],
-                    cart_version=cart["version"],
+                    cart_version=result["cart_version"],
                     proposal=BudgetProposal(new_default_limit=new_default_limit),
                 )
             )
@@ -553,12 +583,11 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
         full_patch = Constraints(**patch.model_dump(exclude_unset=True))
         if ack is None:
             result = _run(lambda db: create_constraint_challenge(db, principal, expected_version, full_patch))
-            cart = _run(lambda db: view_cart(db, principal.user_id))
             return ConstraintActionResult(
                 ActionChallenge(
                     ack=result["action_nonce"],
                     expires_at=result["expires_at"],
-                    cart_version=cart["version"],
+                    cart_version=result["cart_version"],
                     proposal=ConstraintProposal(**full_patch.model_dump(exclude_unset=True)),
                     purpose="constraint_revision",
                 )

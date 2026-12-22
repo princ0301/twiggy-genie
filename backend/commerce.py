@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from backend.auth import Principal
@@ -81,18 +81,39 @@ def _stable_json(value: Any) -> str:
 def catalogue_revision(db: Session) -> str:
     """Return a deterministic revision for cursor dependency binding."""
     restaurants = db.execute(
-        select(Restaurant.id, Restaurant.name, Restaurant.city, Restaurant.cuisine, Restaurant.is_open).order_by(
-            Restaurant.id
-        )
+        select(
+            Restaurant.id,
+            Restaurant.name,
+            Restaurant.city,
+            Restaurant.cuisine,
+            Restaurant.lat,
+            Restaurant.lng,
+            Restaurant.rating,
+            Restaurant.open_hours,
+            Restaurant.is_open,
+            Restaurant.price_band,
+        ).order_by(Restaurant.id)
     ).all()
     dishes = db.execute(
         select(
-            Dish.id, Dish.restaurant_id, Dish.name, Dish.veg_type, Dish.price, Dish.spice_level, Dish.rating
+            Dish.id,
+            Dish.restaurant_id,
+            Dish.name,
+            Dish.veg_type,
+            Dish.jain_friendly,
+            Dish.price,
+            Dish.spice_level,
+            Dish.prep_minutes,
+            Dish.rating,
         ).order_by(Dish.id)
+    ).all()
+    allergens = db.execute(
+        select(DishAllergen.dish_id, DishAllergen.slug).order_by(DishAllergen.dish_id, DishAllergen.slug)
     ).all()
     revision_payload = {
         "restaurants": [list(row) for row in restaurants],
         "dishes": [list(row) for row in dishes],
+        "dish_allergens": [list(row) for row in allergens],
     }
     return hashlib.sha256(_stable_json(revision_payload).encode()).hexdigest()
 
@@ -443,7 +464,9 @@ def mutate_cart(db: Session, user_id: uuid.UUID, payload: CartItemInput) -> dict
         if restaurant is None:
             raise DomainError("NOT_FOUND", "Dish not found.", 404)
         allergen_map = _allergen_map(db, [dish.id])
-        if payload.operation != "remove" and not _dish_allowed(dish, allergen_map.get(dish.id, []), effective):
+        if payload.operation not in {"remove", "replace"} and not _dish_allowed(
+            dish, allergen_map.get(dish.id, []), effective
+        ):
             if set(allergen_map.get(dish.id, [])) & set(effective.exclude_allergens):
                 raise DomainError("ALLERGEN_BLOCKED", "Dish contains an excluded allergen.")
             if dish.veg_type not in DIET_ALLOWED[effective.diet or "nonveg"] or (
@@ -581,7 +604,7 @@ def create_constraint_challenge(
                 expires_at=expires,
             )
         )
-    return {"action_nonce": token, "expires_at": expires.isoformat()}
+    return {"action_nonce": token, "expires_at": expires.isoformat(), "cart_version": cart.version}
 
 
 def _consume_challenge(
@@ -945,7 +968,14 @@ def search_dishes(
     expected_cart_version: int | None = None,
     expected_profile_version: int | None = None,
     expected_catalogue_revision: str | None = None,
+    expected_address_revision: str | None = None,
 ) -> dict[str, Any]:
+    # PostgreSQL's repeatable-read snapshot keeps the revision, user
+    # dependencies and ranked catalogue rows from straddling a concurrent
+    # catalogue/profile update.  SQLite/unit-test sessions retain their normal
+    # transaction semantics.
+    if db.get_bind().dialect.name == "postgresql" and not db.in_transaction():
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
     profile, allergens, cart = _profile_context(db, user_id, lock=after_sort_key is not None)
     revision = catalogue_revision(db)
     if expected_cart_version is not None and cart.version != expected_cart_version:
@@ -961,13 +991,23 @@ def search_dishes(
         filters,
     )
     address = db.get(Address, profile.active_address_id) if profile.active_address_id else None
+    address_revision = f"{address.id}:{address.version}" if address is not None else ""
+    if expected_address_revision is not None and address_revision != expected_address_revision:
+        raise DomainError("CURSOR_STALE", "The search cursor no longer matches the delivery address.", 409)
     restaurants = {r.id: r for r in db.scalars(select(Restaurant)).all()}
     all_dishes = db.scalars(select(Dish).order_by(Dish.id)).all()
     als = _allergen_map(db, [dish.id for dish in all_dishes])
     existing = db.scalars(select(CartItem).where(CartItem.cart_id == cart.id)).all()
     current = {item.dish_id: item.quantity for item in existing}
     if replacing_dish_id:
+        if replacing_dish_id not in current:
+            raise DomainError("INVALID_INPUT", "Replacement requires an existing source line.")
         current.pop(replacing_dish_id, None)
+        source = next(item for item in existing if item.dish_id == replacing_dish_id)
+    else:
+        source = None
+    if address is None:
+        raise DomainError("ADDRESS_REQUIRED", "An active delivery address is required.")
     candidates: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     for dish in all_dishes:
         restaurant = restaurants.get(dish.restaurant_id)
@@ -989,17 +1029,27 @@ def search_dishes(
             continue
         if filters.max_price is not None and dish.price > filters.max_price:
             continue
+        if source is not None and (dish.id == replacing_dish_id or dish.restaurant_id != source.restaurant_id):
+            continue
         dish_als = als.get(dish.id, [])
         if not _dish_allowed(dish, dish_als, effective):
             continue
-        if cart.restaurant_id and cart.restaurant_id != dish.restaurant_id and current:
+        if cart.restaurant_id and cart.restaurant_id != dish.restaurant_id:
             continue
+        projected = dict(current)
+        merged_quantity = projected.get(dish.id, 0) + quantity
+        if merged_quantity > MAX_QUANTITY:
+            continue
+        projected[dish.id] = merged_quantity
         lines = []
         for existing_id, existing_qty in current.items():
+            if existing_id == dish.id:
+                existing_qty = merged_quantity
             existing_dish = next((item for item in all_dishes if item.id == existing_id), None)
             if existing_dish:
                 lines.append((existing_dish, als.get(existing_id, []), existing_qty))
-        lines.append((dish, dish_als, quantity))
+        if dish.id not in current:
+            lines.append((dish, dish_als, merged_quantity))
         violations = _violations(lines, restaurant, address, effective)
         if violations:
             continue
@@ -1054,6 +1104,7 @@ def search_dishes(
         "cart_version": cart.version,
         "profile_version": profile.version,
         "catalogue_revision": revision,
+        "address_revision": address_revision,
         "next_sort_key": list(page[-1][0]) if page and len(candidates) > len(page) else None,
     }
 

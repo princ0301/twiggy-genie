@@ -14,12 +14,12 @@ from asgi_lifespan import LifespanManager
 from jsonschema import validate
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.api import create_app
 from backend.config import Settings, get_settings
-from backend.models import SCHEMA, Base
+from backend.models import SCHEMA, Base, MutationReceipt, Order
 from backend.seed import ROOT, seed
 from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
 
@@ -273,10 +273,122 @@ async def test_official_sdk_real_http_listener_view_cart() -> None:
                         initialized = await session.initialize()
                         assert initialized.protocolVersion
                         tools = await session.list_tools()
-                        assert len(tools.tools) == 11
-                        cart = await session.call_tool("view_cart", {})
-                        assert not cart.isError
-                        assert cart.structuredContent["items"] == []
+                        assert {tool.name for tool in tools.tools} == {
+                            "search_restaurants",
+                            "get_menu",
+                            "add_to_cart",
+                            "view_cart",
+                            "preview_order",
+                            "place_order",
+                            "track_order",
+                            "cancel_order",
+                            "search_dishes",
+                            "update_cart_budget",
+                            "revise_cart_constraints",
+                        }
+                        schemas = {tool.name: tool for tool in tools.tools}
+
+                        def assert_success(name: str, response: object) -> object:
+                            assert not response.isError  # type: ignore[attr-defined]
+                            structured = response.structuredContent  # type: ignore[attr-defined]
+                            schema = schemas[name].outputSchema
+                            if schema is not None:
+                                validate(structured, schema)
+                            assert json.loads(response.content[0].text) == structured  # type: ignore[attr-defined]
+                            return structured
+
+                        restaurants = assert_success(
+                            "search_restaurants",
+                            await session.call_tool("search_restaurants", {"city": "Bengaluru", "limit": 1}),
+                        )
+                        restaurant = restaurants["items"][0]  # type: ignore[index]
+                        menu = assert_success(
+                            "get_menu",
+                            await session.call_tool("get_menu", {"restaurant_id": restaurant["id"], "limit": 1}),
+                        )
+                        dish = menu["items"][0]  # type: ignore[index]
+                        candidates = assert_success(
+                            "search_dishes",
+                            await session.call_tool(
+                                "search_dishes", {"quantity": 1, "filters": {"query": dish["name"], "limit": 1}}
+                            ),
+                        )
+                        assert candidates["items"][0]["dish"]["id"] == dish["id"]  # type: ignore[index]
+                        added = assert_success(
+                            "add_to_cart",
+                            await session.call_tool("add_to_cart", {"dish_id": dish["id"], "request_id": "tcp-add"}),
+                        )
+                        viewed = assert_success("view_cart", await session.call_tool("view_cart", {}))
+                        assert viewed == added
+                        budget = assert_success(
+                            "update_cart_budget",
+                            await session.call_tool(
+                                "update_cart_budget",
+                                {"expected_version": viewed["version"], "new_default_limit": 450},  # type: ignore[index]
+                            ),
+                        )
+                        assert budget["state"] == "challenge"  # type: ignore[index]
+                        budget_applied = assert_success(
+                            "update_cart_budget",
+                            await session.call_tool(
+                                "update_cart_budget",
+                                {
+                                    "expected_version": viewed["version"],
+                                    "new_default_limit": 450,
+                                    "ack": budget["ack"],  # type: ignore[index]
+                                },
+                            ),
+                        )
+                        revision = assert_success(
+                            "revise_cart_constraints",
+                            await session.call_tool(
+                                "revise_cart_constraints",
+                                {
+                                    "expected_version": budget_applied["cart"]["version"],  # type: ignore[index]
+                                    "patch": {"max_spice": 5},
+                                },
+                            ),
+                        )
+                        revision_applied = assert_success(
+                            "revise_cart_constraints",
+                            await session.call_tool(
+                                "revise_cart_constraints",
+                                {
+                                    "expected_version": budget_applied["cart"]["version"],  # type: ignore[index]
+                                    "patch": {"max_spice": 5},
+                                    "ack": revision["ack"],  # type: ignore[index]
+                                },
+                            ),
+                        )
+                        preview = assert_success(
+                            "preview_order",
+                            await session.call_tool(
+                                "preview_order", {"expected_version": revision_applied["cart"]["version"]}  # type: ignore[index]
+                            ),
+                        )
+                        placed = assert_success(
+                            "place_order",
+                            await session.call_tool(
+                                "place_order",
+                                {"confirmation_id": preview["confirmation_id"], "request_id": "tcp-place"},  # type: ignore[index]
+                            ),
+                        )
+                        tracked = assert_success(
+                            "track_order",
+                            await session.call_tool("track_order", {"order_id": placed["order_id"]}),  # type: ignore[index]
+                        )
+                        assert tracked["order_id"] == placed["order_id"]  # type: ignore[index]
+                        cancelled = assert_success(
+                            "cancel_order",
+                            await session.call_tool("cancel_order", {"order_id": placed["order_id"]}),  # type: ignore[index]
+                        )
+                        assert cancelled["status"] == "CANCELLED"  # type: ignore[index]
+            with factory() as db_session:
+                assert db_session.scalar(select(Order)) is not None
+                assert (
+                    db_session.scalar(select(MutationReceipt).where(MutationReceipt.operation == "place_order"))
+                    is not None
+                )
         finally:
             child.terminate()
             try:

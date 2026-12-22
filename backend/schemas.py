@@ -6,7 +6,7 @@ import math
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, StrictInt, field_validator, model_validator
 
 DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
@@ -236,6 +236,12 @@ class CartItemInput(StrictModel):
     expected_version: StrictInt | None = Field(default=None, ge=1)
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
     constraints: Constraints | None = None
+
+    @model_validator(mode="after")
+    def require_set_quantity(self) -> CartItemInput:
+        if self.operation == "set" and self.quantity is None:
+            raise ValueError("quantity is required for operation=set")
+        return self
 
 
 class CartResetRequest(StrictModel):

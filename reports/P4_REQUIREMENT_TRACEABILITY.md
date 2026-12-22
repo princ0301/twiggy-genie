@@ -20,6 +20,11 @@
 | P4-R03/R04/R05 keyset cursor | HMAC v1 cursor binds principal, normalized request, quantity, replacement, cart/profile/catalogue versions and full ranking tuple | cursor tamper/foreign/filter tests; guarded SDK search |
 | P4-R07 sanitization | Unexpected exceptions map to `INTERNAL_ERROR`; domain and schema errors remain distinguishable | contract error tests and SDK calls |
 | P4-R06 real HTTP | Uvicorn TCP listener plus official SDK test; all 11 tools and schema/text equivalence in ASGI suite | `tests/test_mcp_transport.py` |
+| P4.2-A1 operation-aware quantity | Shared CartItemInput rejects omitted set quantity while preserving add/remove/replace omission semantics | `test_set_requires_explicit_quantity_before_any_cart_mutation`; service quantity tests |
+| P4.2-A2/A3 projected replacement parity | Search validates source/target, merged quantity, restaurant, address and complete basket; replace does not require source eligibility | replacement projection and incompatible-source tests |
+| P4.2-B1/B2 snapshot and cursor dependencies | Canonical catalogue revision includes eligibility/ETA/allergens; repeatable-read PostgreSQL search binds address identity/version | catalogue revision and guarded cursor acceptance |
+| P4.2-D proposal/error contract | Challenge returns locked cart version; verified domain envelopes only are prefix-normalized and unexpected output errors are sanitized | MCP contract/error tests and SDK output assertions |
+| P4.2-E official SDK lifecycle | Real TCP official SDK exercises all 11 tools and persisted order/receipt assertions | `tests/test_mcp_transport.py` |
 
 ## CI evidence
 

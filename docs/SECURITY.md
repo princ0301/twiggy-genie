@@ -69,3 +69,9 @@ authoritative search snapshot; malformed, oversized, foreign, stale or
 tampered cursors fail closed. Cursor payloads never use the JWT signing key or
 a public fallback. The adapter's strict-schema and error-prefix hooks depend on
 the pinned `mcp==1.30.0` SDK and are covered by contract tests.
+The snapshot also binds the active delivery-address identity/version. Search
+rejects a missing or invalid active address before ranking. Only a validated
+domain-error JSON envelope may have an SDK transport prefix removed; validation
+and protocol failures remain distinguishable, while unexpected exceptions and
+output-validation failures become a generic `INTERNAL_ERROR` without sentinel,
+driver or model text.

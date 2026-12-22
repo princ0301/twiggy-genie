@@ -70,7 +70,10 @@ short-lived SQLAlchemy session. Restaurant descriptions are not projected to
 the model-facing output. The eight mandatory commerce tools and three optional
 extensions are contract-frozen in `tests/test_p4_mcp_contract.py`.
 Dish-search pagination is keyset-based rather than encoded offsets and is
-invalidated by cart, profile or catalogue changes.
+invalidated by cart, profile, address or catalogue changes. Catalogue revisions
+canonically include every restaurant/dish eligibility, ranking and ETA field,
+including dish allergens. PostgreSQL searches use a repeatable-read snapshot so
+the revision and ranked candidates cannot straddle a concurrent update.
 
 P3.1 hardening keeps preview summaries canonical through placement, stores
 immutable preparation/travel snapshots on orders, and encrypts recoverable
@@ -84,6 +87,16 @@ P3.2 additionally canonicalizes persisted cart restrictions so ordinary edits
 cannot widen explicit limits, binds pending actions to their originating
 session and current versions, verifies decline nonce confirmation digests, and
 rejects replacement quantity overflow without truncation.
+
+P4.2 requires operation-aware quantity validation shared by REST and MCP: set
+must specify a final quantity, while add/remove/replace retain their documented
+omission semantics. Search candidates are projected with merged quantities,
+restaurant compatibility, complete-basket constraints and address readiness;
+replacement may remove an otherwise newly-ineligible source only when the
+resulting basket remains policy-compliant. MCP proposal challenges return the
+locked authoritative cart version. SDK error-prefix normalization preserves
+approved domain envelopes, distinguishes schema failures and sanitizes all
+unexpected output/adapter failures.
 
 ### Production database boundary
 

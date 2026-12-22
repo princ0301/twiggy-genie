@@ -9,7 +9,10 @@ disposable seeded PostgreSQL database it initializes, discovers all 11 tools,
 executes search → menu → cart → preview → place → track → cancel, and verifies
 unknown argument rejection, and asserts the SDK initialize response contains a
 negotiated protocol version. It also starts a real Uvicorn TCP listener and
-repeats authenticated SDK initialization and `view_cart`. The fixture validates the disposable target before
+exercises all 11 tools through the official SDK, validates every discovered
+output schema and structured/text equivalence, completes the challenge,
+preview, place, track and cancel lifecycle, and checks persisted order and
+placement-receipt state. The fixture validates the disposable target before
 schema deletion, schema creation and seeding, and before cleanup.
 
 ## Inspector / public HTTPS

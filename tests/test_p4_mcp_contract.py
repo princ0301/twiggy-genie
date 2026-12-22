@@ -76,6 +76,28 @@ def test_unexpected_service_exception_is_sanitized() -> None:
     }
 
 
+def test_unexpected_sdk_exception_is_sanitized_without_sentinel() -> None:
+    server = FastMCP("unexpected-test")
+
+    def fail() -> dict[str, str]:
+        raise RuntimeError("sensitive sentinel should never reach the client")
+
+    _register(server, name="unexpected", description="test", fn=fail)
+    tool = server._tool_manager.get_tool("unexpected")
+    assert tool is not None
+
+    async def invoke() -> str:
+        with pytest.raises(ToolError) as exc:
+            await tool.run({}, convert_result=False)
+        return str(exc.value)
+
+    message = asyncio.run(invoke())
+    assert "sensitive sentinel" not in message
+    assert json.loads(message) == {
+        "error": {"code": "INTERNAL_ERROR", "message": "The request could not be completed.", "details": {}}
+    }
+
+
 def test_search_cursor_is_keyset_bound_and_tamper_evident() -> None:
     configure(sessionmaker(), "a" * 48)
     principal = Principal(
@@ -91,6 +113,7 @@ def test_search_cursor_is_keyset_bound_and_tamper_evident() -> None:
         "cart_version": 3,
         "profile_version": 2,
         "catalogue_revision": "b" * 64,
+        "address_revision": "address:1",
     }
     token = _cursor(payload, principal, query='{"limit":25}', quantity=2, replacement="D0002")
     assert token is not None
