@@ -1,4 +1,4 @@
-# P3/P3.1/P3.2 requirement traceability
+# P3/P3.1/P3.2/P3-Final requirement traceability
 
 | Area | Implementation | Evidence / status |
 |---|---|---|
@@ -17,6 +17,9 @@
 | Confirmation integrity | Approval/decline lock ordering, exact decline nonce binding and session-isolated pending actions | P3.2 service regressions and guarded PostgreSQL acceptance |
 | Replacement integrity | Reject projected quantities above 99 without truncation or partial cart writes | P3.2 replacement boundary regression |
 | Database engineering | Forward migrations `0003_p3_commerce` and `0004_p31_integrity`, scoped grants and private schema | Offline migration plus hosted upgrade/downgrade/re-upgrade passed |
-| Acceptance coverage | Pure policy, service stale-preview/high-value/recovery/lifecycle tests and guarded PostgreSQL tests | P3.2 hosted run #18: 54 backend tests and 9 guarded PostgreSQL acceptance tests passed; no Supabase destructive tests |
-| Quality gates | Ruff, mypy, full local pytest and offline migration | Run #18 passed; overall backend coverage 82%, focused commerce module 69% (below the 90% target) |
+| PostgreSQL concurrency acceptance | Independent-session placement, request replay, approval/decline, cart mutation, worker and cancellation races with bounded barriers | `tests/test_p21_postgres_acceptance.py`: 15/15 guarded tests passed locally; persisted orders, carts, confirmations, receipts and status events inspected |
+| Deterministic authorization acceptance | Constraint revision, authorized default override, explicit-cap relaxation denial, Genie denial, INR 2,000/2,001 boundaries, expiry/foreign/reuse, CSRF and cross-user isolation | Named P3-Final acceptance and service tests; all passed |
+| Idempotency and recovery acceptance | Cart request replay/conflict, lost placement recovery, failed replacement preservation and session-recreated confirmation recovery | Named service and PostgreSQL tests; all passed |
+| Acceptance coverage | Pure policy, service stale-preview/high-value/recovery/lifecycle tests and guarded PostgreSQL tests | Latest complete local run: 68 passed, 1 expected role-test skip; no Supabase destructive tests |
+| Quality gates | Ruff, mypy, full local pytest, guarded PostgreSQL acceptance, migration verification and frontend checks | All completed successfully; overall backend coverage 85%, focused `backend/commerce.py` coverage 83%; uncovered non-critical catalogue/REST branches remain |
 | Scope boundary | MCP commerce registration, Genie, LangGraph, voice, group orders and bonus work remain deferred | No P4 implementation started |

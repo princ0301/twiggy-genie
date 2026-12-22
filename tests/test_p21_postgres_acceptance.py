@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
@@ -14,9 +17,33 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.api import create_app
-from backend.auth import decode_token
+from backend.auth import Principal, decode_token
+from backend.commerce import (
+    DomainError,
+    apply_budget_override,
+    apply_constraint_revision,
+    approve_confirmation,
+    create_constraint_challenge,
+    decline_confirmation,
+    mutate_cart,
+    place_order,
+    preview_order,
+)
 from backend.config import Settings, get_settings
-from backend.models import SCHEMA, Address, Base, Cart, Dish, Order, StatusEvent, User
+from backend.models import (
+    SCHEMA,
+    Address,
+    Base,
+    Cart,
+    CartItem,
+    Confirmation,
+    Dish,
+    MutationReceipt,
+    Order,
+    StatusEvent,
+    User,
+)
+from backend.schemas import CartItemInput, Constraints
 from backend.seed import ROOT, seed
 from backend.service import cleanup_expired_eval_accounts
 from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
@@ -279,6 +306,47 @@ def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple
     return restaurant_id, dish_id
 
 
+def _principal_for(client: TestClient, token: str, session, *, channel: str = "member") -> Principal:
+    settings = client.app.dependency_overrides[get_settings]()
+    return decode_token(
+        token,
+        session,
+        audience=settings.jwt_audience,
+        required_scopes={"api"},
+        settings=settings,
+    )
+
+
+def _prepare_low_value_order(client: TestClient) -> tuple[str, dict[str, str], str, str]:
+    token, headers = _signup_api_user(client, budget=5000)
+    restaurant_id, dish_id = _add_seed_dish_to_cart(client, headers)
+    cart = client.get("/api/cart", headers=headers).json()
+    preview = client.post("/api/orders/preview", headers=headers, json={"expected_version": cart["version"]})
+    assert preview.status_code == 200
+    return token, headers, restaurant_id, preview.json()["confirmation_id"]
+
+
+def _prepare_external_confirmation(client: TestClient) -> tuple[Principal, str, object]:
+    token, headers = _signup_api_user(client, budget=5000)
+    _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        api = _principal_for(client, token, session)
+        principal = Principal(
+            user_id=api.user_id,
+            session_id=api.session_id,
+            jti=api.jti,
+            channel="external",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        cart = session.scalar(select(Cart).where(Cart.user_id == api.user_id))
+        assert cart is not None
+        session.commit()
+        preview = preview_order(session, principal, expected_version=cart.version)
+        return principal, preview["confirmation_id"], factory
+
+
 def test_p32_postgres_preview_integrity_rejects_catalogue_and_address_changes(client: TestClient) -> None:
     _, headers = _signup_api_user(client, budget=5000)
     _, dish_id = _add_seed_dish_to_cart(client, headers)
@@ -419,3 +487,434 @@ def test_p31_postgres_browser_high_value_approvals_and_worker_catch_up(client: T
             select(StatusEvent).where(StatusEvent.order_id == order_id).order_by(StatusEvent.seq)
         ).all()
         assert [event.seq for event in events] == [1, 2, 3, 4, 5]
+
+
+def test_p3_final_concurrent_duplicate_placement_and_request_recovery(client: TestClient) -> None:
+    principal, confirmation_id, factory = _prepare_external_confirmation(client)
+    barrier = Barrier(2)
+
+    def place(request_id: str) -> tuple[str, str]:
+        with factory() as session:
+            barrier.wait(timeout=5)
+            try:
+                result = place_order(session, principal, confirmation_id, request_id=request_id)
+                return "placed", str(result["order_id"])
+            except DomainError as error:
+                session.rollback()
+                return error.code, ""
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: place("p3-final-duplicate"), range(2)))
+    statuses = [status for status, _ in results]
+    assert statuses.count("placed") == 2
+    order_ids = {order_id for _, order_id in results}
+    assert len(order_ids) == 1
+    with factory() as session:
+        principal_row = session.get(User, principal.user_id)
+        assert principal_row is not None
+        assert session.scalar(select(Order).where(Order.user_id == principal.user_id)) is not None
+        assert session.scalar(
+            select(MutationReceipt).where(
+                MutationReceipt.user_id == principal.user_id,
+                MutationReceipt.operation == "place_order",
+                MutationReceipt.request_id == "p3-final-duplicate",
+            )
+        ) is not None
+        confirmation = session.get(Confirmation, hashlib.sha256(confirmation_id.encode()).hexdigest())
+        assert confirmation is not None and confirmation.consumed_at is not None
+
+
+def test_p3_final_approval_and_decline_races_are_atomic(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    cart = client.get("/api/cart", headers=headers).json()
+    preview = client.post("/api/orders/preview", headers=headers, json={"expected_version": cart["version"]}).json()
+    confirmation_id = preview["confirmation_id"]
+    challenge = client.post(
+        "/api/confirmations/challenge", headers=headers, json={"confirmation_id": confirmation_id, "stage": "normal"}
+    )
+    assert challenge.status_code == 200
+    nonce = challenge.json()["action_nonce"]
+    with factory() as session:
+        principal = _principal_for(client, token, session)
+
+    def approve_or_place(action: str) -> str:
+        with factory() as session:
+            barrier = race_barrier
+            barrier.wait(timeout=5)
+            try:
+                if action == "approve":
+                    approve_confirmation(session, principal, confirmation_id, "normal", nonce)
+                    return "approved"
+                place_order(session, principal, confirmation_id, request_id="p3-final-approval-race")
+                return "placed"
+            except DomainError as error:
+                session.rollback()
+                return error.code
+
+    race_barrier = Barrier(2)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(approve_or_place, ["approve", "place"]))
+    assert "approved" in outcomes
+    assert outcomes.count("placed") <= 1
+    with factory() as session:
+        orders = session.scalars(select(Order).where(Order.user_id == principal.user_id)).all()
+        assert len(orders) in {0, 1}
+
+    decline_token, decline_headers = _signup_api_user(client, budget=5000)
+    _add_seed_dish_to_cart(client, decline_headers)
+    decline_cart = client.get("/api/cart", headers=decline_headers).json()
+    decline_preview = client.post(
+        "/api/orders/preview", headers=decline_headers, json={"expected_version": decline_cart["version"]}
+    )
+    assert decline_preview.status_code == 200
+    decline_confirmation_id = decline_preview.json()["confirmation_id"]
+    decline_challenge = client.post(
+        "/api/confirmations/challenge",
+        headers=decline_headers,
+        json={"confirmation_id": decline_confirmation_id, "stage": "normal"},
+    )
+    assert decline_challenge.status_code == 200
+    with factory() as session:
+        decline_principal = _principal_for(client, decline_token, session)
+    decline_barrier = Barrier(2)
+
+    def decline_or_place(action: str) -> str:
+        with factory() as session:
+            decline_barrier.wait(timeout=5)
+            try:
+                if action == "decline":
+                    decline_confirmation(
+                        session,
+                        decline_principal,
+                        decline_confirmation_id,
+                        decline_challenge.json()["action_nonce"],
+                    )
+                    return "declined"
+                place_order(session, decline_principal, decline_confirmation_id, request_id="p3-final-decline-race")
+                return "placed"
+            except DomainError as error:
+                session.rollback()
+                return error.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        decline_outcomes = list(pool.map(decline_or_place, ["decline", "place"]))
+    assert "declined" in decline_outcomes or "placed" in decline_outcomes
+    with factory() as session:
+        decline_user = _principal_for(client, decline_token, session)
+        decline_orders = session.scalars(select(Order).where(Order.user_id == decline_user.user_id)).all()
+        decline_row = session.scalar(
+            select(Confirmation).where(Confirmation.user_id == decline_user.user_id)
+        )
+        assert len(decline_orders) in {0, 1}
+        assert decline_row is not None and (decline_row.revoked_at is not None or decline_row.consumed_at is not None)
+
+
+def test_p3_final_policy_revision_budget_authorization_and_genie_denial(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        principal = _principal_for(client, token, session)
+        cart = session.scalar(select(Cart).where(Cart.user_id == principal.user_id))
+        assert cart is not None
+        expected_version = cart.version
+        session.commit()
+        challenge = create_constraint_challenge(session, principal, expected_version, Constraints(max_total=300))
+    with factory() as session:
+        revised = apply_constraint_revision(
+            session,
+            principal,
+            expected_version,
+            Constraints(max_total=300),
+            challenge["action_nonce"],
+        )
+        assert revised["constraints"]["max_total"] == 300
+        session.commit()
+    with factory() as session:
+        row = session.scalar(select(Cart).where(Cart.user_id == principal.user_id))
+        assert row is not None and row.active_constraints["max_total"] == 300
+        session.commit()
+        override_challenge = create_constraint_challenge(
+            session, principal, row.version, Constraints(max_total=250), purpose="default_override"
+        )
+        override_version = row.version
+    with factory() as session:
+        result = apply_budget_override(
+            session, principal, override_version, 250, override_challenge["action_nonce"]
+        )
+        assert result["constraints"]["max_total"] == 250
+        session.commit()
+    with factory() as session:
+        row = session.scalar(select(Cart).where(Cart.user_id == principal.user_id))
+        assert row is not None
+        session.commit()
+        relaxed = create_constraint_challenge(
+            session, principal, row.version, Constraints(max_total=400), purpose="default_override"
+        )
+        relaxed_version = row.version
+    with factory() as session:
+        with pytest.raises(DomainError, match="explicit request cap") as error:
+            apply_budget_override(session, principal, relaxed_version, 400, relaxed["action_nonce"])
+        assert error.value.code == "BUDGET_EXCEEDED"
+        session.rollback()
+        genie = Principal(
+            user_id=principal.user_id,
+            session_id=principal.session_id,
+            jti="genie-policy",
+            channel="genie",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        with pytest.raises(DomainError) as denied:
+            apply_budget_override(session, genie, relaxed_version, 250, relaxed["action_nonce"])
+        assert denied.value.code == "FORBIDDEN"
+
+
+def test_p3_final_confirmation_boundaries_foreign_expired_reused_and_cart_race(client: TestClient) -> None:
+    principal, confirmation_id, factory = _prepare_external_confirmation(client)
+    with factory() as session:
+        confirmation = session.get(Confirmation, hashlib.sha256(confirmation_id.encode()).hexdigest())
+        assert confirmation is not None
+        cart = session.get(Cart, confirmation.cart_id)
+        assert cart is not None
+        item = session.scalar(
+            select(Dish).where(
+                Dish.id == select(CartItem.dish_id).where(CartItem.cart_id == cart.id).scalar_subquery()
+            )
+        )
+        assert item is not None
+        item.price = 2000
+        session.commit()
+        session.rollback()
+    with factory() as session:
+        with pytest.raises(DomainError) as stale:
+            place_order(session, principal, confirmation_id, request_id="boundary-2000")
+        assert stale.value.code == "PREVIEW_STALE"
+
+    principal_2000, confirmation_2000, factory_2000 = _prepare_external_confirmation(client)
+    with factory_2000() as session:
+        confirmation = session.get(Confirmation, hashlib.sha256(confirmation_2000.encode()).hexdigest())
+        assert confirmation is not None
+        cart = session.get(Cart, confirmation.cart_id)
+        assert cart is not None
+        dish_id = session.scalar(select(CartItem.dish_id).where(CartItem.cart_id == cart.id))
+        dish = session.get(Dish, dish_id)
+        assert dish is not None
+        dish.price = 2000
+        session.commit()
+    with factory_2000() as session:
+        preview_2000 = preview_order(session, principal_2000, expected_version=None)
+    with factory_2000() as session:
+        placed_2000 = place_order(session, principal_2000, preview_2000["confirmation_id"], request_id="exact-2000")
+        assert placed_2000["total"] == 2000
+        session.commit()
+
+    principal_2001, confirmation_2001, factory_2001 = _prepare_external_confirmation(client)
+    with factory_2001() as session:
+        confirmation = session.get(Confirmation, hashlib.sha256(confirmation_2001.encode()).hexdigest())
+        assert confirmation is not None
+        cart = session.get(Cart, confirmation.cart_id)
+        assert cart is not None
+        dish_id = session.scalar(select(CartItem.dish_id).where(CartItem.cart_id == cart.id))
+        dish = session.get(Dish, dish_id)
+        assert dish is not None
+        dish.price = 2001
+        session.commit()
+    with factory_2001() as session:
+        preview_2001 = preview_order(session, principal_2001, expected_version=None)
+        with pytest.raises(DomainError) as high:
+            place_order(session, principal_2001, preview_2001["confirmation_id"], request_id="exact-2001")
+        assert high.value.code == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+        ack = high.value.details["high_value_ack"]
+    with factory_2001() as session:
+        placed_2001 = place_order(
+            session, principal_2001, preview_2001["confirmation_id"], high_value_ack=ack, request_id="exact-2001"
+        )
+        assert placed_2001["total"] == 2001
+        session.commit()
+
+    foreign, _, foreign_factory = _prepare_external_confirmation(client)
+    with factory_2001() as session:
+        with pytest.raises(DomainError) as foreign_error:
+            place_order(session, foreign, preview_2001["confirmation_id"], request_id="foreign-confirmation")
+        assert foreign_error.value.code == "NOT_FOUND"
+    with factory_2001() as session:
+        with pytest.raises(DomainError) as reused:
+            place_order(session, principal_2001, preview_2001["confirmation_id"], request_id="exact-2001-reuse")
+        assert reused.value.code == "CONFIRMATION_INVALID"
+
+    expired_principal, expired_confirmation, expired_factory = _prepare_external_confirmation(client)
+    with expired_factory() as session:
+        class FutureDateTime(datetime):
+            @classmethod
+            def now(cls, tz: object | None = None) -> datetime:
+                return datetime.now(tz) + timedelta(minutes=10)  # type: ignore[arg-type]
+
+        with patch("backend.commerce.datetime", FutureDateTime):
+            with pytest.raises(DomainError) as expired:
+                place_order(session, expired_principal, expired_confirmation, request_id="expired-confirmation")
+            assert expired.value.code == "CONFIRMATION_EXPIRED"
+
+    race_principal, race_confirmation, race_factory = _prepare_external_confirmation(client)
+    with race_factory() as session:
+        cart = session.scalar(select(Cart).where(Cart.user_id == race_principal.user_id))
+        dish_id = session.scalar(select(Dish.id).order_by(Dish.id))
+        assert cart is not None and dish_id is not None
+        expected_version = cart.version
+    race_barrier = Barrier(2)
+
+    def mutate_or_place(action: str) -> str:
+        with race_factory() as session:
+            race_barrier.wait(timeout=5)
+            try:
+                if action == "mutate":
+                    mutate_cart(
+                        session,
+                        race_principal.user_id,
+                        CartItemInput(dish_id=dish_id, quantity=1, expected_version=expected_version),
+                    )
+                    session.commit()
+                    return "mutated"
+                place_order(session, race_principal, race_confirmation, request_id="cart-placement-race")
+                session.commit()
+                return "placed"
+            except DomainError as error:
+                session.rollback()
+                return error.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        race_outcomes = list(pool.map(mutate_or_place, ["mutate", "place"]))
+    assert "mutated" in race_outcomes or "placed" in race_outcomes
+    with race_factory() as session:
+        orders = session.scalars(select(Order).where(Order.user_id == race_principal.user_id)).all()
+        cart = session.scalar(select(Cart).where(Cart.user_id == race_principal.user_id))
+        assert len(orders) <= 1 and cart is not None and cart.version >= expected_version
+
+
+def test_p3_final_cookie_csrf_and_cross_user_isolation(client: TestClient) -> None:
+    first = client.post(
+        "/api/auth/signup",
+        json={
+            "email": f"csrf-{uuid.uuid4().hex}@example.com",
+            "password": "correct horse battery staple",
+            "profile": _profile(),
+        },
+    )
+    assert first.status_code == 201
+    csrf = first.cookies.get("twiggy_csrf")
+    assert csrf
+    cart = client.get("/api/cart")
+    assert cart.status_code == 200
+    restaurant = client.get("/api/restaurants").json()["items"][0]["id"]
+    menu = client.get(f"/api/restaurants/{restaurant}/menu").json()["items"]
+    dish_id = min(menu, key=lambda item: item["price"])["id"]
+    payload = {"dish_id": dish_id, "quantity": 1, "expected_version": cart.json()["version"]}
+    assert client.post("/api/cart/items", json=payload).status_code == 403
+    assert client.post("/api/cart/items", headers={"X-CSRF-Token": "wrong"}, json=payload).status_code == 403
+    assert client.post("/api/cart/items", headers={"X-CSRF-Token": csrf}, json=payload).status_code == 200
+    first_token = first.json()["token"]
+    first_headers = {"Authorization": f"Bearer {first_token}"}
+    profile = client.get("/api/profile", headers=first_headers)
+    address = client.post(
+        "/api/addresses",
+        headers=first_headers,
+        json={"label": "Home", "address_text": "CSRF address", "city": "Bengaluru", "lat": 12.97, "lng": 77.59},
+    )
+    assert profile.status_code == 200 and address.status_code == 201
+    assert client.put(
+        "/api/profile/address",
+        headers=first_headers,
+        json={"address_id": address.json()["id"], "expected_version": profile.json()["version"]},
+    ).status_code == 200
+
+    second = client.post(
+        "/api/auth/signup",
+        json={
+            "email": f"isolation-{uuid.uuid4().hex}@example.com",
+            "password": "correct horse battery staple",
+            "profile": _profile(),
+        },
+    )
+    assert second.status_code == 201
+    second_headers = {"Authorization": f"Bearer {second.json()['token']}"}
+    first_cart = client.get("/api/cart", headers=first_headers).json()
+    first_preview = client.post(
+        "/api/orders/preview", headers=first_headers, json={"expected_version": first_cart["version"]}
+    )
+    assert first_preview.status_code == 200
+    assert client.post(
+        "/api/orders",
+        headers=second_headers,
+        json={"confirmation_id": first_preview.json()["confirmation_id"], "request_id": "foreign-place"},
+    ).status_code == 404
+
+
+def test_p3_final_concurrent_workers_and_cancellation_have_one_terminal_path(client: TestClient) -> None:
+    principal, confirmation_id, factory = _prepare_external_confirmation(client)
+    with factory() as session:
+        placed = place_order(session, principal, confirmation_id, request_id="p3-final-worker")
+        order_id = uuid.UUID(str(placed["order_id"]))
+        order = session.get(Order, order_id)
+        assert order is not None
+        order.next_transition_at = order.placed_at - timedelta(minutes=1)
+        session.commit()
+
+    worker_barrier = Barrier(2)
+
+    def worker() -> int:
+        with factory() as session:
+            worker_barrier.wait(timeout=5)
+            changed = process_due_orders(session, now=datetime.now(UTC) + timedelta(hours=1))
+            session.commit()
+            return changed
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        worker_results = list(pool.map(lambda _: worker(), range(2)))
+    assert all(result >= 0 for result in worker_results)
+    with factory() as session:
+        events = session.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == order_id).order_by(StatusEvent.seq)
+        ).all()
+        assert [event.seq for event in events] == [1, 2, 3, 4, 5]
+        assert session.scalar(select(Order.state).where(Order.id == order_id)) == "DELIVERED"
+
+    principal2, confirmation2, factory2 = _prepare_external_confirmation(client)
+    with factory2() as session:
+        placed2 = place_order(session, principal2, confirmation2, request_id="p3-final-cancel")
+        order2_id = uuid.UUID(str(placed2["order_id"]))
+        order2 = session.get(Order, order2_id)
+        assert order2 is not None
+        order2.next_transition_at = order2.placed_at - timedelta(minutes=1)
+        session.commit()
+
+    race = Barrier(2)
+
+    def cancel_or_advance(action: str) -> str:
+        with factory2() as session:
+            race.wait(timeout=5)
+            try:
+                if action == "cancel":
+                    from backend.commerce import cancel_order
+
+                    result = cancel_order(session, principal2.user_id, order2_id)
+                    session.commit()
+                    return result["status"]
+                changed = process_due_orders(session, now=datetime.now(UTC) + timedelta(hours=1))
+                session.commit()
+                return str(changed)
+            except DomainError as error:
+                session.rollback()
+                return error.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(cancel_or_advance, ["cancel", "advance"]))
+    with factory2() as session:
+        final_state = session.scalar(select(Order.state).where(Order.id == order2_id))
+        assert final_state in {"CANCELLED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"}
+        final_events = session.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == order2_id).order_by(StatusEvent.seq)
+        ).all()
+        assert [event.seq for event in final_events] == list(range(1, len(final_events) + 1))
+        assert outcomes

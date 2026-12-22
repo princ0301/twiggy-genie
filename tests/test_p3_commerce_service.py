@@ -21,6 +21,7 @@ from backend.commerce import (
     pending_actions,
     place_order,
     preview_order,
+    reset_cart,
     search_dishes,
     search_restaurants,
     view_cart,
@@ -116,6 +117,7 @@ def _database() -> tuple[object, Session, User, object, tuple[str, str]]:
 
 def test_cart_preview_place_cancel_and_search() -> None:
     engine, db, user, connection, paths = _database()
+    user_id = user.id
     try:
         user_id = user.id
         principal = Principal(
@@ -198,6 +200,61 @@ def test_ordinary_mutations_cannot_relax_persisted_constraints() -> None:
         db.commit()
         with pytest.raises(DomainError, match="complete basket"):
             mutate_cart(db, user_id, CartItemInput(dish_id="D0001", quantity=1, expected_version=second["version"]))
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_cart_request_id_replay_and_conflict_are_durable() -> None:
+    engine, db, user, connection, paths = _database()
+    user_id = user.id
+    try:
+        payload = CartItemInput(dish_id="D0001", quantity=1, expected_version=1, request_id="cart-retry")
+        first = mutate_cart(db, user_id, payload)
+        replay = mutate_cart(db, user_id, payload)
+        assert replay["version"] == first["version"]
+        with pytest.raises(DomainError) as conflict:
+            mutate_cart(
+                db,
+                user_id,
+                CartItemInput(dish_id="D0001", quantity=2, expected_version=1, request_id="cart-retry"),
+            )
+        assert conflict.value.code == "REQUEST_ID_CONFLICT"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_reset_cart_requires_version_and_persists_empty_state() -> None:
+    engine, db, user, connection, paths = _database()
+    user_id = user.id
+    try:
+        cart = mutate_cart(db, user_id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        reset = reset_cart(db, user_id, expected_version=cart["version"])
+        assert reset["items"] == []
+        persisted = db.scalar(select(Cart).where(Cart.user_id == user_id))
+        assert persisted is not None and persisted.restaurant_id is None and persisted.active_constraints == {}
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_reset_cart_rejects_stale_version() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        with pytest.raises(DomainError) as stale:
+            reset_cart(db, user.id, expected_version=1)
+        assert stale.value.code == "CART_CHANGED"
     finally:
         db.close()
         connection.close()
@@ -333,6 +390,138 @@ def test_external_high_value_ack_is_idempotent_and_durable() -> None:
         db.commit()
         replay = place_order(db, principal, preview["confirmation_id"], request_id="high-value")
         assert order["order_id"] == replay["order_id"]
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_external_high_value_invalid_ack_is_rejected() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        profile = db.get(Profile, user.id)
+        dish = db.get(Dish, "D0001")
+        assert profile is not None and dish is not None
+        profile.default_budget = None
+        dish.price = 2101
+        db.commit()
+        principal = Principal(
+            user_id=user.id,
+            session_id=uuid4(),
+            jti="external-high-invalid",
+            channel="external",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        preview = preview_order(db, principal, expected_version=cart["version"])
+        with pytest.raises(DomainError) as challenge:
+            place_order(db, principal, preview["confirmation_id"], request_id="high-invalid")
+        assert challenge.value.code == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+        with pytest.raises(DomainError) as repeat_challenge:
+            place_order(db, principal, preview["confirmation_id"], request_id="high-invalid")
+        assert repeat_challenge.value.code == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+        with pytest.raises(DomainError) as invalid_ack:
+            place_order(
+                db,
+                principal,
+                preview["confirmation_id"],
+                high_value_ack="not-the-issued-ack",
+                request_id="high-invalid",
+            )
+        assert invalid_ack.value.code == "ACK_INVALID"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_genie_cannot_place() -> None:
+    engine, db, user, connection, paths, principal, token = _preview_fixture()
+    try:
+        genie = Principal(
+            user_id=user.id,
+            session_id=principal.session_id,
+            jti="genie",
+            channel="genie",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        with pytest.raises(DomainError) as denied:
+            place_order(db, genie, token, request_id="genie-place")
+        assert denied.value.code == "FORBIDDEN"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_confirmation_is_bound_to_originating_session() -> None:
+    engine, db, user, connection, paths, principal, token = _preview_fixture()
+    try:
+        foreign_session = Principal(
+            user_id=user.id,
+            session_id=uuid4(),
+            jti="other-session",
+            channel="external",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        with pytest.raises(DomainError) as bound:
+            place_order(db, foreign_session, token, request_id="foreign-session")
+        assert bound.value.code == "CONFIRMATION_INVALID"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_browser_high_value_requires_second_approval() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        profile = db.get(Profile, user.id)
+        dish = db.get(Dish, "D0001")
+        assert profile is not None and dish is not None
+        profile.default_budget = None
+        dish.price = 2101
+        db.commit()
+        principal = Principal(
+            user_id=user.id,
+            session_id=uuid4(),
+            jti="member-high-missing",
+            channel="member",
+            scopes=frozenset({"api"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        preview = preview_order(db, principal, expected_version=cart["version"])
+        normal = issue_confirmation_action(db, principal, preview["confirmation_id"], "normal")
+        approve_confirmation(db, principal, preview["confirmation_id"], "normal", normal["action_nonce"])
+        with pytest.raises(DomainError) as high:
+            place_order(db, principal, preview["confirmation_id"], request_id="browser-high-missing")
+        assert high.value.code == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_high_value_boundary_and_low_value_ack_rejection() -> None:
+    engine, db, user, connection, paths, principal, token = _preview_fixture()
+    try:
+        with pytest.raises(DomainError) as low_ack:
+            place_order(db, principal, token, high_value_ack="unexpected", request_id="low-ack")
+        assert low_ack.value.code == "ACK_INVALID"
     finally:
         db.close()
         connection.close()
