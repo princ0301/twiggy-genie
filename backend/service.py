@@ -1,0 +1,279 @@
+"""Foundation use cases shared by REST and future MCP adapters."""
+
+from __future__ import annotations
+
+import statistics
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from backend.auth import create_session_record, hash_password, verify_password
+from backend.config import Settings, get_settings
+from backend.models import (
+    Address,
+    Cart,
+    Profile,
+    ProfileAllergen,
+    Restaurant,
+    User,
+)
+from backend.schemas import AddressCreate, ProfileInput, ProfilePatch
+
+
+class DomainError(Exception):
+    def __init__(self, code: str, message: str, status_code: int = 422, details: dict | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.details = details or {}
+
+
+def _median_coordinates(db: Session, city: str) -> tuple[float, float]:
+    rows = db.scalars(select(Restaurant).where(Restaurant.city == city).order_by(Restaurant.id)).all()
+    if not rows:
+        raise DomainError("CATALOGUE_UNAVAILABLE", "No catalogue is seeded for this city.", 503)
+    return (
+        float(statistics.median(float(row.lat) for row in rows)),
+        float(statistics.median(float(row.lng) for row in rows)),
+    )
+
+
+def _new_profile(db: Session, user: User, profile: ProfileInput) -> Profile:
+    record = Profile(
+        user_id=user.id,
+        diet=profile.diet,
+        city=profile.city,
+        default_budget=profile.budget,
+        version=1,
+    )
+    db.add(record)
+    for slug in profile.allergens:
+        db.add(ProfileAllergen(user_id=user.id, slug=slug))
+    return record
+
+
+def provision_user(
+    db: Session,
+    profile: ProfileInput,
+    *,
+    kind: str,
+    email: str | None = None,
+    password: str | None = None,
+    settings: Settings | None = None,
+) -> User:
+    settings = settings or get_settings()
+    if kind not in {"member", "eval"}:
+        raise ValueError("unsupported user kind")
+    normalized_email = email.lower().strip() if email else None
+    if kind == "member" and (not normalized_email or not password):
+        raise ValueError("member credentials are required")
+    if kind == "eval" and (normalized_email or password):
+        raise ValueError("evaluation users do not have credentials")
+    if normalized_email and db.scalar(select(User.id).where(User.email_normalized == normalized_email)):
+        raise DomainError("EMAIL_IN_USE", "Unable to create account with those credentials.", 409)
+
+    user = User(
+        kind=kind,
+        email_normalized=normalized_email,
+        password_hash=hash_password(password) if password else None,
+        expires_at=(datetime.now(UTC) + timedelta(days=settings.eval_retention_days))
+        if kind == "eval"
+        else None,
+    )
+    db.add(user)
+    db.flush()
+    profile_record = _new_profile(db, user, profile)
+    address_id = None
+    if kind == "eval":
+        lat, lng = _median_coordinates(db, profile.city)
+        address = Address(
+            user_id=user.id,
+            label="Evaluation fixture",
+            address_text=f"Deterministic simulated delivery point for {profile.city}",
+            city=profile.city,
+            lat=lat,
+            lng=lng,
+            source="eval_fixture",
+            version=1,
+            active=True,
+        )
+        db.add(address)
+        db.flush()
+        address_id = address.id
+        profile_record.active_address_id = address.id
+    db.add(Cart(user_id=user.id, address_id=address_id, active_constraints={}, version=1))
+    return user
+
+
+def create_member_token(db: Session, profile: ProfileInput, email: str, password: str, settings: Settings) -> str:
+    with db.begin():
+        user = provision_user(db, profile, kind="member", email=email, password=password, settings=settings)
+        _, token = create_session_record(
+            db,
+            user,
+            channel="member",
+            scopes={"api", "mcp", "profile"},
+            lifetime_minutes=settings.access_token_minutes,
+            settings=settings,
+        )
+    return token
+
+
+def create_eval_token(db: Session, profile: ProfileInput, settings: Settings) -> str:
+    with db.begin():
+        user = provision_user(db, profile, kind="eval", settings=settings)
+        _, token = create_session_record(
+            db,
+            user,
+            channel="eval",
+            scopes={"mcp"},
+            lifetime_minutes=settings.eval_token_minutes,
+            settings=settings,
+        )
+    return token
+
+
+def authenticate_member(db: Session, email: str, password: str, settings: Settings) -> str:
+    user = db.scalar(
+        select(User).where(User.email_normalized == email.lower().strip(), User.kind == "member")
+    )
+    if user is None or user.password_hash is None or not verify_password(user.password_hash, password):
+        raise DomainError("AUTHENTICATION_FAILED", "Invalid email or password.", 401)
+    db.rollback()
+    with db.begin():
+        _, token = create_session_record(
+            db,
+            user,
+            channel="member",
+            scopes={"api", "mcp", "profile"},
+            lifetime_minutes=settings.access_token_minutes,
+            settings=settings,
+        )
+    return token
+
+
+def profile_view(db: Session, user_id: uuid.UUID) -> dict:
+    profile = db.get(Profile, user_id)
+    if profile is None:
+        raise DomainError("NOT_FOUND", "Profile not found.", 404)
+    allergens = db.scalars(
+        select(ProfileAllergen.slug).where(ProfileAllergen.user_id == user_id).order_by(ProfileAllergen.slug)
+    ).all()
+    return {
+        "user_id": user_id,
+        "diet": profile.diet,
+        "allergens": list(allergens),
+        "city": profile.city,
+        "budget": profile.default_budget,
+        "version": profile.version,
+        "address_id": profile.active_address_id,
+    }
+
+
+def address_view(address: Address) -> dict:
+    return {
+        "id": address.id,
+        "label": address.label,
+        "address_text": address.address_text,
+        "city": address.city,
+        "lat": float(address.lat),
+        "lng": float(address.lng),
+        "version": address.version,
+        "source": address.source,
+        "active": address.active,
+    }
+
+
+def list_addresses(db: Session, user_id: uuid.UUID) -> list[dict]:
+    return [address_view(item) for item in db.scalars(
+        select(Address).where(Address.user_id == user_id, Address.active.is_(True)).order_by(Address.id)
+    ).all()]
+
+
+def update_profile(db: Session, user_id: uuid.UUID, patch: ProfilePatch) -> dict:
+    with db.begin():
+        profile = db.scalar(select(Profile).where(Profile.user_id == user_id).with_for_update())
+        cart = db.scalar(select(Cart).where(Cart.user_id == user_id).with_for_update())
+        if profile is None or cart is None:
+            raise DomainError("NOT_FOUND", "Profile not found.", 404)
+        if profile.version != patch.expected_version:
+            raise DomainError(
+                "PROFILE_CHANGED",
+                "Profile changed. Reload and retry.",
+                409,
+                {"version": profile.version},
+            )
+        if patch.diet is not None:
+            profile.diet = patch.diet
+        if patch.city is not None and patch.city != profile.city:
+            profile.city = patch.city
+            profile.active_address_id = None
+            cart.address_id = None
+        if patch.budget is not None:
+            profile.default_budget = patch.budget
+        if patch.allergens is not None:
+            db.execute(delete(ProfileAllergen).where(ProfileAllergen.user_id == user_id))
+            for slug in patch.allergens:
+                db.add(ProfileAllergen(user_id=user_id, slug=slug))
+        profile.version += 1
+        cart.version += 1
+        cart.default_override_limit = None
+    return profile_view(db, user_id)
+
+
+def add_address(db: Session, user_id: uuid.UUID, payload: AddressCreate) -> dict:
+    with db.begin():
+        profile = db.scalar(select(Profile).where(Profile.user_id == user_id).with_for_update())
+        if profile is None:
+            raise DomainError("NOT_FOUND", "Profile not found.", 404)
+        if payload.city != profile.city:
+            raise DomainError("CITY_MISMATCH", "Address city must match the profile city.", 422)
+        address = Address(
+            user_id=user_id,
+            label=payload.label,
+            address_text=payload.address_text,
+            city=payload.city,
+            lat=payload.lat,
+            lng=payload.lng,
+            source="user",
+            active=True,
+        )
+        db.add(address)
+        db.flush()
+    return address_view(address)
+
+
+def select_address(db: Session, user_id: uuid.UUID, address_id: uuid.UUID, expected_version: int) -> dict:
+    with db.begin():
+        profile = db.scalar(select(Profile).where(Profile.user_id == user_id).with_for_update())
+        address = db.scalar(
+            select(Address).where(Address.id == address_id, Address.user_id == user_id, Address.active.is_(True))
+        )
+        cart = db.scalar(select(Cart).where(Cart.user_id == user_id).with_for_update())
+        if profile is None or address is None or cart is None:
+            raise DomainError("NOT_FOUND", "Address not found.", 404)
+        if profile.version != expected_version:
+            raise DomainError("PROFILE_CHANGED", "Profile changed. Reload and retry.", 409)
+        if address.city != profile.city:
+            raise DomainError("CITY_MISMATCH", "Address city must match the profile city.", 422)
+        profile.active_address_id = address.id
+        profile.version += 1
+        cart.address_id = address.id
+        cart.version += 1
+    return profile_view(db, user_id)
+
+
+def cleanup_expired_eval_accounts(db: Session, settings: Settings | None = None, batch_size: int = 100) -> int:
+    settings = settings or get_settings()
+    cutoff = datetime.now(UTC) - timedelta(days=settings.eval_retention_days)
+    with db.begin():
+        users = db.scalars(
+            select(User).where(User.kind == "eval", User.expires_at < cutoff).limit(batch_size).with_for_update()
+        ).all()
+        count = len(users)
+        for user in users:
+            db.delete(user)
+    return count

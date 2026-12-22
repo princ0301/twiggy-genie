@@ -1,0 +1,84 @@
+# Twiggy Genie
+
+P2 provides the portable PostgreSQL foundation, custom FastAPI authentication,
+profiles and addresses, the public evaluation token contract, and an
+authenticated Streamable HTTP MCP transport foundation. Full commerce tools,
+Genie ordering and the chat UI are later phases.
+
+## Local setup
+
+Requirements are Python 3.12+, uv, Node 22+, pnpm 10.6+, and Docker Desktop
+for PostgreSQL integration tests. Copy `.env.example` to `.env` and use only
+local development values. Production secrets belong in the deployment secret
+manager.
+
+```powershell
+uv sync
+pnpm --dir apps/web install --frozen-lockfile
+docker compose up -d postgres
+$localDsn = "postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev"
+$env:DATABASE_URL = $localDsn
+$env:WORKER_DATABASE_URL = $localDsn
+$env:MIGRATION_DATABASE_URL = $localDsn
+$env:SEED_DATABASE_URL = $localDsn
+$env:PGSSLMODE = "disable"
+$env:PGSSLROOTCERT = ""
+uv run alembic upgrade head
+uv run python -m backend.seed
+uv run uvicorn main:app --reload
+pnpm --dir apps/web dev
+```
+
+The explicit role-specific overrides matter when `.env` contains Supabase
+production URLs. They keep local migration and seeding on Docker PostgreSQL.
+
+The application tables are in the private `twiggy` schema. Supabase is the
+approved production PostgreSQL provider. Local development and CI use isolated
+Docker PostgreSQL databases. Migrations use `MIGRATION_DATABASE_URL` when set,
+and seeding uses `SEED_DATABASE_URL` when set.
+
+## Verification
+
+```powershell
+uv run ruff check backend scripts tests
+uv run mypy backend
+uv run pytest -q
+uv run alembic upgrade head
+uv run python scripts/audit_dataset.py
+pnpm --dir apps/web lint
+pnpm --dir apps/web typecheck
+pnpm --dir apps/web build
+```
+
+PostgreSQL integration tests require `TEST_DATABASE_URL` and run only against a
+disposable database. They are intentionally not replaced with SQLite tests.
+For the Compose database, create the isolated test database first:
+
+```powershell
+docker compose exec postgres psql -U twiggy -d twiggy_dev -c "CREATE DATABASE twiggy_test;"
+$env:TEST_DATABASE_URL = "postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test"
+uv run pytest -q
+```
+
+## API and MCP smoke checks
+
+The liveness endpoint is `GET /health/live` and readiness is `GET /health/ready`.
+Create a fresh evaluation principal with `POST /api/eval/token` using the
+profile object from `docs/API_CONTRACT.md`. The response is exactly
+`{"token":"..."}` and the bearer is usable at `/mcp`.
+
+P2 exposes no commerce MCP tools. The authenticated official Python SDK
+Streamable HTTP transport is qualified with `initialize` and `tools/list`; P3
+adds the eight commerce tools. Both `/mcp` and `/mcp/` are redirect-free.
+
+## Production database
+
+Use a dedicated Supabase project, verified TLS (`sslmode=verify-full` with the
+trusted CA), role-specific DSNs, and the private `twiggy` schema. Disable the
+Supabase Data API for this application. Review `db/roles.sql` manually and
+follow the operational runbook in `docs/DATABASE_SCHEMA.md` before deployment.
+No Supabase Auth integration is used.
+
+Expired evaluation accounts are cleaned with the explicit command
+`uv run python -m scripts.cleanup_eval_accounts --confirm`. The command never
+deletes member accounts and uses the configured retention-job database role.

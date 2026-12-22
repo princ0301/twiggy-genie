@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: twiggy
+          POSTGRES_USER: twiggy
+          POSTGRES_DB: twiggy_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U twiggy -d twiggy_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.9.16"
+      - run: uv sync --frozen
+      - run: uv run alembic upgrade head
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+      - run: uv run python -m backend.seed
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+      - run: uv run python -m backend.seed
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+      - run: uv run ruff check backend scripts tests
+      - run: uv run mypy backend
+      - run: uv run pytest
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test
+          TEST_DATABASE_URL: postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
