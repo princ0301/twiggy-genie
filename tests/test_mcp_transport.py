@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.api import create_app
 from backend.config import Settings, get_settings
-from backend.mcp_server import mcp
 from backend.models import SCHEMA, Base
 from backend.seed import ROOT, seed
 from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
@@ -213,43 +212,42 @@ async def test_official_sdk_real_http_listener_view_cart() -> None:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, lifespan="off", log_level="error"))
-        async with mcp.session_manager.run():
-            task = asyncio.create_task(server.serve())
-            try:
-                for _ in range(100):
-                    if server.started:
-                        break
-                    await asyncio.sleep(0.05)
-                assert server.started
-                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
-                    token_response = await http.post(
-                        "/api/eval/token",
-                        json={"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500},
-                    )
-                    assert token_response.status_code == 200
-                    http.headers.update(
-                        {
-                            "Authorization": f"Bearer {token_response.json()['token']}",
-                            "Origin": "http://frontend.example.test",
-                        }
-                    )
-                    async with streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http) as (
-                        read_stream,
-                        write_stream,
-                        _,
-                    ):
-                        async with ClientSession(read_stream, write_stream) as session:
-                            initialized = await session.initialize()
-                            assert initialized.protocolVersion
-                            tools = await session.list_tools()
-                            assert len(tools.tools) == 11
-                            cart = await session.call_tool("view_cart", {})
-                            assert not cart.isError
-                            assert cart.structuredContent["items"] == []
-            finally:
-                server.should_exit = True
-                await task
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+        task = asyncio.create_task(server.serve())
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                await asyncio.sleep(0.05)
+            assert server.started
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
+                token_response = await http.post(
+                    "/api/eval/token",
+                    json={"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500},
+                )
+                assert token_response.status_code == 200
+                http.headers.update(
+                    {
+                        "Authorization": f"Bearer {token_response.json()['token']}",
+                        "Origin": "http://frontend.example.test",
+                    }
+                )
+                async with streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http) as (
+                    read_stream,
+                    write_stream,
+                    _,
+                ):
+                    async with ClientSession(read_stream, write_stream) as session:
+                        initialized = await session.initialize()
+                        assert initialized.protocolVersion
+                        tools = await session.list_tools()
+                        assert len(tools.tools) == 11
+                        cart = await session.call_tool("view_cart", {})
+                        assert not cart.isError
+                        assert cart.structuredContent["items"] == []
+        finally:
+            server.should_exit = True
+            await task
     finally:
         validate_disposable_test_database(settings)
         with engine.begin() as connection:
