@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, StrictInt, field_validator
 
 DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
@@ -20,7 +21,7 @@ class ProfileInput(StrictModel):
     diet: Literal["veg", "jain", "eggetarian", "nonveg"]
     allergens: list[str] = Field(default_factory=list)
     city: str
-    budget: int | None = Field(default=None, ge=0)
+    budget: StrictInt | None = Field(default=None, ge=0, le=2_000_000_000)
 
     @field_validator("city")
     @classmethod
@@ -60,7 +61,8 @@ class ProfilePatch(StrictModel):
     diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
     allergens: list[str] | None = None
     city: str | None = None
-    budget: int | None = Field(default=None, ge=0)
+    budget: StrictInt | None = Field(default=None, ge=0, le=2_000_000_000)
+    clear_budget: bool = False
     expected_version: int = Field(ge=1)
 
     @field_validator("city")
@@ -88,8 +90,8 @@ class AddressCreate(StrictModel):
     label: str = Field(min_length=1, max_length=80)
     address_text: str = Field(min_length=1, max_length=500)
     city: str
-    lat: float = Field(ge=-90, le=90)
-    lng: float = Field(ge=-180, le=180)
+    lat: StrictFloat = Field(ge=-90, le=90)
+    lng: StrictFloat = Field(ge=-180, le=180)
 
     @field_validator("city")
     @classmethod
@@ -97,6 +99,26 @@ class AddressCreate(StrictModel):
         if value not in CITIES:
             raise ValueError("city must be one of the supported delivery cities")
         return value
+
+    @field_validator("lat", "lng")
+    @classmethod
+    def finite_coordinate(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("coordinates must be finite")
+        return value
+
+
+class AddressSelectionRequest(StrictModel):
+    address_id: UUID
+    expected_version: StrictInt = Field(ge=1)
+
+
+class MCPTokenRequest(StrictModel):
+    channel: Literal["external", "genie"] = "external"
+
+
+class CleanupRequest(StrictModel):
+    dry_run: bool = True
 
 
 class AddressView(AddressCreate):

@@ -1,6 +1,6 @@
 # Remote MCP contract
 
-Mount official Python SDK Streamable HTTP at **/mcp**. Over TLS send Authorization: Bearer TOKEN on every request. Validate issuer, audience, scopes, expiry and subject. Session IDs never confer identity. Validate supplied Origins against the configured allowlist; support protocol negotiation and the SDK's content negotiation (Accept: application/json, text/event-stream). Pin SDK and tested protocol revision in P2. Inspector manual bearer configuration is the compatibility target. Automatic OAuth discovery in arbitrary assistants requires separate provider/client integration.
+Mount official Python SDK Streamable HTTP at **/mcp**. Over TLS send Authorization: Bearer TOKEN on every request. Validate issuer, audience, scopes, expiry and subject. Session IDs never confer identity. Validate supplied Origins against `ALLOWED_ORIGINS`; validate the HTTP Host independently against explicit `MCP_ALLOWED_HOSTS` so a frontend origin cannot silently authorize a backend host. Preserve the SDK DNS-rebinding protection. Support protocol negotiation and the SDK's content negotiation (Accept: application/json, text/event-stream). Pin SDK and tested protocol revision in P2. Inspector manual bearer configuration is the compatibility target. Automatic OAuth discovery in arbitrary assistants requires separate provider/client integration.
 
 ## Shared wire types
 

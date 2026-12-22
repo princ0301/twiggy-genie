@@ -9,10 +9,11 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from backend.auth import create_session_record, hash_password, verify_password
+from backend.auth import Principal, create_session_record, hash_password, verify_password
 from backend.config import Settings, get_settings
 from backend.models import (
     Address,
+    AuthSession,
     Cart,
     Profile,
     ProfileAllergen,
@@ -115,7 +116,7 @@ def create_member_token(db: Session, profile: ProfileInput, email: str, password
             db,
             user,
             channel="member",
-            scopes={"api", "mcp", "profile"},
+            scopes={"api", "profile"},
             lifetime_minutes=settings.access_token_minutes,
             settings=settings,
         )
@@ -140,7 +141,12 @@ def authenticate_member(db: Session, email: str, password: str, settings: Settin
     user = db.scalar(
         select(User).where(User.email_normalized == email.lower().strip(), User.kind == "member")
     )
-    if user is None or user.password_hash is None or not verify_password(user.password_hash, password):
+    if (
+        user is None
+        or user.password_hash is None
+        or user.disabled_at is not None
+        or not verify_password(user.password_hash, password)
+    ):
         raise DomainError("AUTHENTICATION_FAILED", "Invalid email or password.", 401)
     db.rollback()
     with db.begin():
@@ -148,8 +154,47 @@ def authenticate_member(db: Session, email: str, password: str, settings: Settin
             db,
             user,
             channel="member",
-            scopes={"api", "mcp", "profile"},
+            scopes={"api", "profile"},
             lifetime_minutes=settings.access_token_minutes,
+            settings=settings,
+        )
+    return token
+
+
+def issue_mcp_token(db: Session, principal: Principal, channel: str, settings: Settings) -> str:
+    if principal.channel != "member" or not principal.has_scope("api"):
+        raise DomainError("FORBIDDEN", "This credential cannot issue MCP credentials.", 403)
+    if channel not in {"external", "genie"}:
+        raise DomainError("INVALID_CHANNEL", "Unsupported credential channel.", 422)
+    with db.begin():
+        parent = db.scalar(
+            select(AuthSession)
+            .where(
+                AuthSession.id == principal.session_id,
+                AuthSession.user_id == principal.user_id,
+                AuthSession.channel == "member",
+            )
+            .with_for_update()
+        )
+        user = db.get(User, principal.user_id)
+        now = datetime.now(UTC)
+        if (
+            parent is None
+            or parent.revoked_at is not None
+            or parent.expires_at <= now
+            or user is None
+            or user.kind != "member"
+            or user.disabled_at is not None
+        ):
+            raise DomainError("AUTHENTICATION_FAILED", "Invalid credentials.", 401)
+        _, token = create_session_record(
+            db,
+            user,
+            channel=channel,
+            scopes={"mcp"},
+            lifetime_minutes=settings.access_token_minutes,
+            parent_session_id=principal.session_id,
+            max_expires_at=parent.expires_at,
             settings=settings,
         )
     return token
@@ -212,7 +257,9 @@ def update_profile(db: Session, user_id: uuid.UUID, patch: ProfilePatch) -> dict
             profile.city = patch.city
             profile.active_address_id = None
             cart.address_id = None
-        if patch.budget is not None:
+        if patch.clear_budget:
+            profile.default_budget = None
+        elif patch.budget is not None:
             profile.default_budget = patch.budget
         if patch.allergens is not None:
             db.execute(delete(ProfileAllergen).where(ProfileAllergen.user_id == user_id))
@@ -268,10 +315,13 @@ def select_address(db: Session, user_id: uuid.UUID, address_id: uuid.UUID, expec
 
 def cleanup_expired_eval_accounts(db: Session, settings: Settings | None = None, batch_size: int = 100) -> int:
     settings = settings or get_settings()
-    cutoff = datetime.now(UTC) - timedelta(days=settings.eval_retention_days)
     with db.begin():
         users = db.scalars(
-            select(User).where(User.kind == "eval", User.expires_at < cutoff).limit(batch_size).with_for_update()
+            select(User)
+            .where(User.kind == "eval", User.expires_at < datetime.now(UTC))
+            .order_by(User.expires_at, User.id)
+            .limit(min(max(batch_size, 1), 1000))
+            .with_for_update(skip_locked=True)
         ).all()
         count = len(users)
         for user in users:

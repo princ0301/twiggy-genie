@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.config import get_settings
 from backend.db import build_engine
 from backend.models import Allergen, Dish, DishAllergen, Restaurant
+from backend.test_database_guard import validate_disposable_test_database_url
 
 ARCHIVE_SHA256 = "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f"
 ALLOWED_ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
@@ -87,8 +88,11 @@ def seed(path: Path, session_factory=None) -> dict[str, int]:
     settings = get_settings()
     seed_engine = None
     if session_factory is None:
+        target_url = settings.seed_database_url or settings.database_url
+        if settings.app_env == "test":
+            validate_disposable_test_database_url(target_url, settings.database_url)
         seed_settings = settings.model_copy(
-            update={"database_url": settings.seed_database_url or settings.database_url}
+            update={"database_url": target_url}
         )
         seed_engine = build_engine(seed_settings)
         session_factory = sessionmaker(bind=seed_engine, autoflush=False, expire_on_commit=False)
