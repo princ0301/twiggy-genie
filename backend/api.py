@@ -1,4 +1,4 @@
-"""FastAPI application for P2 foundation endpoints."""
+"""FastAPI application and REST adapters for the P2/P3 foundation."""
 
 from __future__ import annotations
 
@@ -13,12 +13,32 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.auth import Principal, enforce_cookie_csrf, get_principal, revoke_session
+from backend.commerce import (
+    apply_budget_override,
+    apply_constraint_revision,
+    approve_confirmation,
+    cancel_order,
+    create_constraint_challenge,
+    decline_confirmation,
+    get_menu,
+    get_order,
+    list_orders,
+    mutate_cart,
+    pending_actions,
+    place_order,
+    preview_order,
+    reset_cart,
+    search_dishes,
+    search_restaurants,
+    track_order,
+    view_cart,
+)
 from backend.config import Settings, get_settings
 from backend.db import build_engine, check_database, get_db
 from backend.mcp_server import build_mcp_app, mcp
@@ -27,11 +47,23 @@ from backend.schemas import (
     AddressCreate,
     AddressList,
     AddressSelectionRequest,
+    BudgetOverrideChallengeRequest,
+    BudgetOverrideRequest,
+    CartItemInput,
+    CartResetRequest,
+    ConfirmationActionRequest,
+    ConstraintChallengeRequest,
+    ConstraintRevisionRequest,
+    Constraints,
+    Filters,
     LoginRequest,
     MCPTokenRequest,
+    PlaceOrderRequest,
+    PreviewRequest,
     ProfileInput,
     ProfilePatch,
     ProfileView,
+    SearchDishesRequest,
     SignupRequest,
     TokenResponse,
 )
@@ -138,6 +170,7 @@ def _request_id(request: Request) -> str:
 
 def _client_ip(request: Request, settings: Settings) -> str:
     peer = request.client.host if request.client else "unknown"
+
     def parsed_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
         try:
             return ipaddress.ip_address(value.strip())
@@ -148,9 +181,7 @@ def _client_ip(request: Request, settings: Settings) -> str:
     trusted_networks = [ipaddress.ip_network(cidr, strict=False) for cidr in settings.trusted_proxy_cidrs]
     if peer_ip is not None and any(peer_ip in network for network in trusted_networks):
         forwarded_values = [
-            item.strip()
-            for item in request.headers.get("X-Forwarded-For", "").split(",")
-            if item.strip()
+            item.strip() for item in request.headers.get("X-Forwarded-For", "").split(",") if item.strip()
         ]
         forwarded_ips = [parsed_ip(item) for item in forwarded_values]
         # Reject malformed or ambiguous chains. A trusted proxy may provide a
@@ -260,11 +291,7 @@ def create_app(
                 for code, description in standard_errors.items():
                     operation["responses"][code] = {
                         "description": description,
-                        "content": {
-                            "application/json": {
-                                "schema": {"$ref": "#/components/schemas/ProblemResponse"}
-                            }
-                        },
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProblemResponse"}}},
                     }
         app.openapi_schema = schema
         return schema
@@ -492,6 +519,182 @@ def create_app(
     ):
         enforce_cookie_csrf(request, principal, settings)
         return TokenResponse(token=issue_mcp_token(db, principal, payload.channel, settings))
+
+    def commerce_principal(principal: Principal = Depends(_principal_dependency)) -> Principal:
+        if not principal.has_scope("api"):
+            raise DomainError("FORBIDDEN", "This credential cannot use REST commerce operations.", 403)
+        return principal
+
+    @app.get("/api/restaurants", response_model=dict)
+    def restaurants(
+        filters: Filters = Depends(), principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)
+    ):
+        return search_restaurants(db, principal.user_id, filters)
+
+    @app.get("/api/restaurants/{restaurant_id}/menu", response_model=dict)
+    def menu(
+        restaurant_id: str,
+        filters: Filters = Depends(),
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        return get_menu(db, principal.user_id, restaurant_id, filters)
+
+    @app.post("/api/restaurants/search-dishes", response_model=dict)
+    def dish_search(
+        payload: SearchDishesRequest, principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)
+    ):
+        return search_dishes(db, principal.user_id, payload.quantity, payload.filters, payload.replacing_dish_id)
+
+    @app.get("/api/cart", response_model=dict)
+    def cart(principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)):
+        return view_cart(db, principal.user_id)
+
+    @app.post("/api/cart/items", response_model=dict)
+    def cart_items(
+        payload: CartItemInput,
+        request: Request,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        if principal.auth_method == "cookie":
+            enforce_cookie_csrf(request, principal, settings)
+        return mutate_cart(db, principal.user_id, payload)
+
+    @app.post("/api/cart/reset", response_model=dict)
+    def cart_reset(
+        payload: CartResetRequest,
+        request: Request,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        if principal.auth_method == "cookie":
+            enforce_cookie_csrf(request, principal, settings)
+        return reset_cart(db, principal.user_id, payload.expected_version)
+
+    @app.post("/api/cart/constraints/challenge", response_model=dict)
+    def constraint_challenge(
+        payload: ConstraintChallengeRequest,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        return create_constraint_challenge(db, principal, payload.expected_version, payload.patch)
+
+    @app.post("/api/cart/constraints/revise", response_model=dict)
+    def constraint_revision(
+        payload: ConstraintRevisionRequest,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        return apply_constraint_revision(db, principal, payload.expected_version, payload.patch, payload.action_nonce)
+
+    @app.post("/api/cart/budget-override/challenge", response_model=dict)
+    def budget_challenge(
+        payload: BudgetOverrideChallengeRequest,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        patch = Constraints(max_total=payload.new_default_limit)
+        return create_constraint_challenge(db, principal, payload.expected_version, patch, purpose="default_override")
+
+    @app.post("/api/cart/budget-override", response_model=dict)
+    def budget_override(
+        payload: BudgetOverrideRequest,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        return apply_budget_override(
+            db, principal, payload.expected_version, payload.new_default_limit, payload.action_nonce
+        )
+
+    @app.post("/api/orders/preview", response_model=dict)
+    def order_preview(
+        payload: PreviewRequest, principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)
+    ):
+        return preview_order(db, principal, payload.constraints, payload.expected_version)
+
+    @app.get("/api/actions/pending", response_model=dict)
+    def actions_pending(principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)):
+        return pending_actions(db, principal)
+
+    @app.post("/api/confirmations/approve", response_model=dict)
+    def confirmation_approve(
+        payload: ConfirmationActionRequest,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        return approve_confirmation(db, principal, payload.confirmation_id, payload.stage, payload.action_nonce)
+
+    @app.post("/api/confirmations/decline", response_model=dict)
+    def confirmation_decline(
+        payload: ConfirmationActionRequest,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        return decline_confirmation(db, principal, payload.confirmation_id, payload.action_nonce)
+
+    @app.post("/api/orders", response_model=dict, status_code=201)
+    def create_order(
+        payload: PlaceOrderRequest, principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)
+    ):
+        return place_order(db, principal, payload.confirmation_id, payload.high_value_ack, payload.request_id)
+
+    @app.get("/api/orders", response_model=dict)
+    def orders(
+        limit: int = 25,
+        offset: int = 0,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        if limit < 1 or limit > 100 or offset < 0:
+            raise DomainError("INVALID_INPUT", "Invalid order page.")
+        return list_orders(db, principal.user_id, limit, offset)
+
+    @app.get("/api/orders/by-confirmation", response_model=dict)
+    def order_by_confirmation(
+        request: Request, principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)
+    ):
+        token = request.headers.get("X-Confirmation-Id")
+        if not token:
+            raise DomainError("NOT_FOUND", "Order not found.", 404)
+        return track_order(db, principal.user_id, confirmation_token=token)
+
+    @app.get("/api/orders/{order_id}", response_model=dict)
+    def order(order_id: uuid.UUID, principal: Principal = Depends(commerce_principal), db: Session = Depends(get_db)):
+        return get_order(db, principal.user_id, order_id)
+
+    @app.post("/api/orders/{order_id}/cancel", response_model=dict)
+    def cancel(
+        order_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        if principal.auth_method == "cookie":
+            enforce_cookie_csrf(request, principal, settings)
+        return cancel_order(db, principal.user_id, order_id)
+
+    @app.get("/api/orders/{order_id}/events")
+    def order_events(
+        order_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(commerce_principal),
+        db: Session = Depends(get_db),
+    ):
+        order_data = get_order(db, principal.user_id, order_id)
+        last = int(request.headers.get("Last-Event-ID", "0") or "0")
+        events = [event for event in order_data["events"] if event["seq"] > last]
+
+        def stream():
+            for event in events:
+                import json
+
+                yield f"event: status\nid: {event['seq']}\ndata: {json.dumps(event, separators=(',', ':'))}\n\n"
+            yield ": heartbeat\n\n"
+
+        return StreamingResponse(
+            stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        )
 
     mcp_app = build_mcp_app(settings, session_factory=application_session_factory)
     app.add_route("/mcp", cast(Any, mcp_app), methods=["GET", "POST", "DELETE"])

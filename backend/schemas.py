@@ -156,3 +156,188 @@ class ErrorBody(StrictModel):
 
 class ProblemResponse(StrictModel):
     error: ErrorBody
+
+
+class Constraints(StrictModel):
+    diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
+    exclude_allergens: list[str] = Field(default_factory=list)
+    max_total: StrictInt | None = Field(default=None, ge=0)
+    min_spice: StrictInt | None = Field(default=None, ge=0, le=5)
+    max_spice: StrictInt | None = Field(default=None, ge=0, le=5)
+    max_eta_minutes: StrictInt | None = Field(default=None, ge=1)
+
+    @field_validator("exclude_allergens")
+    @classmethod
+    def valid_exclusions(cls, value: list[str]) -> list[str]:
+        normalized = [item.lower().strip() for item in value]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("allergen exclusions must not contain duplicates")
+        unknown = set(normalized) - ALLERGENS
+        if unknown:
+            raise ValueError(f"unsupported allergen: {sorted(unknown)[0]}")
+        return normalized
+
+
+class Filters(Constraints):
+    city: str | None = None
+    cuisine: str | None = None
+    query: str | None = None
+    min_rating: StrictFloat | None = Field(default=None, ge=0, le=5)
+    max_price: StrictInt | None = Field(default=None, ge=0)
+    open_only: bool = True
+    limit: StrictInt = Field(default=25, ge=1, le=100)
+    offset: StrictInt = Field(default=0, ge=0)
+
+
+class RestaurantView(StrictModel):
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    rating: float
+    price_band: int
+    is_open: bool
+    open_hours: str
+    min_price: int | None = None
+    eta_minutes: int | None = None
+
+
+class DishView(StrictModel):
+    id: str
+    restaurant_id: str
+    name: str
+    veg_type: Literal["veg", "egg", "nonveg"]
+    jain_friendly: bool
+    allergens: list[str]
+    spice_level: int
+    price: int
+    prep_minutes: int
+    rating: float
+    eta_minutes: int | None = None
+
+
+class Page(StrictModel):
+    items: list[object]
+    next_offset: int | None = None
+
+
+class CartItemInput(StrictModel):
+    dish_id: str
+    quantity: StrictInt = Field(default=1, ge=1, le=99)
+    operation: Literal["add", "set", "remove", "replace"] = "add"
+    replacement_dish_id: str | None = None
+    expected_version: StrictInt | None = Field(default=None, ge=1)
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
+    constraints: Constraints | None = None
+
+
+class CartResetRequest(StrictModel):
+    expected_version: StrictInt = Field(ge=1)
+
+
+class CartLine(StrictModel):
+    dish_id: str
+    name: str
+    quantity: int
+    unit_price: int
+    line_total: int
+    veg_type: Literal["veg", "egg", "nonveg"]
+    jain_friendly: bool
+    allergens: list[str]
+    spice_level: int
+
+
+class AppliedConstraints(StrictModel):
+    diet: Literal["veg", "jain", "eggetarian", "nonveg"]
+    excluded_allergens: list[str]
+    effective_limit: int | None
+    max_eta_minutes: int | None
+    min_spice: int | None
+    max_spice: int | None
+
+
+class Violation(StrictModel):
+    code: str
+    dish_ids: list[str] = Field(default_factory=list)
+
+
+class CartView(StrictModel):
+    cart_id: UUID
+    version: int
+    restaurant_id: str | None
+    items: list[CartLine]
+    total: int
+    currency: Literal["INR"] = "INR"
+    eta_minutes: int | None
+    constraints: Constraints
+    applied: AppliedConstraints
+    violations: list[Violation]
+
+
+class PreviewView(StrictModel):
+    confirmation_id: str
+    expires_at: str
+    cart: CartView
+    address_label: str
+    requires_extra_confirmation: bool
+
+
+class PreviewRequest(StrictModel):
+    expected_version: StrictInt | None = Field(default=None, ge=1)
+    constraints: Constraints | None = None
+
+
+class PlaceOrderRequest(StrictModel):
+    confirmation_id: str
+    high_value_ack: str | None = None
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class SearchDishesRequest(StrictModel):
+    quantity: StrictInt = Field(default=1, ge=1, le=99)
+    filters: Filters = Field(default_factory=Filters)
+    replacing_dish_id: str | None = None
+    cursor: str | None = None
+
+
+class ConstraintChallengeRequest(StrictModel):
+    expected_version: StrictInt = Field(ge=1)
+    patch: Constraints
+
+
+class ConstraintRevisionRequest(StrictModel):
+    expected_version: StrictInt = Field(ge=1)
+    patch: Constraints
+    action_nonce: str
+
+
+class BudgetOverrideChallengeRequest(StrictModel):
+    expected_version: StrictInt = Field(ge=1)
+    new_default_limit: StrictInt = Field(ge=0)
+
+
+class BudgetOverrideRequest(BudgetOverrideChallengeRequest):
+    action_nonce: str
+
+
+class ConfirmationActionRequest(StrictModel):
+    confirmation_id: str
+    stage: Literal["normal", "high"] = "normal"
+    action_nonce: str
+
+
+class OrderEventView(StrictModel):
+    seq: int
+    status: Literal["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]
+    at: str
+
+
+class OrderView(StrictModel):
+    order_id: UUID
+    restaurant_id: str
+    items: list[CartLine]
+    total: int
+    currency: Literal["INR"] = "INR"
+    status: Literal["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]
+    eta_minutes: int
+    events: list[OrderEventView]

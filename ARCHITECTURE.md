@@ -43,11 +43,11 @@ sequenceDiagram
 | Path | Responsibility and dependency direction |
 |---|---|
 | apps/web | Next.js, TypeScript, Tailwind and selected shadcn/ui controls for auth/profile, keyboard-accessible chat, cart, approval and tracking. Browser calls same-origin web API. |
-| backend/commerce | Domain policy, catalogue eligibility, money, ETA, cart, confirmation and order commands. Takes actor, typed inputs, clock and unit of work. Independent of HTTP and LLM. |
+| backend/commerce.py | Domain policy, catalogue eligibility, money, ETA, cart, confirmation, approval and order commands. Takes actor, typed inputs, clock and unit of work. Independent of HTTP and LLM. |
 | backend/storage | SQLAlchemy 2.0 repositories using psycopg 3, PostgreSQL transactions, Alembic migrations, validated idempotent seed by source ID. |
 | backend/api and backend/mcp | FastAPI/Pydantic REST and official Python MCP SDK Streamable HTTP. Share schema types and error vocabulary. Adapters handle auth and serialization. |
 | backend/agent | LangGraph state, provider interface for messages, tool schemas, streaming and usage. Only MCP transports commerce commands. Browser approval handler runs outside graph. |
-| backend/worker | Poll due orders, lock and append simulator transitions. |
+| backend/worker.py | Separately runnable simulator; polls due orders, locks with `FOR UPDATE SKIP LOCKED` and appends one lifecycle transition per transaction. |
 | evals, tests | Live runner, independent oracle, pytest service/contract/concurrency suites and Playwright flows. Fixtures never imported by production. |
 | docs, reports | Contracts, decisions and phase evidence. |
 
@@ -57,7 +57,7 @@ Docker services for Next.js, one ASGI service (REST, chat and mounted /mcp), and
 
 Use uv and pnpm lockfiles, pinned SDK protocol integration tests and GitHub Actions for migration, lint/typecheck, unit, PostgreSQL integration, browser and real-transport smoke suites. Apply migrations once per release before serving traffic. Seed in a transaction and verify counts/checksum; abort on an unexpected dataset version. Application hosting and LLM provider remain configurable. Inject deployment secrets at runtime. Redact tokens, addresses and model inputs in operational logs, correlate using request, turn, tool-call and order IDs.
 
-The browser and external clients are untrusted. Auth middleware supplies identity. Chat data, tool text and model output cannot grant permissions. Only the service writes commerce state. Only necessary catalogue fields and pseudonymous context reach the model. Postgres is the coordination point for ownership, approvals, worker races and stream recovery. See [security](docs/SECURITY.md), [REST](docs/API_CONTRACT.md) and [MCP](docs/MCP_CONTRACT.md).
+The browser and external clients are untrusted. Auth middleware supplies identity. Chat data, tool text and model output cannot grant permissions. Only the shared commerce service writes commerce state; REST is an adapter and P4 MCP tools will call the same functions. Only necessary catalogue fields and pseudonymous context reach the model. Postgres is the coordination point for ownership, approvals, worker races and stream recovery. See [security](docs/SECURITY.md), [REST](docs/API_CONTRACT.md) and [MCP](docs/MCP_CONTRACT.md).
 
 ### Production database boundary
 

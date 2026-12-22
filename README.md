@@ -1,9 +1,9 @@
 # Twiggy Genie
 
-P2 provides the portable PostgreSQL foundation, custom FastAPI authentication,
-profiles and addresses, the public evaluation token contract, and an
-authenticated Streamable HTTP MCP transport foundation. Full commerce tools,
-Genie ordering and the chat UI are later phases.
+P3 adds the shared deterministic commerce engine: catalogue discovery, policy
+checks, versioned carts, transactional previews and orders, approval records,
+cancellation, lifecycle simulation and REST/SSE adapters. Genie ordering and
+production MCP commerce tool registration remain later phases.
 
 ## Local setup
 
@@ -27,6 +27,12 @@ uv run alembic upgrade head
 uv run python -m backend.seed
 uv run uvicorn main:app --reload
 pnpm --dir apps/web dev
+```
+
+Run the lifecycle simulator separately when local order transitions are needed:
+
+```powershell
+uv run python -m backend.worker --poll-seconds 1
 ```
 
 The explicit role-specific overrides matter when `.env` contains Supabase
@@ -83,9 +89,14 @@ DNS-rebinding protection and is independent of browser `ALLOWED_ORIGINS`.
 Include the deployed API hostname (and an explicit port pattern if required),
 not the frontend hostname as a substitute.
 
-P2 exposes no commerce MCP tools. The authenticated official Python SDK
-Streamable HTTP transport is qualified with `initialize` and `tools/list`; P3
-adds the eight commerce tools. Both `/mcp` and `/mcp/` are redirect-free.
+P3 commerce is available through the shared REST service at `/api/restaurants`,
+`/api/restaurants/{id}/menu`, `/api/restaurants/search-dishes`, `/api/cart`,
+`/api/orders` and the approval routes documented in `docs/API_CONTRACT.md`.
+Order events are replayable over `/api/orders/{id}/events`. Production MCP
+commerce tool registration, Genie ordering and the chat UI remain P4/P5 scope.
+The authenticated official Python SDK Streamable HTTP transport remains
+qualified with `initialize` and `tools/list`; both `/mcp` and `/mcp/` are
+redirect-free.
 
 ## Production database
 
