@@ -144,6 +144,68 @@ def test_destructive_guard_rejects_before_engine_connect(monkeypatch: pytest.Mon
     assert called is False
 
 
+@pytest.mark.parametrize(
+    "unsafe_dsn",
+    [
+        "postgresql+psycopg://twiggy_test:secret@localhost:5432/twiggy_test?host=remote.example",
+        "postgresql+psycopg://twiggy_test:secret@localhost:5432/twiggy_test?user=postgres",
+        "postgresql+psycopg://twiggy_test:secret@localhost:5432/twiggy_test?dbname=twiggy_dev",
+    ],
+)
+def test_destructive_guard_rejects_dsn_identity_overrides_before_connect(
+    monkeypatch: pytest.MonkeyPatch, unsafe_dsn: str
+) -> None:
+    called = False
+
+    def forbidden_engine(*args: object, **kwargs: object) -> object:
+        nonlocal called
+        called = True
+        raise AssertionError("identity override reached create_engine")
+
+    monkeypatch.setattr("backend.test_database_guard.create_engine", forbidden_engine)
+    with pytest.raises(RuntimeError, match="DSN query parameters"):
+        open_disposable_test_engine(
+            unsafe_dsn,
+            "postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev",
+        )
+    assert called is False
+
+
+def test_destructive_guard_rejects_database_identity_query_override() -> None:
+    with pytest.raises(RuntimeError, match="connection identity overrides"):
+        validate_disposable_test_database(
+            Settings(
+                app_env="test",
+                database_url="postgresql+psycopg://twiggy:dev@localhost:5432/twiggy_dev?dbname=twiggy_test",
+                test_database_url="postgresql+psycopg://twiggy_test:test@localhost:5432/twiggy_test",
+            )
+        )
+
+
+def test_http_exception_uses_problem_envelope_and_preserves_headers() -> None:
+    app = create_app(_settings())
+
+    @app.get("/_test/http-exception")
+    def raise_http_exception() -> None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer", "Retry-After": "30"},
+        )
+
+    response = TestClient(app).get("/_test/http-exception")
+    assert response.status_code == 401
+    assert response.json() == {
+        "error": {
+            "code": "UNAUTHENTICATED",
+            "message": "Authentication required",
+            "details": {},
+        }
+    }
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.headers["retry-after"] == "30"
+
+
 def test_destructive_guard_rejects_same_database_with_different_credentials() -> None:
     with pytest.raises(RuntimeError, match="must not equal"):
         validate_disposable_test_database(

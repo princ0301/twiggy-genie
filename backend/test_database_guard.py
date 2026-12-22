@@ -25,6 +25,14 @@ def _validate_values(app_env: str, test_database_url: str | None, database_url: 
     if not test_database_url:
         raise RuntimeError("TEST_DATABASE_URL must be explicitly configured")
     parsed = urlparse(test_database_url)
+    # libpq accepts query parameters that can override the authority/path
+    # supplied in a PostgreSQL URI (for example host, port, user or dbname).
+    # Reject the entire query component for destructive targets so validation
+    # cannot bless one identity while the driver connects as another.
+    if parsed.query:
+        raise RuntimeError("destructive tests reject DSN query parameters")
+    if parsed.fragment:
+        raise RuntimeError("destructive tests reject DSN fragments")
     if parsed.scheme not in {"postgresql", "postgresql+psycopg"}:
         raise RuntimeError("destructive tests require PostgreSQL")
     if parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
@@ -34,6 +42,8 @@ def _validate_values(app_env: str, test_database_url: str | None, database_url: 
     if parsed.username != "twiggy_test":
         raise RuntimeError("destructive tests require dedicated twiggy_test credentials")
     development = urlparse(database_url)
+    if development.query:
+        raise RuntimeError("DATABASE_URL contains connection identity overrides")
     if (
         development.hostname == parsed.hostname
         and development.port == parsed.port

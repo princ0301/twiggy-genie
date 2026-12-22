@@ -9,7 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
-from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -308,6 +308,35 @@ def create_app(
         return JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(_: Request, exc: HTTPException):
+        status_codes = {
+            401: "UNAUTHENTICATED",
+            403: "FORBIDDEN",
+            409: "CONFLICT",
+            413: "BODY_TOO_LARGE",
+            422: "INVALID_INPUT",
+            429: "RATE_LIMITED",
+        }
+        code = status_codes.get(exc.status_code, "HTTP_ERROR")
+        details: dict[str, object] = {}
+        if isinstance(exc.detail, dict):
+            detail_code = exc.detail.get("code")
+            detail_message = exc.detail.get("message")
+            if isinstance(detail_code, str):
+                code = detail_code
+            message = detail_message if isinstance(detail_message, str) else "Request failed."
+            raw_details = exc.detail.get("details")
+            if isinstance(raw_details, dict):
+                details = raw_details
+        else:
+            message = str(exc.detail)
+        return JSONResponse(
+            status_code=exc.status_code,
+            headers=dict(exc.headers or {}),
+            content={"error": {"code": code, "message": message, "details": details}},
         )
 
     @app.exception_handler(IntegrityError)
