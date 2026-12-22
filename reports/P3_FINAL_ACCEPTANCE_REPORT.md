@@ -97,10 +97,16 @@ branches without weakening the evidence standard.
 
 ## Commits and hosted verification
 
-The implementation/test commit for this report is recorded in the handoff as
-the first pushed P3-Final commit. The final documentation commit and its
-hosted CI run will be filled in after the branch push so this report never
-contains fabricated GitHub evidence.
+Implementation/test commit: `15ca8e9c650f068ceb355e1447939e70263f5816`.
+
+GitHub Actions run #20 passed on the pull-request merge ref:
+
+https://github.com/princ0301/twiggy-genie/actions/runs/51128837940
+
+The hosted backend job passed migration verification, backend lint, mypy,
+secret scan, 68 backend tests with 85% coverage, and the restricted-role test
+(1 passed). The hosted frontend job passed `pnpm lint`, typecheck and build.
+The PR remains open and unmerged.
 
 ## Remaining deployment limitations
 
