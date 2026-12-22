@@ -67,6 +67,11 @@ mutations follow the documented profile/cart/receipt/confirmation/order lock
 hierarchy, while the lifecycle worker catches up absolute deadlines using
 `FOR UPDATE SKIP LOCKED`.
 
+P3.2 additionally canonicalizes persisted cart restrictions so ordinary edits
+cannot widen explicit limits, binds pending actions to their originating
+session and current versions, verifies decline nonce confirmation digests, and
+rejects replacement quantity overflow without truncation.
+
 ### Production database boundary
 
 FastAPI owns identity, Argon2id password verification and JWT issuance. Supabase supplies PostgreSQL only. The browser and LLM have neither database credentials nor a table API. API requests, MCP calls, simulator transitions and tracking reads all enter the shared commerce service. Use separate SQLAlchemy engines for web, worker and release jobs. Place application objects in the non-exposed twiggy schema and disable the unused Data API. The environment-specific connection budget, migration path and recovery procedure are part of the [database runbook](docs/DATABASE_SCHEMA.md).

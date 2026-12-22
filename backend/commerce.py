@@ -449,8 +449,11 @@ def mutate_cart(db: Session, user_id: uuid.UUID, payload: CartItemInput) -> dict
                 )
             qty = existing[payload.dish_id].quantity if payload.quantity == 1 else payload.quantity
             db.delete(existing[payload.dish_id])
+            projected_quantity = qty + (existing[target_id].quantity if target_id in existing else 0)
+            if projected_quantity > MAX_QUANTITY:
+                raise DomainError("INVALID_INPUT", "Replacement quantity must be between 1 and 99.")
             if target_id in existing:
-                existing[target_id].quantity = min(MAX_QUANTITY, existing[target_id].quantity + qty)
+                existing[target_id].quantity = projected_quantity
             else:
                 db.add(CartItem(cart_id=cart.id, restaurant_id=target.restaurant_id, dish_id=target.id, quantity=qty))
             cart.restaurant_id = target.restaurant_id
@@ -468,11 +471,27 @@ def mutate_cart(db: Session, user_id: uuid.UUID, payload: CartItemInput) -> dict
             else:
                 db.add(CartItem(cart_id=cart.id, restaurant_id=dish.restaurant_id, dish_id=dish.id, quantity=quantity))
             cart.restaurant_id = dish.restaurant_id
-        cart.active_constraints = {
-            **cart.active_constraints,
-            **requested,
-            "exclude_allergens": effective.exclude_allergens,
-        }
+        # Persist only canonical restrictions.  Ordinary cart mutations can
+        # tighten an explicit restriction, but can never widen one.  Profile
+        # defaults remain separate from explicit cart caps and authorized
+        # default overrides.
+        canonical = dict(cart.active_constraints)
+        for key in ("diet", "max_total", "min_spice", "max_spice", "max_eta_minutes"):
+            if key not in requested:
+                continue
+            incoming = requested[key]
+            current = canonical.get(key)
+            if key in {"max_total", "max_spice", "max_eta_minutes"} and current is not None:
+                canonical[key] = min(current, incoming)
+            elif key == "min_spice" and current is not None:
+                canonical[key] = max(current, incoming)
+            elif key == "diet":
+                canonical[key] = effective.diet
+            else:
+                canonical[key] = incoming
+        if "exclude_allergens" in requested or "exclude_allergens" in canonical:
+            canonical["exclude_allergens"] = effective.exclude_allergens
+        cart.active_constraints = canonical
         cart.version += 1
         db.flush()
         result = _cart_payload(db, profile, allergens, cart, constraints=effective)
@@ -620,17 +639,18 @@ def issue_confirmation_action(db: Session, principal: Principal, confirmation_to
     if stage not in {"normal", "high"}:
         raise DomainError("INVALID_INPUT", "Invalid approval stage.")
     with db.begin():
+        _profile, _allergens, cart = _profile_context(db, principal.user_id, lock=True)
         confirmation_digest = _digest(confirmation_token)
         confirmation_probe = db.scalar(
             select(Confirmation).where(
                 Confirmation.user_id == principal.user_id,
                 Confirmation.id_digest == confirmation_digest,
+                Confirmation.cart_id == cart.id,
             )
         )
         if confirmation_probe is None:
             raise DomainError("NOT_FOUND", "Confirmation not found.", 404)
-        cart = db.scalar(select(Cart).where(Cart.id == confirmation_probe.cart_id).with_for_update())
-        if cart is None or cart.version != confirmation_probe.cart_version:
+        if cart.version != confirmation_probe.cart_version:
             raise DomainError("CART_CHANGED", "Cart changed after preview.", 409)
         confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
         if confirmation.channel != "member" or confirmation.session_binding != str(principal.session_id):
@@ -671,9 +691,9 @@ def approve_confirmation(
     db: Session, principal: Principal, confirmation_token: str, stage: str, action_nonce: str
 ) -> dict[str, Any]:
     with db.begin():
+        _profile, _allergens, cart = _profile_context(db, principal.user_id, lock=True)
         confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
-        cart = db.scalar(select(Cart).where(Cart.id == confirmation.cart_id).with_for_update())
-        if cart is None:
+        if confirmation.cart_id != cart.id:
             raise DomainError("NOT_FOUND", "Confirmation not found.", 404)
         challenge = _consume_challenge(db, principal, action_nonce, f"{stage}_approval", cart)
         if challenge.confirmation_digest != confirmation.id_digest:
@@ -707,11 +727,13 @@ def decline_confirmation(
     db: Session, principal: Principal, confirmation_token: str, action_nonce: str
 ) -> dict[str, Any]:
     with db.begin():
+        _profile, _allergens, cart = _profile_context(db, principal.user_id, lock=True)
         confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
-        cart = db.scalar(select(Cart).where(Cart.id == confirmation.cart_id).with_for_update())
-        if cart is None:
+        if confirmation.cart_id != cart.id:
             raise DomainError("NOT_FOUND", "Confirmation not found.", 404)
-        _consume_challenge(db, principal, action_nonce, "normal_approval", cart)
+        challenge = _consume_challenge(db, principal, action_nonce, "normal_approval", cart)
+        if challenge.confirmation_digest != confirmation.id_digest:
+            raise DomainError("ACK_INVALID", "Action nonce does not match the confirmation.", 409)
         confirmation.revoked_at = utcnow()
         return {"revoked": True}
 
@@ -726,8 +748,12 @@ def pending_actions(db: Session, principal: Principal) -> dict[str, Any]:
                 Confirmation.summary,
                 Confirmation.handle_ciphertext,
                 Confirmation.expires_at,
+                Confirmation.address_id,
+                Confirmation.address_version,
                 ApprovalAction.kind,
             )
+            .join(Cart, Cart.id == Confirmation.cart_id)
+            .join(Profile, Profile.user_id == Confirmation.user_id)
             .outerjoin(
                 ApprovalAction,
                 (ApprovalAction.confirmation_digest == Confirmation.id_digest)
@@ -736,23 +762,40 @@ def pending_actions(db: Session, principal: Principal) -> dict[str, Any]:
             .where(
                 Confirmation.user_id == principal.user_id,
                 Confirmation.channel == "member",
+                Confirmation.session_binding == str(principal.session_id),
                 Confirmation.consumed_at.is_(None),
                 Confirmation.revoked_at.is_(None),
                 Confirmation.expires_at > datetime.now(UTC),
+                Cart.version == Confirmation.cart_version,
+                Profile.version == Confirmation.profile_version,
             )
         ).all()
-    actions = []
-    for _digest, summary, ciphertext, expires_at, normal_kind in rows:
-        if not ciphertext or _utc(expires_at) <= datetime.now(UTC):
-            continue
-        stage = "high" if summary.get("total", 0) > 2000 and normal_kind else "normal"
-        actions.append(
-            {
-                "confirmation_id": _open_handle(ciphertext),
-                "stage": stage,
-                "expires_at": _utc(expires_at).isoformat(),
-            }
-        )
+        actions = []
+        for _digest, summary, ciphertext, expires_at, address_id, address_version, normal_kind in rows:
+            if not ciphertext or _utc(expires_at) <= datetime.now(UTC):
+                continue
+            address = db.get(Address, address_id)
+            if address is None or address.version != address_version or not address.active:
+                continue
+            high_complete = bool(
+                db.scalar(
+                    select(ApprovalAction.id).where(
+                        ApprovalAction.user_id == principal.user_id,
+                        ApprovalAction.confirmation_digest == _digest,
+                        ApprovalAction.kind == "high",
+                    )
+                )
+            )
+            if normal_kind and (summary.get("total", 0) <= 2000 or high_complete):
+                continue
+            stage = "high" if summary.get("total", 0) > 2000 and normal_kind else "normal"
+            actions.append(
+                {
+                    "confirmation_id": _open_handle(ciphertext),
+                    "stage": stage,
+                    "expires_at": _utc(expires_at).isoformat(),
+                }
+            )
     return {"actions": actions}
 
 

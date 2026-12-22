@@ -14,6 +14,7 @@ from backend.commerce import (
     DomainError,
     approve_confirmation,
     cancel_order,
+    decline_confirmation,
     get_order,
     issue_confirmation_action,
     mutate_cart,
@@ -161,6 +162,74 @@ def test_allergen_candidate_is_rejected_without_mutating_cart() -> None:
         with pytest.raises(DomainError):
             mutate_cart(db, user_id, CartItemInput(dish_id="D0002", quantity=1, expected_version=1))
             assert not db.new
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_ordinary_mutations_cannot_relax_persisted_constraints() -> None:
+    engine, db, user, connection, paths = _database()
+    user_id = user.id
+    try:
+        first = mutate_cart(
+            db,
+            user_id,
+            CartItemInput(dish_id="D0001", quantity=1, expected_version=1, constraints={"max_total": 500}),
+        )
+        second = mutate_cart(
+            db,
+            user_id,
+            CartItemInput(
+                dish_id="D0001",
+                quantity=1,
+                expected_version=first["version"],
+                constraints={"max_total": 1000},
+            ),
+        )
+        cart = db.scalar(select(Cart).where(Cart.user_id == user_id))
+        assert cart is not None and cart.active_constraints["max_total"] == 500
+        assert second["applied"]["effective_limit"] == 500
+        dish = db.get(Dish, "D0001")
+        assert dish is not None
+        dish.price = 600
+        db.commit()
+        with pytest.raises(DomainError, match="complete basket"):
+            mutate_cart(db, user_id, CartItemInput(dish_id="D0001", quantity=1, expected_version=second["version"]))
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_replacement_overflow_rejects_without_changing_cart() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        profile = db.get(Profile, user.id)
+        assert profile is not None
+        profile.default_budget = None
+        db.commit()
+        first = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=99, expected_version=1))
+        second = mutate_cart(db, user.id, CartItemInput(dish_id="D0002", quantity=1, expected_version=first["version"]))
+        before = view_cart(db, user.id)
+        db.commit()
+        with pytest.raises(DomainError, match="between 1 and 99"):
+            mutate_cart(
+                db,
+                user.id,
+                CartItemInput(
+                    dish_id="D0001",
+                    operation="replace",
+                    replacement_dish_id="D0002",
+                    expected_version=second["version"],
+                ),
+            )
+        assert before["version"] == second["version"]
+        assert [line["quantity"] for line in before["items"]] == [99, 1]
     finally:
         db.close()
         connection.close()
@@ -373,6 +442,69 @@ def test_confirmation_handle_recovers_after_session_recreation() -> None:
         finally:
             restarted.close()
     finally:
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_pending_actions_are_bound_to_originating_session() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        principal = Principal(
+            user_id=user.id,
+            session_id=uuid4(),
+            jti="member-session-one",
+            channel="member",
+            scopes=frozenset({"api"}),
+            auth_method="bearer",
+        )
+        other_session = Principal(
+            user_id=user.id,
+            session_id=uuid4(),
+            jti="member-session-two",
+            channel="member",
+            scopes=frozenset({"api"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        preview = preview_order(db, principal, expected_version=cart["version"])
+        assert pending_actions(db, principal)["actions"]
+        assert pending_actions(db, other_session)["actions"] == []
+        assert pending_actions(db, Principal(
+            user_id=uuid4(), session_id=uuid4(), jti="foreign", channel="member",
+            scopes=frozenset({"api"}), auth_method="bearer"
+        ))["actions"] == []
+        assert preview["confirmation_id"] not in {
+            action.get("confirmation_id") for action in pending_actions(db, other_session)["actions"]
+        }
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_decline_rejects_nonce_for_a_different_confirmation() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        principal = Principal(
+            user_id=user.id,
+            session_id=uuid4(),
+            jti="decline",
+            channel="member",
+            scopes=frozenset({"api"}),
+            auth_method="bearer",
+        )
+        cart = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=1, expected_version=1))
+        first = preview_order(db, principal, expected_version=cart["version"])
+        first_nonce = issue_confirmation_action(db, principal, first["confirmation_id"], "normal")["action_nonce"]
+        second = preview_order(db, principal, expected_version=cart["version"])
+        with pytest.raises(DomainError, match="does not match"):
+            decline_confirmation(db, principal, second["confirmation_id"], first_nonce)
+    finally:
+        db.close()
         connection.close()
         engine.dispose()
         for path in paths:

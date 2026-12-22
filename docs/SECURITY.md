@@ -8,6 +8,13 @@ All cart, order, confirmation, memory, conversation and SSE reads use verified u
 
 ## Shared service checks
 
+Ordinary cart mutations persist canonical restrictions rather than raw request
+fields. Budget, ETA and maximum-spice limits can only tighten in an ordinary
+mutation; relaxing an explicit limit requires the purpose-bound revision or
+default-override challenge. Profile defaults remain distinct from explicit
+caps and authorized overrides. Pending browser actions are additionally bound
+to their originating session and current cart, profile and address versions.
+
 | Rule | Enforcement before mutation, preview and placement | Boundary probe |
 |---|---|---|
 | Diet | Allowed source categories: veg → veg; eggetarian → veg or egg; nonveg → all three; Jain → veg AND jain_friendly. Intersect profile and explicit request. Unknown values fail validation. | Each category × each diet plus false Jain flag. |

@@ -47,6 +47,12 @@ The typed Cart, Line, Order, Event, Preview, Filters, Constraints, Restaurant, D
 | POST /chat/turns | {conversation_id?:string,text:string,request_id:string} | authenticated streamed events with conversation_id, turn_id, seq, kind (delta/tool_start/tool_end/cart/preview/question/done/error), data object per kind. tool events include call_id/name and sanitized input or result, cart wraps the typed cart and preview carries the display-safe subset specified below. No raw secrets in trace. |
 | GET /preferences; DELETE /preferences | none | {items:[{dish_id:string,delivered_quantity:int}]} or 204; owner only |
 
+Cart replacement never truncates quantities. The projected target quantity must
+remain within 1..99 or the complete mutation is rejected with INVALID_INPUT;
+the source line, cart version and receipt remain unchanged. Ordinary constraint
+fields are canonicalized as tightening operations, while relaxing explicit
+budget, ETA or spice limits uses the challenge routes below.
+
 P3 also exposes `POST /restaurants/search-dishes` with the shared
 `SearchDishesRequest` (`quantity`, `filters`, optional replacement source and
 cursor) for deterministic candidate selection. It returns the full-catalogue

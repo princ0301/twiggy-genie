@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.api import create_app
 from backend.auth import decode_token
 from backend.config import Settings, get_settings
-from backend.models import SCHEMA, Base, Dish, Order, StatusEvent, User
+from backend.models import SCHEMA, Address, Base, Cart, Dish, Order, StatusEvent, User
 from backend.seed import ROOT, seed
 from backend.service import cleanup_expired_eval_accounts
 from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
@@ -267,7 +267,7 @@ def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple
     restaurant_id = restaurants.json()["items"][0]["id"]
     menu = client.get(f"/api/restaurants/{restaurant_id}/menu", headers=headers)
     assert menu.status_code == 200 and menu.json()["items"]
-    dish_id = menu.json()["items"][0]["id"]
+    dish_id = min(menu.json()["items"], key=lambda item: item["price"])["id"]
     cart = client.get("/api/cart", headers=headers)
     assert cart.status_code == 200
     added = client.post(
@@ -279,7 +279,7 @@ def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple
     return restaurant_id, dish_id
 
 
-def test_p31_postgres_preview_integrity_rejects_catalogue_and_address_changes(client: TestClient) -> None:
+def test_p32_postgres_preview_integrity_rejects_catalogue_and_address_changes(client: TestClient) -> None:
     _, headers = _signup_api_user(client, budget=5000)
     _, dish_id = _add_seed_dish_to_cart(client, headers)
     cart = client.get("/api/cart", headers=headers).json()
@@ -299,6 +299,70 @@ def test_p31_postgres_preview_integrity_rejects_catalogue_and_address_changes(cl
     assert stale.status_code == 409
     with factory() as session:
         assert session.scalar(select(Order.id)) is None
+
+    _, address_headers = _signup_api_user(client, budget=5000)
+    _add_seed_dish_to_cart(client, address_headers)
+    address_cart = client.get("/api/cart", headers=address_headers).json()
+    address_preview = client.post(
+        "/api/orders/preview", headers=address_headers, json={"expected_version": address_cart["version"]}
+    )
+    assert address_preview.status_code == 200
+    addresses = client.get("/api/addresses", headers=address_headers)
+    assert addresses.status_code == 200 and addresses.json()["items"]
+    with factory() as session:
+        address = session.get(Address, addresses.json()["items"][0]["id"])
+        assert address is not None
+        address.version += 1
+        session.commit()
+    stale_address = client.post(
+        "/api/orders",
+        headers=address_headers,
+        json={"confirmation_id": address_preview.json()["confirmation_id"], "request_id": "p32-address"},
+    )
+    assert stale_address.status_code == 409
+    with factory() as session:
+        assert session.scalar(select(Order.id)) is None
+
+
+def test_p32_postgres_ordinary_mutations_preserve_explicit_budget_cap(client: TestClient) -> None:
+    _, headers = _signup_api_user(client, budget=5000)
+    _, dish_id = _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    cart = client.get("/api/cart", headers=headers).json()
+    capped = client.post(
+        "/api/cart/items",
+        headers=headers,
+        json={
+            "dish_id": dish_id,
+            "quantity": 1,
+            "operation": "set",
+            "expected_version": cart["version"],
+            "constraints": {"max_total": 500},
+        },
+    )
+    assert capped.status_code == 200
+    widened = client.post(
+        "/api/cart/items",
+        headers=headers,
+        json={
+            "dish_id": dish_id,
+            "quantity": 1,
+            "operation": "set",
+            "expected_version": capped.json()["version"],
+            "constraints": {"max_total": 1000},
+        },
+    )
+    assert widened.status_code == 200
+    with factory() as session:
+        settings = client.app.dependency_overrides[get_settings]()
+        principal = decode_token(
+            headers["Authorization"].split(" ", 1)[1], session,
+            audience=settings.jwt_audience,
+            required_scopes={"api"},
+            settings=settings,
+        )
+        row = session.scalar(select(Cart).where(Cart.user_id == principal.user_id))
+        assert row is not None and row.active_constraints["max_total"] == 500
 
 
 def test_p31_postgres_browser_high_value_approvals_and_worker_catch_up(client: TestClient) -> None:
