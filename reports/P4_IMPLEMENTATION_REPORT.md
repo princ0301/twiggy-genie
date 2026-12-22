@@ -62,4 +62,14 @@ remaining pre-release smoke command.
 - Genie, frontend chat, MCP OAuth discovery, SSE tracking and all P5 work remain
   out of scope.
 
-Hosted CI URL and final commit SHA will be appended after the pull-request run.
+## Hosted CI evidence
+
+The first hosted run for commit `59ca77fe7da2c66d1b3ca936d7ebbc9c1f22b88e`
+passed: [GitHub Actions run 51136149517](https://github.com/princ0301/twiggy-genie/actions/runs/51136149517).
+The backend job ran 70 tests with no unexpected skips, reached 85% overall
+coverage, and reported 83% for `backend/commerce.py` and 75% for the new MCP
+adapter. The restricted-role test passed. The frontend lint, typecheck and
+production build all passed.
+
+This report update is pushed as a follow-up documentation commit; the hosted
+run for that final commit is the authoritative check for merge review.

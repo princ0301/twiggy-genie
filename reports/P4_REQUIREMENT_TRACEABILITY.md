@@ -18,7 +18,10 @@
 
 ## CI evidence
 
-Hosted CI was requested from the P4 pull request. The final run URL, commit
-SHA, coverage and any environment-specific limitations are appended once GitHub
-Actions completes. Local database tests were not substituted with fabricated
-results, and Supabase was never used as a destructive target.
+Hosted run [51136149517](https://github.com/princ0301/twiggy-genie/actions/runs/51136149517)
+passed for implementation commit `59ca77fe7da2c66d1b3ca936d7ebbc9c1f22b88e`:
+70 backend tests, 85% overall coverage, 83% commerce coverage, restricted-role
+verification, frontend lint/typecheck/build and migration downgrade/re-upgrade.
+The final documentation commit will receive a second hosted run before merge
+review. Local database tests were not substituted with fabricated results, and
+Supabase was never used as a destructive target.
