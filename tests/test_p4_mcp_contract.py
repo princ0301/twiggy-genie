@@ -2,14 +2,18 @@
 
 import asyncio
 import json
+import uuid
+from pathlib import Path
 
 import pytest
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from sqlalchemy.orm import sessionmaker
 
 import backend.api  # noqa: F401 - create_app registers the production tools
+from backend.auth import Principal
 from backend.mcp_server import mcp
-from backend.mcp_tools import _register, _tool_error
+from backend.mcp_tools import _cursor, _decode_cursor, _register, _run, _tool_error, configure
 
 EXPECTED_TOOLS = {
     "search_restaurants",
@@ -33,10 +37,14 @@ def test_p4_tool_discovery_is_frozen_and_strict() -> None:
         assert tool.parameters.get("additionalProperties") is False
         assert tool.parameters["type"] == "object"
 
-    assert list(tools["search_restaurants"].parameters["properties"]) == ["filters"]
-    assert "restaurant_id" in tools["get_menu"].parameters["properties"]
-    assert "ack" in tools["update_cart_budget"].parameters["properties"]
-    assert "ack" in tools["revise_cart_constraints"].parameters["properties"]
+    fixture_path = Path(__file__).parent / "fixtures" / "p4_mcp_contract.json"
+    expected = json.loads(fixture_path.read_text(encoding="utf-8"))
+    for name, properties in expected.items():
+        assert list(tools[name].parameters["properties"]) == properties
+    assert "filters" not in tools["search_restaurants"].parameters["properties"]
+    restaurant_output = tools["search_restaurants"].fn_metadata.output_schema
+    assert restaurant_output is not None
+    assert "description" not in json.dumps(restaurant_output)
 
 
 def test_business_tool_error_is_json_without_sdk_prefix() -> None:
@@ -58,3 +66,75 @@ def test_business_tool_error_is_json_without_sdk_prefix() -> None:
     assert payload == {
         "error": {"code": "NOT_FOUND", "message": "No such order.", "details": {"owner": "current-user"}}
     }
+
+
+def test_unexpected_service_exception_is_sanitized() -> None:
+    with pytest.raises(ToolError) as exc:
+        _run(lambda _db: 1 / 0)
+    assert json.loads(str(exc.value)) == {
+        "error": {"code": "INTERNAL_ERROR", "message": "The request could not be completed.", "details": {}}
+    }
+
+
+def test_search_cursor_is_keyset_bound_and_tamper_evident() -> None:
+    configure(sessionmaker(), "a" * 48)
+    principal = Principal(
+        user_id=uuid.uuid4(),
+        session_id=uuid.uuid4(),
+        jti="jti",
+        channel="external",
+        scopes=frozenset({"mcp"}),
+        auth_method="bearer",
+    )
+    payload = {
+        "next_sort_key": [1, -4.5, 20, 200, "D0001"],
+        "cart_version": 3,
+        "profile_version": 2,
+        "catalogue_revision": "b" * 64,
+    }
+    token = _cursor(payload, principal, query='{"limit":25}', quantity=2, replacement="D0002")
+    assert token is not None
+    decoded = _decode_cursor(
+        token,
+        principal,
+        query='{"limit":25}',
+        quantity=2,
+        replacement="D0002",
+        cart_version=3,
+    )
+    assert decoded is not None and decoded["a"][-1] == "D0001"
+    with pytest.raises(ToolError):
+        _decode_cursor(
+            token[:-1] + ("A" if token[-1] != "A" else "B"),
+            principal,
+            query='{"limit":25}',
+            quantity=2,
+            replacement="D0002",
+            cart_version=3,
+        )
+    with pytest.raises(ToolError):
+        _decode_cursor(
+            token,
+            principal,
+            query='{"limit":25}',
+            quantity=1,
+            replacement="D0002",
+            cart_version=3,
+        )
+    foreign = Principal(
+        user_id=uuid.uuid4(),
+        session_id=uuid.uuid4(),
+        jti="foreign",
+        channel="external",
+        scopes=frozenset({"mcp"}),
+        auth_method="bearer",
+    )
+    with pytest.raises(ToolError):
+        _decode_cursor(
+            token,
+            foreign,
+            query='{"limit":25}',
+            quantity=2,
+            replacement="D0002",
+            cart_version=3,
+        )

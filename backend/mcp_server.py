@@ -106,6 +106,6 @@ def build_mcp_app(settings: Settings, *, session_factory: sessionmaker = Session
     assert security is not None
     security.allowed_hosts = sorted(hosts)
     security.allowed_origins = list(settings.allowed_origins)
-    register_tools(mcp, session_factory)
+    register_tools(mcp, session_factory, settings.mcp_cursor_signing_key.get_secret_value())
     inner = mcp.streamable_http_app()
     return AuthenticatedMCPApp(inner, settings, session_factory)

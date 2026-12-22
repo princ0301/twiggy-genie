@@ -2,12 +2,14 @@
 
 ## Automated official SDK
 
-`tests/test_mcp_transport.py` uses
+`mcp==1.30.0` is pinned in `pyproject.toml`. `tests/test_mcp_transport.py` uses
 `mcp.client.streamable_http.streamable_http_client` and
 `mcp.client.session.ClientSession` over an ASGI HTTP boundary. With a
 disposable seeded PostgreSQL database it initializes, discovers all 11 tools,
 executes search → menu → cart → preview → place → track → cancel, and verifies
-unknown argument rejection. The fixture validates the disposable target before
+unknown argument rejection, and asserts the SDK initialize response contains a
+negotiated protocol version. It also starts a real Uvicorn TCP listener and
+repeats authenticated SDK initialization and `view_cart`. The fixture validates the disposable target before
 schema deletion, schema creation and seeding, and before cleanup.
 
 ## Inspector / public HTTPS

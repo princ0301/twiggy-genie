@@ -228,7 +228,9 @@ class Page(StrictModel):
 
 class CartItemInput(StrictModel):
     dish_id: str
-    quantity: StrictInt = Field(default=1, ge=1, le=99)
+    # Preserve omission for remove/replace semantics. Add and set default to 1
+    # in the commerce service without conflating explicit quantity=1.
+    quantity: StrictInt | None = Field(default=None, ge=1, le=99)
     operation: Literal["add", "set", "remove", "replace"] = "add"
     replacement_dish_id: str | None = None
     expected_version: StrictInt | None = Field(default=None, ge=1)

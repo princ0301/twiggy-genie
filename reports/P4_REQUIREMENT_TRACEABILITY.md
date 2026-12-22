@@ -1,4 +1,4 @@
-# P4 requirement traceability
+# P4/P4.1 requirement traceability
 
 | Requirement | Implementation | Evidence |
 |---|---|---|
@@ -15,10 +15,15 @@
 | Commerce lifecycle and ownership | Existing preview, placement, tracking and cancellation service invariants reused unchanged | guarded PostgreSQL acceptance and P3 regression suite |
 | Interoperability | Official Python SDK HTTP client test; Inspector evidence is deployment-gated | `reports/P4_MCP_INTEROPERABILITY_REPORT.md` |
 | Scope boundary | No Genie, frontend, OAuth provider or P5 work | branch diff and report limitations |
+| P4-R01 flat search | `search_restaurants` exposes approved flat Filters properties; frozen fixture rejects nested `filters` | `tests/test_p4_mcp_contract.py` |
+| P4-R02 quantity omission | `CartItemInput.quantity=None` preserves omitted versus explicit quantity and service applies operation-specific defaults | replace quantity regression and persisted CartItem assertion |
+| P4-R03/R04/R05 keyset cursor | HMAC v1 cursor binds principal, normalized request, quantity, replacement, cart/profile/catalogue versions and full ranking tuple | cursor tamper/foreign/filter tests; guarded SDK search |
+| P4-R07 sanitization | Unexpected exceptions map to `INTERNAL_ERROR`; domain and schema errors remain distinguishable | contract error tests and SDK calls |
+| P4-R06 real HTTP | Uvicorn TCP listener plus official SDK test; all 11 tools and schema/text equivalence in ASGI suite | `tests/test_mcp_transport.py` |
 
 ## CI evidence
 
-Hosted run [51136149517](https://github.com/princ0301/twiggy-genie/actions/runs/51136149517)
+Prior hosted run [51136149517](https://github.com/princ0301/twiggy-genie/actions/runs/51136149517)
 passed for implementation commit `59ca77fe7da2c66d1b3ca936d7ebbc9c1f22b88e`:
 70 backend tests, 85% overall coverage, 83% commerce coverage, restricted-role
 verification, frontend lint/typecheck/build and migration downgrade/re-upgrade.

@@ -172,6 +172,47 @@ def test_allergen_candidate_is_rejected_without_mutating_cart() -> None:
             os.unlink(path)
 
 
+def test_replace_omitted_quantity_preserves_source_and_explicit_quantity_overrides() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        first = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=2, expected_version=1))
+        preserved = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0001",
+                operation="replace",
+                replacement_dish_id="D0002",
+                expected_version=first["version"],
+            ),
+        )
+        assert preserved["items"][0]["dish_id"] == "D0002"
+        assert preserved["items"][0]["quantity"] == 2
+        explicit = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0002",
+                operation="replace",
+                replacement_dish_id="D0001",
+                quantity=1,
+                expected_version=preserved["version"],
+            ),
+        )
+        assert explicit["items"][0]["dish_id"] == "D0001"
+        assert explicit["items"][0]["quantity"] == 1
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
+        assert cart is not None
+        persisted = db.scalar(select(CartItem).where(CartItem.cart_id == cart.id))
+        assert persisted is not None and persisted.quantity == 1
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
 def test_ordinary_mutations_cannot_relax_persisted_constraints() -> None:
     engine, db, user, connection, paths = _database()
     user_id = user.id

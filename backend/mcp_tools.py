@@ -10,9 +10,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
+import math
 import uuid
-from base64 import urlsafe_b64decode, urlsafe_b64encode
+from base64 import b64decode, urlsafe_b64encode
 from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Annotated, Any, Literal
@@ -70,7 +70,7 @@ class RestaurantFilters(_FilterFields):
 
 
 class DishSearchFilters(_FilterFields):
-    cursor: str | None = None
+    pass
 
 
 class RestaurantPage(MCPModel):
@@ -106,7 +106,7 @@ class ActionChallenge(MCPModel):
     ack: str
     expires_at: str
     cart_version: int
-    proposal: dict[str, Any] = Field(default_factory=dict)
+    proposal: ConstraintProposal
 
 
 class ActionApplied(MCPModel):
@@ -121,13 +121,20 @@ class ConstraintRevisionPatch(MCPModel):
     max_eta_minutes: StrictInt | None = Field(default=None, ge=1)
 
 
+ConstraintProposal = ConstraintRevisionPatch
+
+
+class BudgetProposal(MCPModel):
+    new_default_limit: StrictInt = Field(ge=0)
+
+
 class BudgetChallenge(MCPModel):
     state: Literal["challenge"] = "challenge"
     purpose: Literal["default_override"] = "default_override"
     ack: str
     expires_at: str
     cart_version: int
-    proposal: dict[str, int]
+    proposal: BudgetProposal
 
 
 MCPLimit = Annotated[StrictInt, Field(ge=1, le=100)]
@@ -141,11 +148,18 @@ MCPOffset = Annotated[StrictInt, Field(ge=0)]
 
 _Factory = sessionmaker
 _session_factory: _Factory | None = None
+_cursor_signing_key: bytes | None = None
+_CURSOR_PREFIX = "v1"
+_CURSOR_MAX_BYTES = 2048
+_CURSOR_DOMAIN = b"twiggy-genie:mcp:search-dishes:v1"
 
 
-def configure(session_factory: _Factory) -> None:
-    global _session_factory
+def configure(session_factory: _Factory, cursor_signing_key: str) -> None:
+    global _session_factory, _cursor_signing_key
     _session_factory = session_factory
+    if not cursor_signing_key or len(cursor_signing_key) < 32:
+        raise ValueError("MCP cursor signing key must contain at least 32 characters")
+    _cursor_signing_key = cursor_signing_key.encode("utf-8")
 
 
 def _principal(ctx: Context) -> Principal:
@@ -179,6 +193,9 @@ def _run[T](fn: Callable[[Session], T]) -> T:
             return fn(db)
     except DomainError as exc:
         raise _tool_error(exc.code, exc.message, exc.details) from exc
+    except Exception as exc:
+        # Never turn driver/SQL/configuration details into model-visible text.
+        raise _tool_error("INTERNAL_ERROR", "The request could not be completed.") from exc
 
 
 def _filter(value: _FilterFields | None, *, open_only: bool, offset: int = 0) -> Filters:
@@ -198,34 +215,101 @@ def _filter(value: _FilterFields | None, *, open_only: bool, offset: int = 0) ->
     return filters
 
 
-def _cursor(payload: dict[str, Any], principal: Principal, *, query: str) -> str | None:
-    offset = payload.get("next_offset")
-    if offset is None:
+def _cursor(
+    payload: dict[str, Any], principal: Principal, *, query: str, quantity: int, replacement: str | None
+) -> str | None:
+    sort_key = payload.get("next_sort_key")
+    if sort_key is None:
         return None
+    if _cursor_signing_key is None:
+        raise _tool_error("SERVICE_UNAVAILABLE", "Cursor signing is not configured.")
     body = json.dumps(
-        {"u": str(principal.user_id), "o": offset, "q": query, "v": payload.get("cart_version")}, sort_keys=True
-    ).encode()
-    key = os.getenv("JWT_SIGNING_KEY", "development-only-change-me").encode()
-    sig = hmac.new(key, body, hashlib.sha256).digest()[:16]
-    return urlsafe_b64encode(body + b"." + sig).decode()
+        {
+            "u": str(principal.user_id),
+            "q": query,
+            "n": quantity,
+            "r": replacement,
+            "v": payload["cart_version"],
+            "p": payload["profile_version"],
+            "c": payload["catalogue_revision"],
+            "a": sort_key,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    signing_key = hmac.new(_cursor_signing_key, _CURSOR_DOMAIN, hashlib.sha256).digest()
+    signature = hmac.new(signing_key, body, hashlib.sha256).digest()
+    token = ".".join(
+        (_CURSOR_PREFIX, urlsafe_b64encode(body).decode("ascii"), urlsafe_b64encode(signature).decode("ascii"))
+    )
+    if len(token.encode("ascii")) > _CURSOR_MAX_BYTES:
+        raise _tool_error("SERVICE_UNAVAILABLE", "Cursor could not be issued.")
+    return token
 
 
-def _offset(cursor: str | None, principal: Principal, *, query: str, cart_version: int | None = None) -> int:
+def _decode_cursor(
+    cursor: str | None,
+    principal: Principal,
+    *,
+    query: str,
+    quantity: int,
+    replacement: str | None,
+    cart_version: int | None,
+) -> dict[str, Any] | None:
     if not cursor:
-        return 0
+        return None
     try:
-        raw = urlsafe_b64decode(cursor.encode())
-        body, sig = raw.rsplit(b".", 1)
-        key = os.getenv("JWT_SIGNING_KEY", "development-only-change-me").encode()
-        if not hmac.compare_digest(sig, hmac.new(key, body, hashlib.sha256).digest()[:16]):
+        if len(cursor.encode("ascii")) > _CURSOR_MAX_BYTES:
+            raise ValueError
+        prefix, encoded_body, encoded_signature = cursor.split(".")
+        if prefix != _CURSOR_PREFIX or not encoded_body or not encoded_signature:
+            raise ValueError
+        body = b64decode(encoded_body.encode("ascii"), altchars=b"-_", validate=True)
+        signature = b64decode(encoded_signature.encode("ascii"), altchars=b"-_", validate=True)
+        if _cursor_signing_key is None:
+            raise ValueError
+        signing_key = hmac.new(_cursor_signing_key, _CURSOR_DOMAIN, hashlib.sha256).digest()
+        expected = hmac.new(signing_key, body, hashlib.sha256).digest()
+        if not hmac.compare_digest(signature, expected):
             raise ValueError
         value = json.loads(body)
-        if value.get("u") != str(principal.user_id) or value.get("q") != query:
+        if not isinstance(value, dict) or set(value) != {"u", "q", "n", "r", "v", "p", "c", "a"}:
             raise ValueError
-        if cart_version is not None and value.get("v") != cart_version:
+        sort_key = value["a"]
+        if (
+            not isinstance(value["u"], str)
+            or value["u"] != str(principal.user_id)
+            or value["q"] != query
+            or not isinstance(value["q"], str)
+            or not isinstance(value["n"], int)
+            or isinstance(value["n"], bool)
+            or value["n"] != quantity
+            or value["r"] != replacement
+            or not isinstance(value["v"], int)
+            or isinstance(value["v"], bool)
+            or (cart_version is not None and value["v"] != cart_version)
+            or not isinstance(value["p"], int)
+            or isinstance(value["p"], bool)
+            or value["p"] < 1
+            or not isinstance(value["c"], str)
+            or len(value["c"]) != 64
+            or not all(character in "0123456789abcdef" for character in value["c"])
+            or not isinstance(sort_key, list)
+            or len(sort_key) != 5
+            or not isinstance(sort_key[0], int)
+            or isinstance(sort_key[0], bool)
+            or not isinstance(sort_key[1], (int, float))
+            or isinstance(sort_key[1], bool)
+            or not math.isfinite(float(sort_key[1]))
+            or not isinstance(sort_key[2], int)
+            or isinstance(sort_key[2], bool)
+            or not isinstance(sort_key[3], int)
+            or isinstance(sort_key[3], bool)
+            or not isinstance(sort_key[4], str)
+        ):
             raise ValueError
-        return int(value["o"])
-    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        return value
+    except (ValueError, KeyError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
         raise _tool_error("INVALID_CURSOR", "The pagination cursor is invalid.") from exc
 
 
@@ -258,15 +342,36 @@ def _register(mcp: FastMCP, *, name: str, description: str, fn: Any) -> None:
     object.__setattr__(tool, "run", run_without_business_prefix)
 
 
-def register_tools(mcp: FastMCP, session_factory: _Factory) -> None:
+def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: str) -> None:
     """Register all P4 tools once and configure their shared service factory."""
-    configure(session_factory)
+    configure(session_factory, cursor_signing_key)
     if mcp._tool_manager.list_tools():
         return
 
-    def search_restaurants_tool(ctx: Context, filters: RestaurantFilters | None = None) -> RestaurantPage:
+    def search_restaurants_tool(
+        ctx: Context,
+        city: str | None = None,
+        cuisine: str | None = None,
+        query: str | None = None,
+        min_rating: MCPRating | None = None,
+        max_price: MCPPrice | None = None,
+        open_only: bool = True,
+        limit: MCPLimit = 25,
+        offset: MCPOffset = 0,
+        constraints: Constraints | None = None,
+    ) -> RestaurantPage:
         principal = _principal(ctx)
-        request = filters or RestaurantFilters()
+        request = RestaurantFilters(
+            city=city,
+            cuisine=cuisine,
+            query=query,
+            min_rating=min_rating,
+            max_price=max_price,
+            open_only=open_only,
+            limit=limit,
+            offset=offset,
+            constraints=constraints,
+        )
         service_filters = _filter(request, open_only=request.open_only, offset=request.offset)
         result = _run(lambda db: search_restaurants(db, principal.user_id, service_filters))
         return RestaurantPage(
@@ -302,7 +407,7 @@ def register_tools(mcp: FastMCP, session_factory: _Factory) -> None:
     def add_to_cart_tool(
         ctx: Context,
         dish_id: str,
-        quantity: MCPQuantity = 1,
+        quantity: MCPQuantity | None = None,
         operation: Literal["add", "set", "remove", "replace"] = "add",
         replacement_dish_id: str | None = None,
         expected_version: MCPVersion | None = None,
@@ -362,27 +467,47 @@ def register_tools(mcp: FastMCP, session_factory: _Factory) -> None:
         quantity: MCPQuantity = 1,
         filters: DishSearchFilters | None = None,
         replacing_dish_id: str | None = None,
+        cursor: str | None = None,
     ) -> DishSearchPage:
         principal = _principal(ctx)
         filters_value = filters or DishSearchFilters()
-        cursor = filters_value.cursor
         service_filters = _filter(filters_value, open_only=True)
         q = filters_value.model_dump(exclude={"cursor"}, exclude_none=True) | {
             "quantity": quantity,
             "replacing_dish_id": replacing_dish_id,
         }
-        current_cart = _run(lambda db: view_cart(db, principal.user_id))
-        service_filters.offset = _offset(
+        cursor_state = _decode_cursor(
             cursor,
             principal,
             query=json.dumps(q, sort_keys=True, default=str),
-            cart_version=current_cart["version"],
+            quantity=quantity,
+            replacement=replacing_dish_id,
+            cart_version=None,
         )
-        result = _run(lambda db: search_dishes(db, principal.user_id, quantity, service_filters, replacing_dish_id))
+        after_sort_key = tuple(cursor_state["a"]) if cursor_state is not None else None
+        result = _run(
+            lambda db: search_dishes(
+                db,
+                principal.user_id,
+                quantity,
+                service_filters,
+                replacing_dish_id,
+                after_sort_key=after_sort_key,
+                expected_cart_version=None if cursor_state is None else cursor_state["v"],
+                expected_profile_version=None if cursor_state is None else cursor_state["p"],
+                expected_catalogue_revision=None if cursor_state is None else cursor_state["c"],
+            )
+        )
         return DishSearchPage(
             items=[DishSearchItem.model_validate(item) for item in result["items"]],
             cart_version=result["cart_version"],
-            next_cursor=_cursor(result, principal, query=json.dumps(q, sort_keys=True, default=str)),
+            next_cursor=_cursor(
+                result,
+                principal,
+                query=json.dumps(q, sort_keys=True, default=str),
+                quantity=quantity,
+                replacement=replacing_dish_id,
+            ),
         )
 
     def update_cart_budget_tool(
@@ -404,7 +529,7 @@ def register_tools(mcp: FastMCP, session_factory: _Factory) -> None:
                 ack=result["action_nonce"],
                 expires_at=result["expires_at"],
                 cart_version=cart["version"],
-                proposal={"new_default_limit": new_default_limit},
+                proposal=BudgetProposal(new_default_limit=new_default_limit),
             )
         result = _run(lambda db: apply_budget_override(db, principal, expected_version, new_default_limit, ack))
         return ActionApplied(cart=CartView.model_validate(result))
@@ -423,7 +548,7 @@ def register_tools(mcp: FastMCP, session_factory: _Factory) -> None:
                 ack=result["action_nonce"],
                 expires_at=result["expires_at"],
                 cart_version=cart["version"],
-                proposal=full_patch.model_dump(exclude_unset=True),
+                proposal=ConstraintProposal(**full_patch.model_dump(exclude_unset=True)),
                 purpose="constraint_revision",
             )
         result = _run(lambda db: apply_constraint_revision(db, principal, expected_version, full_patch, ack))

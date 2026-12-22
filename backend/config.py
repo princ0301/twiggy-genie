@@ -8,6 +8,7 @@ missing or insecure.
 from __future__ import annotations
 
 import ipaddress
+import secrets
 from functools import lru_cache
 from urllib.parse import urlsplit
 
@@ -70,6 +71,9 @@ class Settings(BaseSettings):
     mcp_path: str = Field(default="/mcp", alias="MCP_PATH")
     mcp_stateless: bool = Field(default=True, alias="MCP_STATELESS")
     mcp_sdk_version: str = Field(default="mcp==1.30.0", alias="MCP_SDK_VERSION")
+    mcp_cursor_signing_key: SecretStr = Field(
+        default_factory=lambda: SecretStr(secrets.token_urlsafe(32)), alias="MCP_CURSOR_SIGNING_KEY"
+    )
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     request_log_bodies: bool = Field(default=False, alias="REQUEST_LOG_BODIES")
     confirmation_encryption_key: SecretStr = Field(
@@ -177,6 +181,8 @@ class Settings(BaseSettings):
                 raise ValueError("production requires ALLOWED_ORIGINS")
             if not self.mcp_allowed_hosts:
                 raise ValueError("production requires MCP_ALLOWED_HOSTS")
+            if len(self.mcp_cursor_signing_key.get_secret_value()) < 32:
+                raise ValueError("MCP_CURSOR_SIGNING_KEY must contain at least 32 characters in production")
             if (
                 self.confirmation_encryption_key.get_secret_value() == "development-only-confirmation-key-change-me"
                 or len(self.confirmation_encryption_key.get_secret_value()) < 32

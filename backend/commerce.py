@@ -78,6 +78,25 @@ def _stable_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def catalogue_revision(db: Session) -> str:
+    """Return a deterministic revision for cursor dependency binding."""
+    restaurants = db.execute(
+        select(Restaurant.id, Restaurant.name, Restaurant.city, Restaurant.cuisine, Restaurant.is_open).order_by(
+            Restaurant.id
+        )
+    ).all()
+    dishes = db.execute(
+        select(
+            Dish.id, Dish.restaurant_id, Dish.name, Dish.veg_type, Dish.price, Dish.spice_level, Dish.rating
+        ).order_by(Dish.id)
+    ).all()
+    revision_payload = {
+        "restaurants": [list(row) for row in restaurants],
+        "dishes": [list(row) for row in dishes],
+    }
+    return hashlib.sha256(_stable_json(revision_payload).encode()).hexdigest()
+
+
 def _handle_key() -> bytes:
     secret = os.getenv("CONFIRMATION_ENCRYPTION_KEY", "development-only-confirmation-key-change-me")
     return hashlib.sha256(secret.encode("utf-8")).digest()
@@ -457,7 +476,7 @@ def mutate_cart(db: Session, user_id: uuid.UUID, payload: CartItemInput) -> dict
                     else "ALLERGEN_BLOCKED",
                     "Replacement dish is not eligible.",
                 )
-            qty = existing[payload.dish_id].quantity if payload.quantity == 1 else payload.quantity
+            qty = existing[payload.dish_id].quantity if payload.quantity is None else payload.quantity
             db.delete(existing[payload.dish_id])
             projected_quantity = qty + (existing[target_id].quantity if target_id in existing else 0)
             if projected_quantity > MAX_QUANTITY:
@@ -469,10 +488,11 @@ def mutate_cart(db: Session, user_id: uuid.UUID, payload: CartItemInput) -> dict
             cart.restaurant_id = target.restaurant_id
         else:
             line = existing.get(payload.dish_id)
+            requested_quantity = payload.quantity if payload.quantity is not None else 1
             quantity = (
-                payload.quantity
+                requested_quantity
                 if payload.operation == "set"
-                else (line.quantity + payload.quantity if line else payload.quantity)
+                else (line.quantity + requested_quantity if line else requested_quantity)
             )
             if quantity < 1 or quantity > MAX_QUANTITY:
                 raise DomainError("INVALID_INPUT", "Quantity must be between 1 and 99.")
@@ -920,8 +940,20 @@ def search_dishes(
     quantity: int,
     filters: Filters,
     replacing_dish_id: str | None = None,
+    *,
+    after_sort_key: tuple[Any, ...] | None = None,
+    expected_cart_version: int | None = None,
+    expected_profile_version: int | None = None,
+    expected_catalogue_revision: str | None = None,
 ) -> dict[str, Any]:
-    profile, allergens, cart = _profile_context(db, user_id)
+    profile, allergens, cart = _profile_context(db, user_id, lock=after_sort_key is not None)
+    revision = catalogue_revision(db)
+    if expected_cart_version is not None and cart.version != expected_cart_version:
+        raise DomainError("CURSOR_STALE", "The search cursor no longer matches this cart.", 409)
+    if expected_profile_version is not None and profile.version != expected_profile_version:
+        raise DomainError("CURSOR_STALE", "The search cursor no longer matches this profile.", 409)
+    if expected_catalogue_revision is not None and revision != expected_catalogue_revision:
+        raise DomainError("CURSOR_STALE", "The search cursor no longer matches the catalogue.", 409)
     effective = effective_constraints(
         profile,
         allergens,
@@ -1007,11 +1039,23 @@ def search_dishes(
             )
         )
     candidates.sort(key=lambda item: item[0])
-    items = [item for _, item in candidates[filters.offset : filters.offset + filters.limit]]
+    if after_sort_key is not None:
+        candidates = [candidate for candidate in candidates if candidate[0] > after_sort_key]
+        page = candidates[: filters.limit]
+    else:
+        page = candidates[filters.offset : filters.offset + filters.limit]
+    items = [item for _, item in page]
     return {
         "items": items,
-        "next_offset": filters.offset + filters.limit if filters.offset + filters.limit < len(candidates) else None,
+        "next_offset": (
+            filters.offset + filters.limit
+            if after_sort_key is None and filters.offset + filters.limit < len(candidates)
+            else None
+        ),
         "cart_version": cart.version,
+        "profile_version": profile.version,
+        "catalogue_revision": revision,
+        "next_sort_key": list(page[-1][0]) if page and len(candidates) > len(page) else None,
     }
 
 

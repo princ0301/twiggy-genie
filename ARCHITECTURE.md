@@ -69,6 +69,8 @@ obtains the principal from the authenticated ASGI scope before opening a
 short-lived SQLAlchemy session. Restaurant descriptions are not projected to
 the model-facing output. The eight mandatory commerce tools and three optional
 extensions are contract-frozen in `tests/test_p4_mcp_contract.py`.
+Dish-search pagination is keyset-based rather than encoded offsets and is
+invalidated by cart, profile or catalogue changes.
 
 P3.1 hardening keeps preview summaries canonical through placement, stores
 immutable preparation/travel snapshots on orders, and encrypts recoverable
