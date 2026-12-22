@@ -38,7 +38,7 @@ APP_ENV=test ... uv run alembic upgrade head --sql               PASS (0001 -> 0
 
 The offline migration command intentionally did not connect to a database. A
 full PostgreSQL acceptance run completed on the guarded GitHub-hosted CI
-service database: [workflow run 11](https://github.com/princ0301/twiggy-genie/actions/runs/51105452185)
+service database: [workflow run 12](https://github.com/princ0301/twiggy-genie/actions/runs/51105992295)
 passed with 41 tests and no unexpected skips. Backend coverage was 76%; the
 new commerce service and worker still need deeper branch coverage before a
 90%-coverage quality target can be claimed. Supabase was not used.
