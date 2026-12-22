@@ -40,6 +40,7 @@ jobs:
           APP_ENV: test
           DATABASE_URL: postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev
           MIGRATION_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          SEED_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           TEST_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
       - run: uv run python -m backend.seed
@@ -69,6 +70,7 @@ jobs:
           APP_ENV: test
           DATABASE_URL: postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev
           MIGRATION_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          SEED_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           TEST_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
       - run: uv run ruff check backend scripts tests
