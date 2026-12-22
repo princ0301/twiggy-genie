@@ -38,3 +38,10 @@ was verified by hosted [CI run 51145022621](https://github.com/princ0301/twiggy-
 and re-upgrade verification, restricted-role verification passed, and frontend
 lint/typecheck/build passed. Local database tests were not substituted with
 fabricated results, and Supabase was never used as a destructive target.
+
+P4.2 implementation commit [`7f99443`](https://github.com/princ0301/twiggy-genie/commit/7f99443e5aead96b9af23f25083b0983b99a3a42)
+was verified by hosted [CI run 51149784551](https://github.com/princ0301/twiggy-genie/actions/runs/51149784551):
+81 backend tests passed, backend coverage was 87%, guarded PostgreSQL/SDK
+acceptance, migrations and restricted-role checks passed, and frontend checks
+passed. The subsequent report-only commit was also verified by
+[CI run 51150318291](https://github.com/princ0301/twiggy-genie/actions/runs/51150318291).
