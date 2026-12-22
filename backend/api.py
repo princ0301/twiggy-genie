@@ -12,6 +12,7 @@ from typing import Any, cast
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -50,10 +51,6 @@ from backend.service import (
 LOGGER = logging.getLogger("twiggy")
 
 
-class BodyLimitExceeded(Exception):
-    pass
-
-
 class BodyLimitMiddleware:
     """Bound selected request bodies before FastAPI parses them."""
 
@@ -76,21 +73,31 @@ class BodyLimitMiddleware:
             except ValueError:
                 await self._bad_length(send)
                 return
+        # Buffer only the bounded request before invoking FastAPI's parser.
+        # This makes chunked and content-length requests share the same limit
+        # and guarantees oversized input cannot allocate an account.
+        buffered: list[dict] = []
         seen = 0
-
-        async def limited_receive():
-            nonlocal seen
+        while True:
             message = await receive()
-            if message.get("type") == "http.request":
-                seen += len(message.get("body", b""))
-                if seen > limit:
-                    raise BodyLimitExceeded
-            return message
+            if message.get("type") != "http.request":
+                buffered.append(message)
+                break
+            body = message.get("body", b"")
+            seen += len(body)
+            if seen > limit:
+                await self._too_large(send)
+                return
+            buffered.append(message)
+            if not message.get("more_body", False):
+                break
 
-        try:
-            await self.app(scope, limited_receive, send)
-        except BodyLimitExceeded:
-            await self._too_large(send)
+        async def replay_receive():
+            if buffered:
+                return buffered.pop(0)
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        await self.app(scope, replay_receive, send)
 
     @staticmethod
     async def _too_large(send) -> None:
@@ -131,17 +138,32 @@ def _request_id(request: Request) -> str:
 
 def _client_ip(request: Request, settings: Settings) -> str:
     peer = request.client.host if request.client else "unknown"
-    try:
-        trusted = any(
-            ipaddress.ip_address(peer) in ipaddress.ip_network(cidr, strict=False)
-            for cidr in settings.trusted_proxy_cidrs
-        )
-    except ValueError:
-        trusted = False
-    if trusted:
-        forwarded = request.headers.get("X-Forwarded-For", "").split(",")
-        if forwarded and forwarded[0].strip():
-            return forwarded[0].strip()
+    def parsed_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+        try:
+            return ipaddress.ip_address(value.strip())
+        except ValueError:
+            return None
+
+    peer_ip = parsed_ip(peer)
+    trusted_networks = [ipaddress.ip_network(cidr, strict=False) for cidr in settings.trusted_proxy_cidrs]
+    if peer_ip is not None and any(peer_ip in network for network in trusted_networks):
+        forwarded_values = [
+            item.strip()
+            for item in request.headers.get("X-Forwarded-For", "").split(",")
+            if item.strip()
+        ]
+        forwarded_ips = [parsed_ip(item) for item in forwarded_values]
+        # Reject malformed or ambiguous chains. A trusted proxy may provide a
+        # client followed only by configured trusted hops; arbitrary extra
+        # values are not accepted as rate-limit identities.
+        if forwarded_values and all(item is not None for item in forwarded_ips):
+            valid_forwarded_ips = [item for item in forwarded_ips if item is not None]
+
+            def trusted(value: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+                return any(value in network for network in trusted_networks)
+
+            if len(valid_forwarded_ips) == 1 or all(trusted(item) for item in valid_forwarded_ips[1:]):
+                return str(valid_forwarded_ips[0])
     return peer
 
 
@@ -202,6 +224,52 @@ def create_app(
     app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
     app.state.engine = application_engine
     app.state.session_factory = application_session_factory
+
+    def custom_openapi() -> dict[str, Any]:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+        schema.setdefault("components", {}).setdefault("schemas", {})["ProblemResponse"] = {
+            "title": "ProblemResponse",
+            "type": "object",
+            "required": ["error"],
+            "properties": {
+                "error": {
+                    "type": "object",
+                    "required": ["code", "message"],
+                    "properties": {
+                        "code": {"type": "string"},
+                        "message": {"type": "string"},
+                        "details": {"type": "object"},
+                    },
+                }
+            },
+        }
+        standard_errors = {
+            "401": "Unauthenticated",
+            "403": "Forbidden",
+            "409": "Conflict",
+            "413": "Request body too large",
+            "422": "Invalid input",
+            "429": "Rate limited",
+        }
+        for path_item in schema.get("paths", {}).values():
+            for operation in path_item.values():
+                if not isinstance(operation, dict) or "responses" not in operation:
+                    continue
+                for code, description in standard_errors.items():
+                    operation["responses"][code] = {
+                        "description": description,
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/ProblemResponse"}
+                            }
+                        },
+                    }
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = custom_openapi  # type: ignore[method-assign]
     app.add_middleware(
         BodyLimitMiddleware,
         limits={

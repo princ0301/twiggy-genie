@@ -67,6 +67,10 @@ def downgrade() -> None:
         ("conversations", "ck_conversations_version"),
         ("status_events", "ck_status_events_seq"),
         ("status_events", "ck_status_events_status"),
+        ("preference_memory", "ck_preference_memory_quantity"),
+        ("preference_memory", "fk_preference_memory_order_owner"),
+        ("action_challenges", "ck_action_challenges_cart_version"),
+        ("action_challenges", "fk_action_challenges_cart_owner"),
         ("orders", "fk_orders_restaurant"),
         ("orders", "uq_orders_owner_id"),
         ("confirmations", "fk_confirmations_address_owner"),
@@ -77,10 +81,6 @@ def downgrade() -> None:
         ("auth_sessions", "uq_auth_sessions_owner_id"),
         ("carts", "ck_carts_override"),
         ("addresses", "ck_addresses_version"),
-        ("action_challenges", "ck_action_challenges_cart_version"),
-        ("action_challenges", "fk_action_challenges_cart_owner"),
-        ("preference_memory", "ck_preference_memory_quantity"),
-        ("preference_memory", "fk_preference_memory_order_owner"),
     ):
         op.execute(f"ALTER TABLE twiggy.{table} DROP CONSTRAINT IF EXISTS {name}")
     op.execute("ALTER TABLE twiggy.auth_sessions DROP CONSTRAINT IF EXISTS auth_sessions_parent_session_id_user_id_fkey")

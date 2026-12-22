@@ -64,11 +64,16 @@ def create_session_record(
     scopes: set[str],
     lifetime_minutes: int,
     parent_session_id: uuid.UUID | None = None,
+    max_expires_at: datetime | None = None,
     settings: Settings | None = None,
 ) -> tuple[AuthSession, str]:
     settings = settings or get_settings()
     now = datetime.now(UTC)
     expires = now + timedelta(minutes=lifetime_minutes)
+    if max_expires_at is not None:
+        expires = min(expires, max_expires_at)
+    if expires <= now:
+        raise ValueError("session expiry must be in the future")
     jti = secrets.token_urlsafe(32)
     record = AuthSession(
         user_id=user.id,
@@ -137,6 +142,14 @@ def decode_token(
         )
     )
     now = datetime.now(UTC)
+    parent = None
+    if record is not None and record.parent_session_id is not None:
+        parent = db.scalar(
+            select(AuthSession).where(
+                AuthSession.id == record.parent_session_id,
+                AuthSession.user_id == user_id,
+            )
+        )
     user = db.get(User, user_id)
     if (
         record is None
@@ -147,6 +160,14 @@ def decode_token(
         or record.channel != channel
         or frozenset(record.scopes.split()) != scopes
         or record.audience != audience
+        or (
+            record.parent_session_id is not None
+            and (
+                parent is None
+                or parent.revoked_at is not None
+                or parent.expires_at <= now
+            )
+        )
     ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     return Principal(

@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     csrf_header_name: str = Field(default="X-CSRF-Token", alias="CSRF_HEADER_NAME")
     cookie_secure: bool = Field(default=False, alias="COOKIE_SECURE")
     allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"], alias="ALLOWED_ORIGINS")
+    mcp_allowed_hosts: list[str] = Field(
+        default_factory=lambda: ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", "[::1]", "[::1]:*"],
+        alias="MCP_ALLOWED_HOSTS",
+    )
 
     eval_rate_limit_per_minute: int = Field(default=120, ge=1, alias="EVAL_RATE_LIMIT_PER_MINUTE")
     eval_global_rate_limit_per_minute: int = Field(default=600, ge=1, alias="EVAL_GLOBAL_RATE_LIMIT_PER_MINUTE")
@@ -79,6 +83,13 @@ class Settings(BaseSettings):
     @field_validator("trusted_proxy_cidrs", mode="before")
     @classmethod
     def parse_proxy_cidrs(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("mcp_allowed_hosts", mode="before")
+    @classmethod
+    def parse_mcp_hosts(cls, value: object) -> object:
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
@@ -132,6 +143,10 @@ class Settings(BaseSettings):
             raise ValueError("API and MCP audiences must be distinct")
         if any(origin == "*" or "*" in origin for origin in self.allowed_origins):
             raise ValueError("wildcard origins are not allowed")
+        if not self.mcp_allowed_hosts or any(
+            "/" in host or "*" == host or "://" in host for host in self.mcp_allowed_hosts
+        ):
+            raise ValueError("MCP_ALLOWED_HOSTS must contain explicit host patterns")
         for cidr in self.trusted_proxy_cidrs:
             try:
                 ipaddress.ip_network(cidr, strict=False)
@@ -157,6 +172,8 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_ALGORITHM must remain HS256 for the pinned verifier")
             if not self.allowed_origins:
                 raise ValueError("production requires ALLOWED_ORIGINS")
+            if not self.mcp_allowed_hosts:
+                raise ValueError("production requires MCP_ALLOWED_HOSTS")
         return self
 
 

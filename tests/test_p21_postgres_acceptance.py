@@ -8,15 +8,18 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.api import create_app
+from backend.auth import decode_token
 from backend.config import Settings, get_settings
 from backend.models import SCHEMA, Base, User
 from backend.seed import ROOT, seed
 from backend.service import cleanup_expired_eval_accounts
+from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
@@ -27,7 +30,8 @@ def client() -> TestClient:
         pytest.skip("TEST_DATABASE_URL is not configured")
     settings = Settings(
         app_env="test",
-        database_url=TEST_DATABASE_URL,
+        database_url="postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev",
+        test_database_url=TEST_DATABASE_URL,
         jwt_signing_key="test-only-signing-key-with-more-than-32-chars",
         allowed_origins=["http://testserver"],
         pgsslmode="disable",
@@ -35,11 +39,18 @@ def client() -> TestClient:
         eval_rate_limit_per_minute=1000,
         eval_global_rate_limit_per_minute=2000,
     )
-    engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
+    validate_disposable_test_database(settings)
+    engine = open_disposable_test_engine(TEST_DATABASE_URL, settings.database_url)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, class_=Session)
+    validate_disposable_test_database(settings)
+    with engine.begin() as connection:
+        Base.metadata.drop_all(connection)
+        connection.execute(text(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE"))
+    validate_disposable_test_database(settings)
     with engine.begin() as connection:
         connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
         Base.metadata.create_all(connection)
+    validate_disposable_test_database(settings)
     seed(ROOT / "1797832421911-twiggy_genie_v1.zip", factory)
     app = create_app(settings, db_engine=engine, session_factory=factory)
     app.dependency_overrides[get_settings] = lambda: settings
@@ -48,6 +59,7 @@ def client() -> TestClient:
         yield test_client
     finally:
         test_client.close()
+        validate_disposable_test_database(settings)
         with engine.begin() as connection:
             Base.metadata.drop_all(connection)
             connection.execute(text(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE"))
@@ -100,10 +112,80 @@ def test_cookie_logout_revokes_session_and_children(client: TestClient) -> None:
         json={"email": email, "password": "correct horse battery staple", "profile": _profile()},
     )
     assert response.status_code == 201
+    api_token = response.json()["token"]
+    child_response = client.post(
+        "/api/auth/mcp-token",
+        headers={"Authorization": f"Bearer {api_token}"},
+        json={"channel": "external"},
+    )
+    assert child_response.status_code == 200
+    child_token = child_response.json()["token"]
+    factory = client.app.state.session_factory
+    settings = client.app.dependency_overrides[get_settings]()
+    with factory() as session:
+        child = decode_token(
+            child_token,
+            session,
+            audience=settings.jwt_mcp_audience,
+            required_scopes={"mcp"},
+            settings=settings,
+        )
+        assert child.channel == "external"
     csrf = response.cookies.get("twiggy_csrf")
     assert csrf
     assert client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf}).status_code == 204
     assert client.get("/api/profile").status_code == 401
+    with factory() as session:
+        with pytest.raises(HTTPException) as error:
+            decode_token(
+                child_token,
+                session,
+                audience=settings.jwt_mcp_audience,
+                required_scopes={"mcp"},
+                settings=settings,
+            )
+        assert error.value.status_code == 401
+
+
+def test_mcp_child_expiry_never_exceeds_parent(client: TestClient) -> None:
+    response = client.post(
+        "/api/auth/signup",
+        json={
+            "email": f"expiry-{uuid.uuid4().hex}@example.com",
+            "password": "correct horse battery staple",
+            "profile": _profile(),
+        },
+    )
+    assert response.status_code == 201
+    api_token = response.json()["token"]
+    child_response = client.post(
+        "/api/auth/mcp-token",
+        headers={"Authorization": f"Bearer {api_token}"},
+        json={"channel": "genie"},
+    )
+    assert child_response.status_code == 200
+    settings = client.app.dependency_overrides[get_settings]()
+    with client.app.state.session_factory() as session:
+        api = decode_token(
+            api_token,
+            session,
+            audience=settings.jwt_audience,
+            required_scopes={"api"},
+            settings=settings,
+        )
+        child = decode_token(
+            child_response.json()["token"],
+            session,
+            audience=settings.jwt_mcp_audience,
+            required_scopes={"mcp"},
+            settings=settings,
+        )
+        from backend.models import AuthSession
+
+        parent_row = session.get(AuthSession, api.session_id)
+        child_row = session.get(AuthSession, child.session_id)
+        assert parent_row is not None and child_row is not None
+        assert child_row.expires_at <= parent_row.expires_at
 
 
 def test_concurrent_duplicate_signup_has_one_winner(client: TestClient) -> None:

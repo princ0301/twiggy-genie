@@ -4,15 +4,27 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
+
 from backend.config import Settings
 
 
+def validate_disposable_test_database_url(test_database_url: str, database_url: str) -> None:
+    """Validate a destructive target without opening a database connection."""
+    _validate_values("test", test_database_url, database_url)
+
+
 def validate_disposable_test_database(settings: Settings) -> None:
-    if settings.app_env != "test":
+    _validate_values(settings.app_env, settings.test_database_url, settings.database_url)
+
+
+def _validate_values(app_env: str, test_database_url: str | None, database_url: str) -> None:
+    if app_env != "test":
         raise RuntimeError("destructive database tests require APP_ENV=test")
-    if not settings.test_database_url:
+    if not test_database_url:
         raise RuntimeError("TEST_DATABASE_URL must be explicitly configured")
-    parsed = urlparse(settings.test_database_url)
+    parsed = urlparse(test_database_url)
     if parsed.scheme not in {"postgresql", "postgresql+psycopg"}:
         raise RuntimeError("destructive tests require PostgreSQL")
     if parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
@@ -21,5 +33,16 @@ def validate_disposable_test_database(settings: Settings) -> None:
         raise RuntimeError("destructive tests require database twiggy_test")
     if parsed.username != "twiggy_test":
         raise RuntimeError("destructive tests require dedicated twiggy_test credentials")
-    if settings.database_url == settings.test_database_url:
+    development = urlparse(database_url)
+    if (
+        development.hostname == parsed.hostname
+        and development.port == parsed.port
+        and development.path == parsed.path
+    ):
         raise RuntimeError("TEST_DATABASE_URL must not equal DATABASE_URL")
+
+
+def open_disposable_test_engine(test_database_url: str, database_url: str) -> Engine:
+    """Guard before opening the first connection to a destructive test target."""
+    validate_disposable_test_database_url(test_database_url, database_url)
+    return create_engine(test_database_url, pool_pre_ping=True)

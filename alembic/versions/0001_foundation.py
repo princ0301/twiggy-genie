@@ -205,11 +205,11 @@ def downgrade() -> None:
         DROP TABLE IF EXISTS twiggy.orders;
         DROP TABLE IF EXISTS twiggy.confirmations;
         DROP TABLE IF EXISTS twiggy.cart_items;
+        DROP TABLE IF EXISTS twiggy.action_challenges;
         DROP TABLE IF EXISTS twiggy.turns;
         DROP TABLE IF EXISTS twiggy.preference_memory;
         DROP TABLE IF EXISTS twiggy.carts;
         DROP TABLE IF EXISTS twiggy.dish_allergens;
-        DROP TABLE IF EXISTS twiggy.action_challenges;
         DROP TABLE IF EXISTS twiggy.mutation_receipts;
         DROP TABLE IF EXISTS twiggy.conversations;
         DROP TABLE IF EXISTS twiggy.auth_sessions;

@@ -12,7 +12,6 @@ CREATE ROLE twiggy_seed LOGIN PASSWORD :'seed_password';
 CREATE ROLE twiggy_retention LOGIN PASSWORD :'retention_password';
 
 ALTER SCHEMA twiggy OWNER TO twiggy_owner;
-REVOKE ALL ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON SCHEMA twiggy FROM PUBLIC;
 
 ALTER ROLE twiggy_migrator NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
@@ -25,8 +24,15 @@ GRANT USAGE ON SCHEMA twiggy TO twiggy_runtime, twiggy_worker, twiggy_seed, twig
 GRANT USAGE, CREATE ON SCHEMA twiggy TO twiggy_migrator;
 GRANT twiggy_owner TO twiggy_migrator;
 
--- Runtime: application DML only; no schema or role privileges.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA twiggy TO twiggy_runtime;
+-- Runtime: catalogue is strictly read-only; user/profile/cart tables receive
+-- only the DML needed by the shared backend service layer.
+GRANT SELECT ON twiggy.restaurants, twiggy.dishes, twiggy.allergens, twiggy.dish_allergens TO twiggy_runtime;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON twiggy.restaurants, twiggy.dishes, twiggy.allergens, twiggy.dish_allergens FROM twiggy_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON twiggy.users, twiggy.profiles, twiggy.profile_allergens,
+    twiggy.addresses, twiggy.carts, twiggy.cart_items, twiggy.auth_sessions,
+    twiggy.confirmations, twiggy.orders, twiggy.order_items, twiggy.status_events,
+    twiggy.conversations, twiggy.turns, twiggy.mutation_receipts, twiggy.action_challenges,
+    twiggy.preference_memory, twiggy.rate_limit_buckets TO twiggy_runtime;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA twiggy TO twiggy_runtime;
 -- Worker can update lifecycle tables but cannot alter schema.
 GRANT SELECT, INSERT, UPDATE, DELETE ON twiggy.orders, twiggy.order_items, twiggy.status_events TO twiggy_worker;
@@ -39,7 +45,8 @@ GRANT SELECT, DELETE ON twiggy.users, twiggy.profiles, twiggy.profile_allergens,
     twiggy.conversations, twiggy.turns, twiggy.mutation_receipts, twiggy.action_challenges TO twiggy_retention;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE twiggy_owner IN SCHEMA twiggy REVOKE ALL ON TABLES FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES FOR ROLE twiggy_owner IN SCHEMA twiggy GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO twiggy_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE twiggy_owner IN SCHEMA twiggy REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM twiggy_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE twiggy_owner IN SCHEMA twiggy GRANT SELECT ON TABLES TO twiggy_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE twiggy_owner IN SCHEMA twiggy GRANT USAGE, SELECT ON SEQUENCES TO twiggy_runtime;
 
 -- Verification examples (run separately, never as part of application startup):

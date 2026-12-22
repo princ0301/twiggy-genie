@@ -13,6 +13,7 @@ from backend.auth import Principal, create_session_record, hash_password, verify
 from backend.config import Settings, get_settings
 from backend.models import (
     Address,
+    AuthSession,
     Cart,
     Profile,
     ProfileAllergen,
@@ -166,8 +167,25 @@ def issue_mcp_token(db: Session, principal: Principal, channel: str, settings: S
     if channel not in {"external", "genie"}:
         raise DomainError("INVALID_CHANNEL", "Unsupported credential channel.", 422)
     with db.begin():
+        parent = db.scalar(
+            select(AuthSession)
+            .where(
+                AuthSession.id == principal.session_id,
+                AuthSession.user_id == principal.user_id,
+                AuthSession.channel == "member",
+            )
+            .with_for_update()
+        )
         user = db.get(User, principal.user_id)
-        if user is None or user.kind != "member" or user.disabled_at is not None:
+        now = datetime.now(UTC)
+        if (
+            parent is None
+            or parent.revoked_at is not None
+            or parent.expires_at <= now
+            or user is None
+            or user.kind != "member"
+            or user.disabled_at is not None
+        ):
             raise DomainError("AUTHENTICATION_FAILED", "Invalid credentials.", 401)
         _, token = create_session_record(
             db,
@@ -176,6 +194,7 @@ def issue_mcp_token(db: Session, principal: Principal, channel: str, settings: S
             scopes={"mcp"},
             lifetime_minutes=settings.access_token_minutes,
             parent_session_id=principal.session_id,
+            max_expires_at=parent.expires_at,
             settings=settings,
         )
     return token

@@ -6,8 +6,6 @@ authenticated so P2 can qualify initialize and tools/list before P3 adds tools.
 
 from __future__ import annotations
 
-from urllib.parse import urlsplit
-
 import anyio
 from fastapi import HTTPException
 from mcp.server.fastmcp import FastMCP
@@ -102,14 +100,8 @@ class AuthenticatedMCPApp:
 
 def build_mcp_app(settings: Settings, *, session_factory: sessionmaker = SessionLocal) -> ASGIApp:
     # The SDK performs its own DNS-rebinding checks before our principal gate.
-    # Keep its host allowlist aligned with the configured browser origins while
-    # retaining exact bare-host entries needed by local ASGI clients.
-    hosts = {"127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*", "[::1]", "[::1]:*"}
-    for origin in settings.allowed_origins:
-        hostname = urlsplit(origin).hostname
-        if hostname:
-            host = f"[{hostname}]" if ":" in hostname else hostname
-            hosts.update({host, f"{host}:*"})
+    # MCP host policy is intentionally independent from browser CORS origins.
+    hosts = list(settings.mcp_allowed_hosts)
     security = mcp.settings.transport_security
     assert security is not None
     security.allowed_hosts = sorted(hosts)

@@ -8,6 +8,7 @@ from sqlalchemy import text
 from backend.config import get_settings
 from backend.db import build_engine
 from backend.models import Base, SCHEMA
+from backend.test_database_guard import validate_disposable_test_database_url
 
 config = context.config
 if config.config_file_name is not None:
@@ -19,6 +20,8 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     settings = get_settings()
     url = settings.migration_database_url or settings.database_url
+    if settings.app_env == "test":
+        validate_disposable_test_database_url(url, settings.database_url)
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -33,8 +36,11 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     settings = get_settings()
+    migration_url = settings.migration_database_url or settings.database_url
+    if settings.app_env == "test":
+        validate_disposable_test_database_url(migration_url, settings.database_url)
     migration_settings = settings.model_copy(
-        update={"database_url": settings.migration_database_url or settings.database_url}
+        update={"database_url": migration_url}
     )
     connectable = build_engine(migration_settings)
     with connectable.connect() as connection:

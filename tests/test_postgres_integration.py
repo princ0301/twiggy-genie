@@ -3,11 +3,11 @@
 import os
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import inspect, text
 
 from backend.config import Settings
 from backend.models import SCHEMA, Base
-from backend.test_database_guard import validate_disposable_test_database
+from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 if os.getenv("CI") and not TEST_DATABASE_URL:
@@ -23,7 +23,8 @@ def test_postgres_schema_is_available() -> None:
         test_database_url=TEST_DATABASE_URL,
     )
     validate_disposable_test_database(settings)
-    engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)
+    engine = open_disposable_test_engine(TEST_DATABASE_URL, settings.database_url)
+    validate_disposable_test_database(settings)
     with engine.begin() as connection:
         connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
         Base.metadata.create_all(connection)
@@ -31,7 +32,9 @@ def test_postgres_schema_is_available() -> None:
         tables = set(inspect(engine).get_table_names(schema=SCHEMA))
         assert {"users", "profiles", "addresses", "restaurants", "dishes", "carts"} <= tables
     finally:
+        validate_disposable_test_database(settings)
         Base.metadata.drop_all(engine)
+        validate_disposable_test_database(settings)
         with engine.begin() as connection:
             connection.execute(text(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE"))
         engine.dispose()
