@@ -74,6 +74,11 @@ used for development and CI only.
 The Supabase check performed only connection/version/TLS metadata reads. No
 remote schema, data, role or infrastructure changes were made.
 
+GitHub Actions: no run URL is available for this branch because the workflow
+currently triggers on `main` pushes and pull requests; `gh run list` returned no
+run after the branch push. The branch is ready for a pull request, which will
+start the configured CI workflow.
+
 ## Remaining deployment gates
 
 The current local `.env` uses a Supabase pooler with `sslmode=require`; this is
