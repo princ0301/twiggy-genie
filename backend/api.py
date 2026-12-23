@@ -54,8 +54,9 @@ from backend.commerce import (
 )
 from backend.config import Settings, get_settings
 from backend.db import build_engine, check_database, get_db
-from backend.genie_agent import GenieAgent, ProviderConfigurationError, ProviderFailure
+from backend.genie_agent import ExecutionFenceError, GenieAgent, ProviderConfigurationError, ProviderFailure
 from backend.mcp_server import build_mcp_app, mcp
+from backend.mcp_tools import execute_place_order
 from backend.models import Cart, Confirmation, Conversation, Turn
 from backend.ratelimit import SlidingWindowLimiter, database_allow
 from backend.schemas import (
@@ -75,6 +76,7 @@ from backend.schemas import (
     Filters,
     GenieApprovalCommitRequest,
     GenieApprovalRequest,
+    GenieRevisionCommitRequest,
     LoginRequest,
     MCPTokenRequest,
     PlaceOrderRequest,
@@ -105,6 +107,32 @@ LOGGER = logging.getLogger("twiggy")
 
 def _turn_request_digest(request_id: str, text: str) -> str:
     return hashlib.sha256(json.dumps({"request_id": request_id, "text": text}, sort_keys=True).encode()).hexdigest()
+
+
+def assert_turn_execution_fence(
+    factory: sessionmaker, user_id: uuid.UUID, thread_id: uuid.UUID, request_id: str
+) -> None:
+    """Reject work that no longer owns the durable conversation reservation."""
+
+    session: Session = factory()
+    try:
+        conversation = session.scalar(
+            select(Conversation).where(Conversation.id == thread_id, Conversation.user_id == user_id)
+        )
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == request_id)
+        )
+        recovery = (conversation.graph_checkpoint or {}).get("recovery", {}) if conversation else {}
+        if (
+            conversation is None
+            or turn is None
+            or turn.execution_status != "in_progress"
+            or recovery.get("request_id") != request_id
+            or recovery.get("status") != "in_progress"
+        ):
+            raise ExecutionFenceError("This turn no longer owns the conversation.")
+    finally:
+        session.close()
 
 
 class BodyLimitMiddleware:
@@ -852,6 +880,15 @@ def create_app(
     ):
         enforce_cookie_csrf(request, principal, settings)
         factory = app.state.session_factory
+        # Resolve ownership before returning a StreamingResponse.  Otherwise
+        # an authorization failure can be deferred until the first iterator
+        # read, after headers have already been sent to the browser.
+        preflight = factory()
+        try:
+            with preflight.begin():
+                _thread(preflight, principal.user_id, thread_id)
+        finally:
+            preflight.close()
         replay_events: list[dict[str, Any]] | None = None
 
         async def stream():
@@ -991,10 +1028,28 @@ def create_app(
                     event_queue.put_nowait(event)
 
                 execution_status = "completed"
+                fence_lost = False
                 last_emitted = 1
                 task: asyncio.Task[Any] | None = None
+
+                async def assert_execution_fence() -> None:
+                    await asyncio.to_thread(
+                        assert_turn_execution_fence,
+                        factory,
+                        principal.user_id,
+                        thread_id,
+                        payload.request_id,
+                    )
+
                 try:
-                    agent = GenieAgent(settings, token=token, profile=profile, checkpoint=checkpoint, emit=emit)
+                    agent = GenieAgent(
+                        settings,
+                        token=token,
+                        profile=profile,
+                        checkpoint=checkpoint,
+                        emit=emit,
+                        assert_execution_fence=assert_execution_fence,
+                    )
                     task = asyncio.create_task(
                         agent.run(
                             thread_id=str(thread_id), turn_sequence=turn_sequence, text=payload.text,
@@ -1018,6 +1073,18 @@ def create_app(
                         yield sse(event, len(events))
                         last_emitted = len(events)
                     checkpoint = result.get("checkpoint", checkpoint)
+                except ExecutionFenceError:
+                    execution_status = "interrupted"
+                    fence_lost = True
+                    events.append(
+                        {
+                            "kind": "recoverable_error",
+                            "data": {
+                                "code": "TURN_SUPERSEDED",
+                                "message": "This turn was superseded before it could complete.",
+                            },
+                        }
+                    )
                 except (ProviderConfigurationError, ProviderFailure) as exc:
                     execution_status = "failed"
                     events.extend(
@@ -1084,6 +1151,12 @@ def create_app(
                     yield sse(events[last_emitted - 1], last_emitted)
                 with session.begin():
                     conversation = _thread(session, principal.user_id, thread_id, lock=True)
+                    current_recovery = (conversation.graph_checkpoint or {}).get("recovery", {})
+                    if fence_lost or current_recovery.get("request_id") != payload.request_id:
+                        # A newer turn owns the checkpoint.  The abandoned
+                        # executor may finish its stream, but it must not
+                        # overwrite the newer state or append an assistant turn.
+                        return
                     user_turn = session.scalar(
                         select(Turn).where(Turn.conversation_id == conversation.id, Turn.request_id == payload.request_id)
                     )
@@ -1223,12 +1296,13 @@ def create_app(
         )
         if confirmation_row is not None and (payload.stage == "high" or confirmation_row.summary.get("total", 0) <= 2000):
             db.rollback()
-            order = place_order(
-                db,
+            order_view = execute_place_order(
                 principal,
                 confirmation,
                 request_id=f"browser:{thread_id}:{confirmation}:{payload.stage}",
+                raise_domain_errors=True,
             )
+            order = order_view.model_dump(mode="json")
             db.rollback()
             with db.begin():
                 locked = _thread(db, principal.user_id, thread_id, lock=True)
@@ -1257,11 +1331,30 @@ def create_app(
         action = row.graph_checkpoint.get("pending_action")
         if not isinstance(action, dict) or not action.get("action_nonce"):
             raise DomainError("ACTION_INVALID", "There is no active revision proposal.", 409)
-        return {"action_nonce": action["action_nonce"], "kind": action.get("kind"), "proposal": action}
+        kind = action.get("kind")
+        purpose = action.get("purpose")
+        if kind not in {"budget_override", "constraint_revision"}:
+            raise DomainError("ACTION_INVALID", "Unsupported revision proposal.", 409)
+        expected_purpose = "default_override" if kind == "budget_override" else "constraint_revision"
+        if purpose != expected_purpose:
+            raise DomainError("ACTION_INVALID", "Revision proposal purpose is invalid.", 409)
+        proposal = (
+            {"new_default_limit": action.get("new_default_limit")}
+            if kind == "budget_override"
+            else dict(action.get("patch", {}))
+        )
+        return {
+            "action_nonce": action["action_nonce"],
+            "kind": kind,
+            "purpose": purpose,
+            "expected_version": action.get("expected_version"),
+            "proposal": proposal,
+        }
 
     @app.post("/api/genie/threads/{thread_id}/revision", response_model=dict)
     def genie_revision_commit(
         thread_id: uuid.UUID,
+        payload: GenieRevisionCommitRequest,
         request: Request,
         principal: Principal = Depends(genie_browser_principal),
         db: Session = Depends(get_db),
@@ -1272,11 +1365,24 @@ def create_app(
         if not isinstance(action, dict) or not action.get("action_nonce"):
             raise DomainError("ACTION_INVALID", "There is no active revision proposal.", 409)
         expected_version = int(action["expected_version"])
+        expected_purpose = "default_override" if action.get("kind") == "budget_override" else "constraint_revision"
+        expected_proposal = (
+            {"new_default_limit": action.get("new_default_limit")}
+            if action.get("kind") == "budget_override"
+            else dict(action.get("patch", {}))
+        )
+        if (
+            payload.action_nonce != action.get("action_nonce")
+            or payload.expected_version != expected_version
+            or payload.purpose != expected_purpose
+            or payload.proposal != expected_proposal
+        ):
+            raise DomainError("ACK_INVALID", "The browser authorization does not match the reviewed proposal.", 409)
         if action.get("kind") == "budget_override":
-            cart = apply_budget_override(db, principal, expected_version, int(action["new_default_limit"]), str(action["action_nonce"]))
+            cart = apply_budget_override(db, principal, expected_version, int(payload.proposal["new_default_limit"]), payload.action_nonce)
         elif action.get("kind") == "constraint_revision":
-            patch = Constraints.model_validate(action.get("patch", {}))
-            cart = apply_constraint_revision(db, principal, expected_version, patch, str(action["action_nonce"]))
+            patch = Constraints.model_validate(payload.proposal)
+            cart = apply_constraint_revision(db, principal, expected_version, patch, payload.action_nonce)
         else:
             raise DomainError("ACTION_INVALID", "Unsupported revision proposal.", 409)
         with db.begin():

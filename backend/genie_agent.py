@@ -9,7 +9,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
@@ -68,6 +68,18 @@ class ProviderConfigurationError(RuntimeError):
 
 class ProviderFailure(RuntimeError):
     pass
+
+
+class ExecutionFenceError(RuntimeError):
+    """The turn lost ownership of the conversation while it was running."""
+
+    pass
+
+
+def mutation_request_id(thread_id: str, request_id: str) -> str:
+    """Return the stable cart idempotency key for one logical turn."""
+
+    return f"genie:{thread_id}:{request_id}:cart"
 
 
 def _normalize_intent(value: dict[str, Any], source_text: str = "") -> AgentIntent:
@@ -316,12 +328,21 @@ def _tool_payload(result: Any) -> Any:
 
 
 class MCPToolClient:
-    def __init__(self, token: str, *, emit: Callable[[str, dict[str, Any]], None]):
+    def __init__(
+        self,
+        token: str,
+        *,
+        emit: Callable[[str, dict[str, Any]], None],
+        assert_execution_fence: Callable[[], Awaitable[None]] | None = None,
+    ):
         self.token = token
         self.emit = emit
+        self.assert_execution_fence = assert_execution_fence
         self.calls = 0
 
     async def call(self, session: ClientSession, name: str, arguments: dict[str, Any]) -> Any:
+        if self.assert_execution_fence is not None:
+            await self.assert_execution_fence()
         self.calls += 1
         if self.calls > 12:
             raise ToolFailure("TOOL_LIMIT", "This turn reached its safe tool-call limit.", {})
@@ -342,7 +363,16 @@ class MCPToolClient:
 
 
 class GenieAgent:
-    def __init__(self, settings: Settings, *, token: str, profile: dict[str, Any], checkpoint: dict[str, Any], emit):
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        token: str,
+        profile: dict[str, Any],
+        checkpoint: dict[str, Any],
+        emit,
+        assert_execution_fence: Callable[[], Awaitable[None]] | None = None,
+    ):
         self.settings = settings
         self.profile = profile
         self.token = token
@@ -356,6 +386,7 @@ class GenieAgent:
         else:
             raise ProviderConfigurationError("GENIE_PROVIDER is not supported.")
         self.checkpoint = checkpoint
+        self.assert_execution_fence = assert_execution_fence
 
     async def run(self, *, thread_id: str, turn_sequence: int, text: str, request_id: str, history: list[dict[str, str]]) -> AgentState:
         state: AgentState = {
@@ -441,7 +472,11 @@ class GenieAgent:
                                 current["tool_calls"] = current.get("tool_calls", 0) + 1
                             add_event(current, kind, data)
 
-                        client = MCPToolClient(self.token, emit=record)
+                        client = MCPToolClient(
+                            self.token,
+                            emit=record,
+                            assert_execution_fence=self.assert_execution_fence,
+                        )
                         if operation == "checkout":
                             if not current.get("pending_confirmation"):
                                 cart = await client.call(session, "view_cart", {})
@@ -510,6 +545,7 @@ class GenieAgent:
                                     )
                                     current["checkpoint"]["pending_action"] = {
                                         "kind": "budget_override",
+                                    "purpose": "default_override",
                                         "action_nonce": challenge.get("ack"),
                                         "expected_version": challenge.get("cart_version", cart.get("version")),
                                         "new_default_limit": new_limit,
@@ -531,6 +567,7 @@ class GenieAgent:
                                 )
                                 current["checkpoint"]["pending_action"] = {
                                     "kind": "constraint_revision",
+                                    "purpose": "constraint_revision",
                                     "action_nonce": challenge.get("ack"),
                                     "expected_version": challenge.get("cart_version", cart.get("version")),
                                     "patch": patch,
@@ -587,12 +624,12 @@ class GenieAgent:
                                     add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                     return current
                                 target = cast(dict[str, Any], candidates[0].get("dish", candidates[0]))
-                                args = {"dish_id": source["dish_id"], "operation": "replace", "replacement_dish_id": target["id"], "expected_version": (cart or {}).get("version"), "request_id": f"{current['thread_id']}:{current['turn_sequence']}:cart", "constraints": constraints}
+                                args = {"dish_id": source["dish_id"], "operation": "replace", "replacement_dish_id": target["id"], "expected_version": (cart or {}).get("version"), "request_id": mutation_request_id(current["thread_id"], current["request_id"]), "constraints": constraints}
                                 if intent.get("quantity") is not None:
                                     args["quantity"] = intent["quantity"]
                             else:
                                 mutation_operation = "remove" if operation == "remove" else ("add" if operation == "add" else "set")
-                                args = {"dish_id": source["dish_id"], "operation": mutation_operation, "expected_version": (cart or {}).get("version"), "request_id": f"{current['thread_id']}:{current['turn_sequence']}:cart", "constraints": constraints}
+                                args = {"dish_id": source["dish_id"], "operation": mutation_operation, "expected_version": (cart or {}).get("version"), "request_id": mutation_request_id(current["thread_id"], current["request_id"]), "constraints": constraints}
                                 if operation != "remove":
                                     args["quantity"] = intent.get("quantity")
                         else:
@@ -603,7 +640,7 @@ class GenieAgent:
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             chosen = candidates[0].get("dish", candidates[0])
-                            args = {"dish_id": chosen["id"], "quantity": intent.get("quantity") or 1, "operation": "add", "expected_version": search.get("cart_version"), "request_id": f"{current['thread_id']}:{current['turn_sequence']}:cart", "constraints": constraints}
+                            args = {"dish_id": chosen["id"], "quantity": intent.get("quantity") or 1, "operation": "add", "expected_version": search.get("cart_version"), "request_id": mutation_request_id(current["thread_id"], current["request_id"]), "constraints": constraints}
                         cart = await client.call(session, "add_to_cart", args)
                         preferred_id = args.get("replacement_dish_id") or args.get("dish_id")
                         current["checkpoint"]["last_dish_id"] = next((item.get("dish_id") for item in cart.get("items", []) if item.get("dish_id") == preferred_id), None)

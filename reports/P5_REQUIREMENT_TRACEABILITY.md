@@ -42,3 +42,17 @@ Final implementation commit: `bb134b8ecc3a7ee4bc535896da6d8328c012da95` | PR: ht
 | Acceptance evidence | Full local quality gates and hosted CI requested; live Groq matrix is isolated and non-fabricated | `reports/P5.2_IMPLEMENTATION_REPORT.md` | Conditional pending hosted PostgreSQL/Groq qualification |
 
 P5.2 final implementation commit: `5797299b384006638e8448df807bbb56106f2ece` | Hosted CI: https://github.com/princ0301/twiggy-genie/actions/runs/51379491735
+
+## P5.2.1 targeted corrective traceability
+
+| Finding | Corrective code | Regression/evidence | Status |
+|---|---|---|---|
+| Stable mutation idempotency | `mutation_request_id` and Genie cart mutation arguments | Unit key-stability test plus existing guarded PostgreSQL receipt/order assertions | Implemented; hosted PostgreSQL execution pending |
+| Execution fencing | `assert_turn_execution_fence`, MCP client fence callback and final checkpoint ownership check | Stale execution unit and guarded PostgreSQL supersession test | Implemented; hosted PostgreSQL execution pending |
+| Exact revision authorization | `GenieRevisionCommitRequest`, challenge response binding and frontend payload | Guarded PostgreSQL proposal mismatch test and policy suite | Implemented; hosted PostgreSQL execution pending |
+| Approved MCP placement | Shared `execute_place_order` adapter used by browser approval and MCP tool | Existing normal/high-value checkout and approval-race tests | Implemented; hosted browser evidence pending |
+| SSE ownership preflight | `/api/genie/threads/{thread_id}/turn` verifies ownership before `StreamingResponse` | Route inspection and existing SSE checks | Implemented |
+
+P5.2.1 report: `reports/P5.2.1_IMPLEMENTATION_REPORT.md`. PR #4 remains open;
+P6 has not started. Deferred P4 release gates and live Groq qualification remain
+mandatory.

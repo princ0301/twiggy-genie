@@ -3,7 +3,13 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from backend.genie_agent import DeterministicProvider, _normalize_intent
+from backend.genie_agent import (
+    DeterministicProvider,
+    ExecutionFenceError,
+    MCPToolClient,
+    _normalize_intent,
+    mutation_request_id,
+)
 
 
 def extract(text: str) -> dict:
@@ -49,3 +55,26 @@ def test_provider_aliases_are_normalized_at_trusted_boundary() -> None:
     assert normalized.query == "paneer"
     assert normalized.budget == 399
     assert normalized.allergens == ["peanut"]
+
+
+def test_cart_mutation_key_is_stable_across_interrupted_turn_retries() -> None:
+    assert mutation_request_id("thread-1", "request-1") == mutation_request_id("thread-1", "request-1")
+    assert mutation_request_id("thread-1", "request-1") != mutation_request_id("thread-1", "request-2")
+
+
+def test_mcp_tool_client_rejects_a_stale_execution_before_calling_transport() -> None:
+    calls = 0
+
+    async def reject() -> None:
+        raise ExecutionFenceError("superseded")
+
+    class NeverCalledSession:
+        async def call_tool(self, *_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            return None
+
+    client = MCPToolClient("token", emit=lambda *_: None, assert_execution_fence=reject)
+    with pytest.raises(ExecutionFenceError):
+        asyncio.run(client.call(NeverCalledSession(), "add_to_cart", {"dish_id": "dish"}))
+    assert calls == 0

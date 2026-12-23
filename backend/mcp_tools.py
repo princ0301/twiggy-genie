@@ -226,6 +226,38 @@ def _run[T](fn: Callable[[Session], T]) -> T:
         raise _tool_error("INTERNAL_ERROR", "The request could not be completed.") from exc
 
 
+def execute_place_order(
+    principal: Principal,
+    confirmation_id: str,
+    *,
+    high_value_ack: str | None = None,
+    request_id: str | None = None,
+    raise_domain_errors: bool = False,
+) -> OrderView:
+    """Execute placement through the same adapter used by the MCP tool.
+
+    Browser approval uses this adapter rather than calling the commerce service
+    on a second, divergent path.  The policy and transaction remain in the
+    shared commerce layer, while the MCP adapter owns the authenticated
+    operation boundary.
+    """
+
+    try:
+        with _db() as db:
+            result = place_order(
+                db, principal, confirmation_id, high_value_ack=high_value_ack, request_id=request_id
+            )
+    except DomainError as exc:
+        if raise_domain_errors:
+            raise
+        raise _tool_error(exc.code, exc.message, exc.details) from exc
+    except Exception as exc:
+        if raise_domain_errors:
+            raise
+        raise _tool_error("INTERNAL_ERROR", "The request could not be completed.") from exc
+    return OrderView.model_validate(result)
+
+
 def _filter(value: _FilterFields | None, *, open_only: bool, offset: int = 0) -> Filters:
     value = value or _FilterFields()
     constraints = value.constraints.model_dump(exclude_none=True) if value.constraints else {}
@@ -480,10 +512,9 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
         ctx: Context, confirmation_id: str, high_value_ack: str | None = None, request_id: str | None = None
     ) -> OrderView:
         principal = _principal(ctx)
-        result = _run(
-            lambda db: place_order(db, principal, confirmation_id, high_value_ack=high_value_ack, request_id=request_id)
+        return execute_place_order(
+            principal, confirmation_id, high_value_ack=high_value_ack, request_id=request_id
         )
-        return OrderView.model_validate(result)
 
     def track_order_tool(
         ctx: Context, order_id: uuid.UUID | None = None, confirmation_id: str | None = None

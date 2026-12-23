@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.api import create_app
+from backend.api import assert_turn_execution_fence, create_app
 from backend.auth import Principal, decode_token
 from backend.commerce import (
     DomainError,
@@ -30,6 +30,7 @@ from backend.commerce import (
     preview_order,
 )
 from backend.config import Settings, get_settings
+from backend.genie_agent import ExecutionFenceError
 from backend.models import (
     SCHEMA,
     Address,
@@ -37,10 +38,12 @@ from backend.models import (
     Cart,
     CartItem,
     Confirmation,
+    Conversation,
     Dish,
     MutationReceipt,
     Order,
     StatusEvent,
+    Turn,
     User,
 )
 from backend.schemas import CartItemInput, Constraints
@@ -918,3 +921,70 @@ def test_p3_final_concurrent_workers_and_cancellation_have_one_terminal_path(cli
         ).all()
         assert [event.seq for event in final_events] == list(range(1, len(final_events) + 1))
         assert outcomes
+
+
+def test_p521_postgres_execution_fence_rejects_superseded_turn(client: TestClient) -> None:
+    token, _headers = _signup_api_user(client, budget=5000)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        principal = _principal_for(client, token, session)
+        conversation = Conversation(
+            user_id=principal.user_id,
+            graph_checkpoint={"recovery": {"request_id": "old-request", "status": "in_progress"}},
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "old-request"},
+                request_id="old-request",
+                request_digest="old-digest",
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        thread_id = conversation.id
+
+    # A newer reservation supersedes the old executor in an independent
+    # transaction before it reaches its next MCP mutation.
+    with factory() as session:
+        row = session.get(Conversation, thread_id)
+        assert row is not None
+        row.graph_checkpoint = {"recovery": {"request_id": "new-request", "status": "in_progress"}}
+        old_turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "old-request")
+        )
+        assert old_turn is not None
+        old_turn.execution_status = "interrupted"
+        session.commit()
+
+    with pytest.raises(ExecutionFenceError, match="no longer owns"):
+        assert_turn_execution_fence(factory, principal.user_id, thread_id, "old-request")
+
+
+def test_p521_postgres_revision_nonce_and_proposal_mismatch_is_rejected(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        principal = _principal_for(client, token, session)
+        cart = session.scalar(select(Cart).where(Cart.user_id == principal.user_id))
+        assert cart is not None
+        challenge = create_constraint_challenge(session, principal, cart.version, Constraints(max_total=300))
+        expected_version = cart.version
+        session.commit()
+    with factory() as session:
+        with pytest.raises(DomainError) as mismatch:
+            apply_constraint_revision(
+                session,
+                principal,
+                expected_version,
+                Constraints(max_total=301),
+                challenge["action_nonce"],
+            )
+        assert mismatch.value.code == "ACK_INVALID"
+        session.rollback()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, StrictInt, field_validator, model_validator
@@ -391,6 +391,15 @@ class GenieApprovalRequest(StrictModel):
 class GenieApprovalCommitRequest(StrictModel):
     stage: Literal["normal", "high"] = "normal"
     action_nonce: str = Field(min_length=16, max_length=256)
+
+
+class GenieRevisionCommitRequest(StrictModel):
+    """The browser must authorize the exact proposal it displayed."""
+
+    action_nonce: str = Field(min_length=16, max_length=256)
+    expected_version: StrictInt = Field(ge=1)
+    purpose: Literal["default_override", "constraint_revision"]
+    proposal: dict[str, Any]
 
 
 class SearchDishesRequest(StrictModel):

@@ -136,8 +136,21 @@ export default function Home() {
     if (!threadId) return;
     try {
       if (stage === "revision") {
-        await api(`/api/genie/threads/${threadId}/revision/challenge`, { method: "POST", body: "{}" });
-        const applied = await api<{ cart: Cart }>(`/api/genie/threads/${threadId}/revision`, { method: "POST", body: "{}" });
+        const challenge = await api<{
+          action_nonce: string;
+          purpose: "default_override" | "constraint_revision";
+          expected_version: number;
+          proposal: Record<string, unknown>;
+        }>(`/api/genie/threads/${threadId}/revision/challenge`, { method: "POST", body: "{}" });
+        const applied = await api<{ cart: Cart }>(`/api/genie/threads/${threadId}/revision`, {
+          method: "POST",
+          body: JSON.stringify({
+            action_nonce: challenge.action_nonce,
+            expected_version: challenge.expected_version,
+            purpose: challenge.purpose,
+            proposal: challenge.proposal,
+          }),
+        });
         setCart(applied.cart); setApprovalStage(null);
         setMessages((previous) => [...previous, { role: "assistant", text: "The proposed safety revision was authorized and applied." }]);
         return;
