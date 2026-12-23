@@ -16,6 +16,14 @@ def test_typed_operations_cover_multi_turn_edits_and_browse_without_mutation() -
     assert extract("add two more")["quantity_operation"] == "add"
     assert extract("remove that")["operation"] == "remove"
     assert extract("show me Chinese restaurants")["operation"] == "search"
+    assert extract("find paneer")["operation"] == "search"
+    assert extract("checkout")["operation"] == "checkout"
+
+
+def test_checkout_and_revision_intents_are_explicit_operations() -> None:
+    assert extract("raise my budget limit to 1000")["operation"] == "budget_override"
+    assert extract("change the delivery ETA limit to 30 minutes")["operation"] == "constraint_revision"
+    assert extract("raise my budget limit to 1000")["budget"] == 1000
 
 
 def test_budget_bounds_are_deterministically_normalized() -> None:

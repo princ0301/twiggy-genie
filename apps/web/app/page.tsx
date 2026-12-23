@@ -59,7 +59,7 @@ export default function Home() {
   const [sending, setSending] = useState(false);
   const [streamError, setStreamError] = useState("");
   const [orderError, setOrderError] = useState("");
-  const [approvalStage, setApprovalStage] = useState<"normal" | "high" | null>(null);
+  const [approvalStage, setApprovalStage] = useState<"normal" | "high" | "revision" | null>(null);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -119,7 +119,11 @@ export default function Home() {
           if (event.kind === "assistant_text_delta") assistantText = String(event.data.text ?? "");
           if (event.kind === "cart_update") setCart(event.data as unknown as Cart);
           if (event.kind === "preview_ready") setPreview(event.data);
-          if (event.kind === "approval_required" || event.kind === "high_value_approval_required") setApprovalStage(String(event.data.stage ?? "normal") as "normal" | "high");
+          if (event.kind === "approval_required" || event.kind === "high_value_approval_required") {
+            const stage = String(event.data.stage ?? "normal") as "normal" | "high" | "revision";
+            setApprovalStage(stage);
+            if (stage === "revision") setPreview((current) => current ?? { address_label: "active address", expires_at: new Date(Date.now() + 300_000).toISOString() });
+          }
           setMessages((previous) => previous.map((message, index) => index === previous.length - 1 ? { ...message, text: assistantText, events: [...events] } : message));
         });
       }
@@ -128,12 +132,26 @@ export default function Home() {
     finally { setSending(false); inputRef.current?.focus(); }
   }
 
-  async function approve(stage: "normal" | "high") {
+  async function approve(stage: "normal" | "high" | "revision") {
     if (!threadId) return;
     try {
+      if (stage === "revision") {
+        await api(`/api/genie/threads/${threadId}/revision/challenge`, { method: "POST", body: "{}" });
+        const applied = await api<{ cart: Cart }>(`/api/genie/threads/${threadId}/revision`, { method: "POST", body: "{}" });
+        setCart(applied.cart); setApprovalStage(null);
+        setMessages((previous) => [...previous, { role: "assistant", text: "The proposed safety revision was authorized and applied." }]);
+        return;
+      }
       const challenge = await api<{ action_nonce: string }>(`/api/genie/threads/${threadId}/approval/challenge`, { method: "POST", body: JSON.stringify({ stage }) });
-      await api(`/api/genie/threads/${threadId}/approval`, { method: "POST", body: JSON.stringify({ stage, action_nonce: challenge.action_nonce }) });
-      setApprovalStage(null); setMessages((previous) => [...previous, { role: "assistant", text: stage === "high" ? "High-value approval recorded. Send yes to place the order." : "Approval recorded. Send yes to place the order." }]);
+      const committed = await api<{ placed?: boolean; requires_high?: boolean; order?: Order }>(`/api/genie/threads/${threadId}/approval`, { method: "POST", body: JSON.stringify({ stage, action_nonce: challenge.action_nonce }) });
+      setApprovalStage(committed.requires_high ? "high" : null);
+      if (committed.placed) {
+        setPreview(null); setCart(await api<Cart>("/api/cart"));
+        setOrders((previous) => committed.order ? [committed.order, ...previous] : previous);
+        setMessages((previous) => [...previous, { role: "assistant", text: "Your order is placed. I’ll keep its status here." }]);
+      } else {
+        setMessages((previous) => [...previous, { role: "assistant", text: committed.requires_high ? "Normal approval recorded. A second approval is required for this high-value order." : stage === "high" ? "High-value approval recorded." : "Approval recorded." }]);
+      }
     } catch (error) { setStreamError(error instanceof Error ? error.message : "Approval could not be recorded"); }
   }
 

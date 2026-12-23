@@ -55,7 +55,7 @@ from backend.config import Settings, get_settings
 from backend.db import build_engine, check_database, get_db
 from backend.genie_agent import GenieAgent, ProviderConfigurationError, ProviderFailure
 from backend.mcp_server import build_mcp_app, mcp
-from backend.models import Conversation, Turn
+from backend.models import Confirmation, Conversation, Turn
 from backend.ratelimit import SlidingWindowLimiter, database_allow
 from backend.schemas import (
     AddressCreate,
@@ -817,6 +817,8 @@ def create_app(
         seq = 0
         turns = db.scalars(select(Turn).where(Turn.conversation_id == row.id).order_by(Turn.sequence)).all()
         for turn in turns:
+            if turn.role == "user" and turn.execution_status == "completed":
+                continue
             for event in turn.sanitized_context.get("events", []):
                 seq += 1
                 if seq > after:
@@ -849,8 +851,10 @@ def create_app(
     ):
         enforce_cookie_csrf(request, principal, settings)
         factory = app.state.session_factory
+        replay_events: list[dict[str, Any]] | None = None
 
         async def stream():
+            nonlocal replay_events
             session: Session = factory()
             try:
                 with session.begin():
@@ -868,45 +872,80 @@ def create_app(
                             and prior.sanitized_context.get("request_id") == payload.request_id
                             and prior.execution_status == "completed"
                         ):
-                            for sequence, event in enumerate(prior.sanitized_context.get("events", []), start=1):
-                                body = {
-                                    "version": 1,
-                                    "thread_id": str(thread_id),
-                                    "seq": sequence,
-                                    "kind": event["kind"],
-                                    "data": event.get("data", {}),
-                                }
-                                yield f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
-                            return
+                            replay_events = list(prior.sanitized_context.get("events", []))
+                            break
+                    if replay_events is not None:
+                        pass
+                    else:
+                        active_other = next(
+                            (
+                                prior
+                                for prior in existing
+                                if prior.role == "user"
+                                and prior.request_id != payload.request_id
+                                and prior.execution_status == "in_progress"
+                            ),
+                            None,
+                        )
+                        if active_other is not None:
+                            age = (datetime.now(UTC) - (active_other.started_at or active_other.created_at)).total_seconds()
+                            if age > 120:
+                                active_other.execution_status = "interrupted"
+                                active_other.failure_code = "ABANDONED_TURN_RECOVERED"
+                                active_other.completed_at = datetime.now(UTC)
+                            else:
+                                raise DomainError("TURN_IN_PROGRESS", "Another turn is already running for this conversation.", 409)
                     if existing_request is not None and existing_request.execution_status == "in_progress":
                         raise DomainError("TURN_IN_PROGRESS", "This turn is already running; reconnect with its request ID.", 409)
-                    turn_sequence = conversation.version
-                    conversation.version += 1
-                    history = [
-                        {
-                            "role": "user" if prior.role == "user" else "assistant",
-                            "content": prior.sanitized_context.get("text", ""),
+                    if replay_events is None:
+                        turn_sequence = conversation.version
+                        conversation.version += 1
+                        history = [
+                            {
+                                "role": "user" if prior.role == "user" else "assistant",
+                                "content": prior.sanitized_context.get("text", ""),
+                            }
+                            for prior in existing
+                            if prior.role in {"user", "assistant"}
+                        ]
+                        checkpoint = dict(conversation.graph_checkpoint or {})
+                        checkpoint["recovery"] = {"request_id": payload.request_id, "status": "in_progress", "started_at": datetime.now(UTC).isoformat()}
+                        conversation.graph_checkpoint = checkpoint
+                        if existing_request is not None and existing_request.execution_status in {"failed", "interrupted"}:
+                            existing_request.sanitized_context = {"text": payload.text, "request_id": payload.request_id}
+                            existing_request.request_digest = request_digest
+                            existing_request.execution_status = "in_progress"
+                            existing_request.failure_code = None
+                            existing_request.started_at = datetime.now(UTC)
+                            existing_request.completed_at = None
+                        else:
+                            session.add(
+                                Turn(
+                                    conversation_id=conversation.id,
+                                    sequence=turn_sequence,
+                                    role="user",
+                                    sanitized_context={"text": payload.text, "request_id": payload.request_id},
+                                    request_id=payload.request_id,
+                                    request_digest=request_digest,
+                                    execution_status="in_progress",
+                                    started_at=datetime.now(UTC),
+                                )
+                            )
+                        profile = profile_view(session, principal.user_id)
+                        usual = preference_context(session, principal.user_id)
+                        if usual:
+                            profile["usual"] = usual
+                if replay_events is not None:
+                    for sequence, event in enumerate(replay_events, start=1):
+                        body = {
+                            "version": 1,
+                            "thread_id": str(thread_id),
+                            "seq": sequence,
+                            "kind": event["kind"],
+                            "data": event.get("data", {}),
                         }
-                        for prior in existing
-                        if prior.role in {"user", "assistant"}
-                    ]
-                    checkpoint = dict(conversation.graph_checkpoint or {})
-                    session.add(
-                        Turn(
-                            conversation_id=conversation.id,
-                            sequence=turn_sequence,
-                            role="user",
-                            sanitized_context={"text": payload.text, "request_id": payload.request_id},
-                            request_id=payload.request_id,
-                            request_digest=request_digest,
-                            execution_status="in_progress",
-                            started_at=datetime.now(UTC),
-                        )
-                    )
-                    profile = profile_view(session, principal.user_id)
-                    usual = preference_context(session, principal.user_id)
-                    if usual:
-                        profile["usual"] = usual
+                        yield f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
+                    return
                 token_session = factory()
                 try:
                     token = issue_mcp_token(token_session, principal, "genie", settings)
@@ -915,15 +954,40 @@ def create_app(
                     token_session.close()
                 events: list[dict[str, Any]] = [{"kind": "turn_start", "data": {"turn_id": str(uuid.uuid4())}}]
 
+                def persist_replayable_events(snapshot: list[dict[str, Any]]) -> None:
+                    replay_session: Session = factory()
+                    try:
+                        with replay_session.begin():
+                            replay_turn = replay_session.scalar(
+                                select(Turn).where(
+                                    Turn.conversation_id == thread_id,
+                                    Turn.request_id == payload.request_id,
+                                )
+                            )
+                            if replay_turn is not None:
+                                replay_turn.sanitized_context = {
+                                    **replay_turn.sanitized_context,
+                                    "events": list(snapshot),
+                                }
+                    finally:
+                        replay_session.close()
+
                 def sse(event: dict[str, Any], sequence: int) -> str:
                     body = {"version": 1, "thread_id": str(thread_id), "seq": sequence, "kind": event["kind"], "data": event.get("data", {})}
                     return f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
 
+                persist_replayable_events(events)
                 yield sse(events[0], 1)
-                event_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+                event_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=64)
 
                 def emit(kind: str, data: dict[str, Any]) -> None:
-                    event_queue.put_nowait({"kind": kind, "data": data})
+                    event = {"kind": kind, "data": data}
+                    if event_queue.full():
+                        try:
+                            event_queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            pass
+                    event_queue.put_nowait(event)
 
                 execution_status = "completed"
                 last_emitted = 1
@@ -942,12 +1006,14 @@ def create_app(
                         except TimeoutError:
                             continue
                         events.append(event)
+                        persist_replayable_events(events)
                         yield sse(event, len(events))
                         last_emitted = len(events)
                     result = await task
                     while not event_queue.empty():
                         event = event_queue.get_nowait()
                         events.append(event)
+                        persist_replayable_events(events)
                         yield sse(event, len(events))
                         last_emitted = len(events)
                     checkpoint = result.get("checkpoint", checkpoint)
@@ -961,7 +1027,7 @@ def create_app(
                             },
                             {
                                 "kind": "assistant_text_delta",
-                                "data": {"text": "Genie is temporarily unavailable. Your cart was not changed."},
+                                "data": {"text": "Genie is temporarily unavailable. I could not verify the final cart state; please reload it before retrying."},
                             },
                         ]
                     )
@@ -970,6 +1036,25 @@ def create_app(
                     execution_status = "interrupted"
                     if task is not None and not task.done():
                         task.cancel()
+                    recovery_session: Session = factory()
+                    try:
+                        with recovery_session.begin():
+                            recovery_conversation = _thread(recovery_session, principal.user_id, thread_id, lock=True)
+                            recovery_turn = recovery_session.scalar(
+                                select(Turn).where(
+                                    Turn.conversation_id == recovery_conversation.id,
+                                    Turn.request_id == payload.request_id,
+                                )
+                            )
+                            if recovery_turn is not None:
+                                recovery_turn.execution_status = "interrupted"
+                                recovery_turn.failure_code = "TURN_CANCELLED"
+                                recovery_turn.completed_at = datetime.now(UTC)
+                            checkpoint = dict(recovery_conversation.graph_checkpoint or {})
+                            checkpoint["recovery"] = {"request_id": payload.request_id, "status": "interrupted", "at": datetime.now(UTC).isoformat()}
+                            recovery_conversation.graph_checkpoint = checkpoint
+                    finally:
+                        recovery_session.close()
                     raise
                 except Exception:
                     execution_status = "failed"
@@ -982,18 +1067,19 @@ def create_app(
                                 "kind": "recoverable_error",
                                 "data": {
                                     "code": "RECOVERABLE_ERROR",
-                                    "message": "I could not complete that turn. Your cart was not changed.",
+                                    "message": "I could not complete that turn. Reload the cart or order state before retrying.",
                                 },
                             },
                             {
                                 "kind": "assistant_text_delta",
-                                "data": {"text": "I could not complete that turn. Your cart was not changed."},
+                                "data": {"text": "I could not complete that turn. Reload the cart or order state before retrying."},
                             },
                         ]
                     )
                     checkpoint = {**checkpoint, "phase": "discovering"}
                 while last_emitted < len(events):
                     last_emitted += 1
+                    persist_replayable_events(events[:last_emitted])
                     yield sse(events[last_emitted - 1], last_emitted)
                 with session.begin():
                     conversation = _thread(session, principal.user_id, thread_id, lock=True)
@@ -1006,6 +1092,13 @@ def create_app(
                     assistant_sequence = conversation.version
                     conversation.version += 1
                     conversation.graph_checkpoint = checkpoint
+                    recovery_checkpoint = dict(checkpoint)
+                    recovery_checkpoint["recovery"] = {
+                        "request_id": payload.request_id,
+                        "status": "completed" if execution_status == "completed" else execution_status,
+                        "at": datetime.now(UTC).isoformat(),
+                    }
+                    conversation.graph_checkpoint = recovery_checkpoint
                     text_parts = [
                         event.get("data", {}).get("text", "")
                         for event in events
@@ -1085,13 +1178,86 @@ def create_app(
         confirmation = _pending_genie_confirmation(db, principal.user_id, thread_id)
         if confirmation is None:
             raise DomainError("CONFIRMATION_INVALID", "There is no active Genie preview.", 409)
-        return approve_genie_confirmation(
+        result = approve_genie_confirmation(
             db,
             principal,
             confirmation,
             payload.stage,
             payload.action_nonce,
         )
+        # Placement is a deterministic consequence of the browser approval;
+        # it does not require another LLM turn to reinterpret "yes".
+        _thread(db, principal.user_id, thread_id)
+        confirmation_row = db.scalar(
+            select(Confirmation).where(
+                Confirmation.user_id == principal.user_id,
+                Confirmation.id_digest == hashlib.sha256(confirmation.encode()).hexdigest(),
+            )
+        )
+        if confirmation_row is not None and (payload.stage == "high" or confirmation_row.summary.get("total", 0) <= 2000):
+            order = place_order(
+                db,
+                principal,
+                confirmation,
+                request_id=f"browser:{thread_id}:{confirmation}:{payload.stage}",
+            )
+            with db.begin():
+                locked = _thread(db, principal.user_id, thread_id, lock=True)
+                checkpoint = dict(locked.graph_checkpoint or {})
+                checkpoint.pop("pending_confirmation", None)
+                checkpoint["last_order_id"] = str(order["order_id"])
+                checkpoint["phase"] = "discovering"
+                locked.graph_checkpoint = checkpoint
+                locked.version += 1
+            result.update({"placed": True, "order": order})
+        elif confirmation_row is not None and payload.stage == "normal" and confirmation_row.summary.get("total", 0) > 2000:
+            # The first approval is intentionally retained; the browser must
+            # explicitly perform the second high-value approval before placement.
+            result.update({"placed": False, "requires_high": True})
+        return result
+
+    @app.post("/api/genie/threads/{thread_id}/revision/challenge", response_model=dict)
+    def genie_revision_challenge(
+        thread_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        row = _thread(db, principal.user_id, thread_id)
+        action = row.graph_checkpoint.get("pending_action")
+        if not isinstance(action, dict) or not action.get("action_nonce"):
+            raise DomainError("ACTION_INVALID", "There is no active revision proposal.", 409)
+        return {"action_nonce": action["action_nonce"], "kind": action.get("kind"), "proposal": action}
+
+    @app.post("/api/genie/threads/{thread_id}/revision", response_model=dict)
+    def genie_revision_commit(
+        thread_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        row = _thread(db, principal.user_id, thread_id)
+        action = row.graph_checkpoint.get("pending_action")
+        if not isinstance(action, dict) or not action.get("action_nonce"):
+            raise DomainError("ACTION_INVALID", "There is no active revision proposal.", 409)
+        expected_version = int(action["expected_version"])
+        if action.get("kind") == "budget_override":
+            cart = apply_budget_override(db, principal, expected_version, int(action["new_default_limit"]), str(action["action_nonce"]))
+        elif action.get("kind") == "constraint_revision":
+            patch = Constraints.model_validate(action.get("patch", {}))
+            cart = apply_constraint_revision(db, principal, expected_version, patch, str(action["action_nonce"]))
+        else:
+            raise DomainError("ACTION_INVALID", "Unsupported revision proposal.", 409)
+        with db.begin():
+            locked = _thread(db, principal.user_id, thread_id, lock=True)
+            checkpoint = dict(locked.graph_checkpoint or {})
+            checkpoint.pop("pending_action", None)
+            checkpoint["phase"] = "discovering"
+            locked.graph_checkpoint = checkpoint
+            locked.version += 1
+        return {"applied": True, "cart": cart}
 
     @app.post("/api/genie/threads/{thread_id}/decline", response_model=dict)
     def genie_decline(

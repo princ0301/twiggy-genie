@@ -4,6 +4,7 @@ const api = process.env.PLAYWRIGHT_API_URL ?? "http://localhost:8000";
 
 test.describe("Genie browser acceptance", () => {
   test("signs up, restores the shell, edits safety defaults and keeps credentials out of the UI", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(process.env.PLAYWRIGHT_WEB_URL ?? "http://localhost:3000");
     await page.getByRole("button", { name: "Create account" }).click();
     await page.getByLabel("Email").fill(`p5-${Date.now()}@example.com`);
@@ -46,5 +47,11 @@ test.describe("Genie browser acceptance", () => {
     await page.locator("details.trace").first().locator("summary").click();
     await expect(page.getByText("verified MCP tool").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("body")).not.toContainText("confirmation_id");
+
+    await page.getByLabel("Message Genie").fill("checkout");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(page.getByText("CHECKOUT PREVIEW")).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Approve checkout" }).click();
+    await expect(page.getByText("Your order is placed.")).toBeVisible({ timeout: 30_000 });
   });
 });

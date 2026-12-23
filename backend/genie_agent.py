@@ -110,7 +110,10 @@ class DeterministicProvider:
 
         budget: int | None = None
         budget_inclusive = False
+        budget_override_match = re.search(r"(?:budget|price cap|spend|limit)\D{0,20}(\d+)", lower)
         budget_match = re.search(r"(?:under|below|less than|max(?:imum)?)[^\d₹]*₹?\s*(\d+)", lower)
+        if budget_match is None and budget_override_match is not None:
+            budget_match = budget_override_match
         if budget_match:
             strict = bool(re.match(r"(?:under|below|less than)", budget_match.group(0)))
             budget_inclusive = not strict
@@ -145,6 +148,14 @@ class DeterministicProvider:
             operation = "track"
         elif "cancel" in lower:
             operation = "cancel"
+        elif any(word in lower for word in ("budget", "spend", "price cap")) and any(
+            word in lower for word in ("increase", "raise", "change", "set", "allow", "override", "higher")
+        ):
+            operation = "budget_override"
+        elif any(word in lower for word in ("constraint", "eta", "delivery time", "spice limit")) and any(
+            word in lower for word in ("change", "revise", "update", "set", "relax", "tighten")
+        ):
+            operation = "constraint_revision"
         elif lower in {"yes", "y", "confirm", "place it", "go ahead", "checkout", "check out"} or "place it" in lower:
             operation = "checkout"
         elif lower in {"no", "n", "decline"}:
@@ -405,7 +416,7 @@ class GenieAgent:
                 current["result_text"] = "What would you like to eat? Tell me a cuisine or dish, and I’ll find an eligible option."
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                 return current
-            if operation in {"decline", "budget_override", "constraint_revision"}:
+            if operation == "decline":
                 current["result_text"] = "Please use the browser action in the checkout panel; I cannot authorize or revoke that action."
                 add_event(current, "recoverable_error", {"code": "BROWSER_ACTION_REQUIRED", "message": current["result_text"]})
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
@@ -433,7 +444,19 @@ class GenieAgent:
                         client = MCPToolClient(self.token, emit=record)
                         if operation == "checkout":
                             if not current.get("pending_confirmation"):
-                                current["result_text"] = "There is no active checkout preview."
+                                cart = await client.call(session, "view_cart", {})
+                                if not cart.get("items"):
+                                    current["result_text"] = "Your cart is empty. Tell me what you would like to add first."
+                                else:
+                                    preview = await client.call(
+                                        session,
+                                        "preview_order",
+                                        {"expected_version": cart.get("version"), "constraints": current.get("checkpoint", {}).get("active_constraints", {})},
+                                    )
+                                    current["pending_confirmation"] = preview.get("confirmation_id")
+                                    current["result_text"] = "I prepared a checkout preview. Review it, then approve it in the browser."
+                                    add_event(current, "preview_ready", _safe_preview(preview))
+                                    add_event(current, "approval_required", {"stage": "normal"})
                             else:
                                 try:
                                     order = await client.call(session, "place_order", {"confirmation_id": current["pending_confirmation"], "request_id": current["request_id"]})
@@ -462,7 +485,8 @@ class GenieAgent:
                             return current
 
                         constraints = dict(current.get("checkpoint", {}).get("active_constraints", {}))
-                        constraints["diet"] = constraints.get("diet") or intent.get("diet") or self.profile.get("diet")
+                        if intent.get("diet") is not None:
+                            constraints["diet"] = intent["diet"]
                         constraints["exclude_allergens"] = sorted(set(self.profile.get("allergens", []) + intent.get("allergens", []) + constraints.get("exclude_allergens", [])))
                         if intent.get("budget") is not None:
                             old_limit = constraints.get("max_total")
@@ -472,9 +496,67 @@ class GenieAgent:
                         if intent.get("spicy"):
                             constraints["min_spice"] = max(constraints.get("min_spice", 0), 4)
 
+                        if operation in {"budget_override", "constraint_revision"}:
+                            cart = await client.call(session, "view_cart", {})
+                            if operation == "budget_override":
+                                new_limit = intent.get("budget")
+                                if new_limit is None:
+                                    current["result_text"] = "What budget limit should I propose?"
+                                else:
+                                    challenge = await client.call(
+                                        session,
+                                        "update_cart_budget",
+                                        {"expected_version": cart.get("version"), "new_default_limit": new_limit},
+                                    )
+                                    current["checkpoint"]["pending_action"] = {
+                                        "kind": "budget_override",
+                                        "action_nonce": challenge.get("ack"),
+                                        "expected_version": challenge.get("cart_version", cart.get("version")),
+                                        "new_default_limit": new_limit,
+                                    }
+                                    current["result_text"] = "I prepared a budget-change proposal. Approve it in the browser to apply it."
+                                    add_event(current, "approval_required", {"stage": "revision", "action": "budget_override", "proposal": {"new_default_limit": new_limit}})
+                            else:
+                                patch = {key: constraints[key] for key in ("max_total", "min_spice", "max_spice", "max_eta_minutes") if key in constraints}
+                                if intent.get("max_eta_minutes") is not None:
+                                    patch["max_eta_minutes"] = intent["max_eta_minutes"]
+                                if not patch:
+                                    current["result_text"] = "What safety constraint should I propose changing?"
+                                    add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                    return current
+                                challenge = await client.call(
+                                    session,
+                                    "revise_cart_constraints",
+                                    {"expected_version": cart.get("version"), "patch": patch},
+                                )
+                                current["checkpoint"]["pending_action"] = {
+                                    "kind": "constraint_revision",
+                                    "action_nonce": challenge.get("ack"),
+                                    "expected_version": challenge.get("cart_version", cart.get("version")),
+                                    "patch": patch,
+                                }
+                                current["result_text"] = "I prepared a constraint-change proposal. Approve it in the browser to apply it."
+                                add_event(current, "approval_required", {"stage": "revision", "action": "constraint_revision", "proposal": patch})
+                            add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                            return current
+
                         if operation == "search":
-                            result = await client.call(session, "search_restaurants", {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("query"), "open_only": True})
-                            current["result_text"] = "Here are eligible restaurants: " + ", ".join(item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:5])
+                            if intent.get("dish_reference") or (intent.get("query") and not intent.get("cuisine") and not intent.get("restaurant_reference")):
+                                result = await client.call(
+                                    session,
+                                    "search_dishes",
+                                    {"quantity": 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("query"), "constraints": constraints}},
+                                )
+                                current["result_text"] = "Here are eligible dishes: " + ", ".join(
+                                    item.get("dish", item).get("name", item.get("id", "dish")) for item in result.get("items", [])[:5]
+                                )
+                            else:
+                                result = await client.call(
+                                    session,
+                                    "search_restaurants",
+                                    {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("restaurant_reference") or intent.get("query"), "open_only": True, "constraints": constraints},
+                                )
+                                current["result_text"] = "Here are eligible restaurants: " + ", ".join(item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:5])
                             add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                             return current
 
@@ -521,11 +603,7 @@ class GenieAgent:
                         current["checkpoint"]["last_dish_id"] = next((item.get("dish_id") for item in cart.get("items", []) if item.get("dish_id") == preferred_id), None)
                         current["checkpoint"]["active_constraints"] = constraints
                         add_event(current, "cart_update", _safe_cart(cart))
-                        preview = await client.call(session, "preview_order", {"expected_version": cart.get("version"), "constraints": constraints})
-                        current["pending_confirmation"] = preview.get("confirmation_id")
-                        current["result_text"] = "I updated your cart and prepared a checkout preview. Review it, then approve it in the browser."
-                        add_event(current, "preview_ready", _safe_preview(preview))
-                        add_event(current, "approval_required", {"stage": "normal"})
+                        current["result_text"] = "I updated your cart. Say checkout when you want me to prepare a preview."
                         add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                         return current
 

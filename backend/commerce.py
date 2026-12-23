@@ -590,6 +590,14 @@ def create_constraint_challenge(
             raise DomainError("CART_CHANGED", "Cart changed. Reload and retry.", 409)
         token, digest = _challenge_token()
         expires = datetime.now(UTC) + timedelta(minutes=PREVIEW_MINUTES)
+        challenge_channel = principal.channel
+        challenge_session = str(principal.session_id)
+        if principal.channel == "genie":
+            delegated = db.get(AuthSession, principal.session_id)
+            if delegated is None or delegated.parent_session_id is None:
+                raise DomainError("FORBIDDEN", "Genie approval has no active browser parent.", 403)
+            challenge_channel = "member"
+            challenge_session = str(delegated.parent_session_id)
         db.add(
             ActionChallenge(
                 nonce_digest=digest,
@@ -598,8 +606,8 @@ def create_constraint_challenge(
                 cart_version=cart.version,
                 confirmation_digest=None,
                 purpose=purpose,
-                channel=principal.channel,
-                session_binding=str(principal.session_id),
+                channel=challenge_channel,
+                session_binding=challenge_session,
                 proposal=_constraint_patch(patch),
                 proposed_limit=patch.max_total,
                 normalized_patch=_constraint_patch(patch),
@@ -1422,8 +1430,12 @@ def place_order(
                     )
                 )
         confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
-        if confirmation.channel != principal.channel or (
-            confirmation.session_binding and confirmation.session_binding != str(principal.session_id)
+        channel_mismatch = confirmation.channel != principal.channel and not (
+            principal.channel == "member" and confirmation.channel == "genie"
+        )
+        session_mismatch = confirmation.session_binding and confirmation.session_binding != str(principal.session_id)
+        if channel_mismatch or (
+            session_mismatch and not (principal.channel == "member" and confirmation.channel == "genie")
         ):
             raise DomainError("CONFIRMATION_INVALID", "Confirmation is bound to another session.", 409)
         current_address_id = cart.address_id or profile.active_address_id
@@ -1488,24 +1500,52 @@ def place_order(
                 if genie_high_approval.browser_session_id != browser_session_id:
                     raise DomainError("FORBIDDEN", "This approval belongs to another browser session.", 403)
         if principal.channel == "member":
-            normal_approval = db.scalar(
-                select(ApprovalAction).where(
-                    ApprovalAction.user_id == principal.user_id,
-                    ApprovalAction.confirmation_digest == confirmation.id_digest,
-                    ApprovalAction.kind == "normal",
+            if confirmation.channel == "genie":
+                normal_approval_genie = db.scalar(
+                    select(GenieApproval).where(
+                        GenieApproval.user_id == principal.user_id,
+                        GenieApproval.confirmation_digest == confirmation.id_digest,
+                        GenieApproval.stage == "normal",
+                        GenieApproval.browser_session_id == principal.session_id,
+                    )
                 )
-            )
-            if normal_approval is None:
-                raise DomainError("APPROVAL_REQUIRED", "Browser approval is required before placement.", 409)
-            if payload["total"] > 2000:
-                high_approval = db.scalar(
+            else:
+                normal_approval_member = db.scalar(
                     select(ApprovalAction).where(
                         ApprovalAction.user_id == principal.user_id,
                         ApprovalAction.confirmation_digest == confirmation.id_digest,
-                        ApprovalAction.kind == "high",
+                        ApprovalAction.kind == "normal",
                     )
                 )
-                if high_approval is None:
+            if confirmation.channel == "genie":
+                normal_present = normal_approval_genie is not None
+            else:
+                normal_present = normal_approval_member is not None
+            if not normal_present:
+                raise DomainError("APPROVAL_REQUIRED", "Browser approval is required before placement.", 409)
+            if payload["total"] > 2000:
+                if confirmation.channel == "genie":
+                    high_approval_genie = db.scalar(
+                        select(GenieApproval).where(
+                            GenieApproval.user_id == principal.user_id,
+                            GenieApproval.confirmation_digest == confirmation.id_digest,
+                            GenieApproval.stage == "high",
+                            GenieApproval.browser_session_id == principal.session_id,
+                        )
+                    )
+                else:
+                    high_approval_member = db.scalar(
+                        select(ApprovalAction).where(
+                            ApprovalAction.user_id == principal.user_id,
+                            ApprovalAction.confirmation_digest == confirmation.id_digest,
+                            ApprovalAction.kind == "high",
+                        )
+                    )
+                if confirmation.channel == "genie":
+                    high_present = high_approval_genie is not None
+                else:
+                    high_present = high_approval_member is not None
+                if not high_present:
                     raise DomainError("HIGH_VALUE_CONFIRMATION_REQUIRED", "A second browser approval is required.", 409)
         if principal.channel != "member" and payload["total"] > 2000:
             if not confirmation.high_ack_digest:

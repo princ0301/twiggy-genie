@@ -28,3 +28,15 @@ Final implementation commit: `bb134b8ecc3a7ee4bc535896da6d8328c012da95` | PR: ht
 | R06/R09 | Durable reservation plus queue-backed SSE | `0006_p51_durable_turns`, API turn route | Implemented; delayed-MCP timing pending |
 | R07/R08 | Request digest/status fencing and retained request IDs | migration/model/API paths | Implemented; multi-instance PostgreSQL evidence pending |
 | Groq | Strict structured output, bounded retry/repair, telemetry | `P5.1_GROQ_VERIFICATION_REPORT.md` | Live provider boundary verified; full live-provider commerce remains a release gate |
+
+## P5.2 corrective traceability
+
+| Finding | Corrective code | Regression/evidence | Status |
+|---|---|---|---|
+| Checkout preview and deterministic browser placement | `backend/genie_agent.py`, `backend/api.py`, `backend/commerce.py` | Checkout/revision intent tests; hosted checkout flow | Implemented; isolated PostgreSQL checkout evidence remains hosted |
+| Real budget and constraint proposals | MCP proposal calls plus browser challenge/commit routes | `tests/test_p51_agent.py`; guarded acceptance suite | Implemented; browser revision evidence remains a release gate |
+| Search routing and hard-constraint intersection | Distinct dish/restaurant MCP calls and profile-safe constraint merge | `tests/test_p51_agent.py`; commerce policy suite | Implemented |
+| Conversation serialization and recovery | Per-conversation in-progress fencing, abandoned-turn recovery, persisted recovery checkpoint | Full suite passes locally; PostgreSQL multi-session race suite | Implemented; hosted database evidence required |
+| Authoritative recovery messaging | Reload/reconcile messaging and recovery metadata before execution | API stream error paths | Implemented |
+| Replayable bounded SSE | Bounded queue, persisted event snapshots, resume cursor and cancellation finalization | API stream/replay code; hosted browser stream flow | Implemented; delayed-provider and disconnect evidence remains a release gate |
+| Acceptance evidence | Full local quality gates and hosted CI requested; live Groq matrix is isolated and non-fabricated | `reports/P5.2_IMPLEMENTATION_REPORT.md` | Conditional pending hosted PostgreSQL/Groq qualification |
