@@ -9,7 +9,7 @@
 | Authenticated SSE | `/api/genie/threads/{id}/turn`, CSRF, versioned event envelope, replay route | Route implementation; frontend local runtime unavailable |
 | Checkout approval | `GenieApproval`, `0005_p5_genie`, browser challenge/commit/decline routes, `place_order` gate | Existing Genie-denial regression plus code path; dedicated DB race evidence pending |
 | Safety/prompt injection | MCP-only commerce, typed constraints, no restaurant descriptions in traces, redacted handles | Existing P3/P4 safety suites plus parser tests |
-| Web app | `apps/web/app/page.tsx`, responsive `globals.css` | Source complete; hosted lint/typecheck/build passed; live Playwright commerce remains pending |
+| Web app | `apps/web/app/page.tsx`, responsive `globals.css` | Source complete; hosted lint/typecheck/build passed; final hosted Playwright smoke passed 2/2 |
 | Preference memory | Existing owner-scoped `preference_memory` retained for service integration | Full "my usual" delivered-order evidence remains a release limitation |
 
 Deferred P4 release gates remain mandatory: public HTTPS Inspector, complete
@@ -27,4 +27,4 @@ Final implementation commit: `9770dc5` | PR: https://github.com/princ0301/twiggy
 | R03 | Authoritative decline revocation and checkpoint reconciliation | `decline_genie_confirmation`, browser route | Implemented; browser integration pending |
 | R06/R09 | Durable reservation plus queue-backed SSE | `0006_p51_durable_turns`, API turn route | Implemented; delayed-MCP timing pending |
 | R07/R08 | Request digest/status fencing and retained request IDs | migration/model/API paths | Implemented; multi-instance PostgreSQL evidence pending |
-| Groq | Strict structured output, bounded retry/repair, telemetry | `P5.1_GROQ_VERIFICATION_REPORT.md` | Live provider boundary verified |
+| Groq | Strict structured output, bounded retry/repair, telemetry | `P5.1_GROQ_VERIFICATION_REPORT.md` | Live provider boundary verified; full live-provider commerce remains a release gate |

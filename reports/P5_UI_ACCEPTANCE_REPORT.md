@@ -16,12 +16,13 @@ against an isolated backend, including preview-without-placement, decline,
 browser approval, high-value double approval, reconnect and mobile 320px
 verification.
 
-Hosted frontend lint, TypeScript typecheck and production build passed in CI
-run https://github.com/princ0301/twiggy-genie/actions/runs/51351473403. The
-workflow does not yet run a live Playwright commerce job, so that evidence is
-still a release limitation rather than a fabricated pass.
+Hosted frontend lint, TypeScript typecheck and production build passed in CI.
+The final hosted browser job passed both browser tests in CI run
+https://github.com/princ0301/twiggy-genie/actions/runs/51368209187. The job
+used isolated PostgreSQL and the deterministic provider; it did not claim the
+full live-provider commerce matrix.
 
-P5.1 did not claim screenshots or Playwright success: Node/pnpm and a live
-seeded backend were not available on this workstation. The required hosted
-browser job remains an explicit release gate, including 320px checkout,
-decline, high-value approval, reconnect and tracking flows.
+P5.1 did not claim local screenshots because Node/pnpm were not available on
+this workstation. The hosted smoke is green, while 320px checkout, decline,
+high-value approval, reconnect and tracking flows remain explicit release
+limitations.
