@@ -1354,10 +1354,13 @@ def create_app(
             except ToolFailure as exc:
                 raise DomainError(exc.code, exc.message, 409, exc.details) from exc
             except Exception as exc:
+                detail = str(exc)
+                if isinstance(exc, BaseExceptionGroup):
+                    detail = "; ".join(str(item) for item in exc.exceptions)
                 LOGGER.error(
                     "browser_mcp_placement_failed type=%s detail=%s",
                     type(exc).__name__,
-                    str(exc)[:256],
+                    detail[:256],
                 )
                 raise DomainError("MCP_PLACEMENT_FAILED", "The approved placement could not be completed.", 502) from exc
             db.rollback()
