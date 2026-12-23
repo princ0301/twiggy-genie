@@ -15,6 +15,8 @@ from backend.models import (
     Address,
     AuthSession,
     Cart,
+    Dish,
+    PreferenceMemory,
     Profile,
     ProfileAllergen,
     Restaurant,
@@ -30,6 +32,24 @@ class DomainError(Exception):
         self.message = message
         self.status_code = status_code
         self.details = details or {}
+
+
+def preference_context(db: Session, user_id: uuid.UUID) -> dict[str, str] | None:
+    """Return only the owner-scoped, current-catalogue identity for a usual dish."""
+    row = db.execute(
+        select(PreferenceMemory, Dish)
+        .join(Dish, Dish.id == PreferenceMemory.dish_id)
+        .where(PreferenceMemory.user_id == user_id)
+        .order_by(PreferenceMemory.last_delivered_at.desc(), PreferenceMemory.dish_id)
+    ).first()
+    if row is None:
+        return None
+    memory, dish = row
+    return {
+        "dish_id": dish.id,
+        "restaurant_id": dish.restaurant_id,
+        "delivered_quantity": str(memory.delivered_quantity),
+    }
 
 
 def _median_coordinates(db: Session, city: str) -> tuple[float, float]:
@@ -80,9 +100,7 @@ def provision_user(
         kind=kind,
         email_normalized=normalized_email,
         password_hash=hash_password(password) if password else None,
-        expires_at=(datetime.now(UTC) + timedelta(days=settings.eval_retention_days))
-        if kind == "eval"
-        else None,
+        expires_at=(datetime.now(UTC) + timedelta(days=settings.eval_retention_days)) if kind == "eval" else None,
     )
     db.add(user)
     db.flush()
@@ -138,9 +156,7 @@ def create_eval_token(db: Session, profile: ProfileInput, settings: Settings) ->
 
 
 def authenticate_member(db: Session, email: str, password: str, settings: Settings) -> str:
-    user = db.scalar(
-        select(User).where(User.email_normalized == email.lower().strip(), User.kind == "member")
-    )
+    user = db.scalar(select(User).where(User.email_normalized == email.lower().strip(), User.kind == "member"))
     if (
         user is None
         or user.password_hash is None
@@ -233,9 +249,12 @@ def address_view(address: Address) -> dict:
 
 
 def list_addresses(db: Session, user_id: uuid.UUID) -> list[dict]:
-    return [address_view(item) for item in db.scalars(
-        select(Address).where(Address.user_id == user_id, Address.active.is_(True)).order_by(Address.id)
-    ).all()]
+    return [
+        address_view(item)
+        for item in db.scalars(
+            select(Address).where(Address.user_id == user_id, Address.active.is_(True)).order_by(Address.id)
+        ).all()
+    ]
 
 
 def update_profile(db: Session, user_id: uuid.UUID, patch: ProfilePatch) -> dict:

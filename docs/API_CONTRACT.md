@@ -45,6 +45,8 @@ The typed Cart, Line, Order, Event, Preview, Filters, Constraints, Restaurant, D
 | GET /orders/{id}; POST /orders/{id}/cancel | none; {} | Order; owner only. Cancel only in PLACED or ACCEPTED; repeating CANCELLED is idempotent. |
 | GET /orders/{id}/events | Last-Event-ID header optional | authenticated text/event-stream, event: status, id=seq, data=Event |
 | POST /chat/turns | {conversation_id?:string,text:string,request_id:string} | authenticated streamed events with conversation_id, turn_id, seq, kind (delta/tool_start/tool_end/cart/preview/question/done/error), data object per kind. tool events include call_id/name and sanitized input or result, cart wraps the typed cart and preview carries the display-safe subset specified below. No raw secrets in trace. |
+| POST /genie/threads; GET /genie/threads/{id}; POST /genie/threads/{id}/turn | create/read an owner-scoped LangGraph thread; turn body `{text,request_id}` | cookie-authenticated CSRF-protected SSE with versioned `turn_start`, `assistant_text_delta`, `tool_call_start`, `tool_result`, `cart_update`, `preview_ready`, `approval_required`, `high_value_approval_required`, `order_status`, `recoverable_error` and `turn_complete` events |
+| POST /genie/threads/{id}/approval/challenge; POST /genie/threads/{id}/approval; POST /genie/threads/{id}/decline | browser stage and one-use action nonce | authenticated browser-only approval/decline for the pending Genie preview; delegated MCP credentials cannot call these routes |
 | GET /preferences; DELETE /preferences | none | {items:[{dish_id:string,delivered_quantity:int}]} or 204; owner only |
 
 Cart replacement never truncates quantities. The projected target quantity must

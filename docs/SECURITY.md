@@ -75,3 +75,11 @@ domain-error JSON envelope may have an SDK transport prefix removed; validation
 and protocol failures remain distinguishable, while unexpected exceptions and
 output-validation failures become a generic `INTERNAL_ERROR` without sentinel,
 driver or model text.
+
+P5 adds a distinct browser approval record for Genie. The graph can create a
+preview, but it cannot mint the browser nonce or write `genie_approvals`.
+Approval routes require the member cookie and CSRF token and re-check the
+confirmation's owner, cart, profile and address versions. A delegated Genie
+placement is denied until a matching normal record exists; totals above INR
+2,000 additionally require a distinct high-stage record. Confirmation handles
+remain server-side checkpoint state and are omitted from SSE traces/history.

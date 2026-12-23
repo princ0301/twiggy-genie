@@ -306,6 +306,21 @@ class PlaceOrderRequest(StrictModel):
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
+class ChatTurnRequest(StrictModel):
+    conversation_id: UUID | None = None
+    text: str = Field(min_length=1, max_length=4000)
+    request_id: str = Field(min_length=1, max_length=128)
+
+
+class GenieApprovalRequest(StrictModel):
+    stage: Literal["normal", "high"] = "normal"
+
+
+class GenieApprovalCommitRequest(StrictModel):
+    stage: Literal["normal", "high"] = "normal"
+    action_nonce: str = Field(min_length=16, max_length=256)
+
+
 class SearchDishesRequest(StrictModel):
     quantity: StrictInt = Field(default=1, ge=1, le=99)
     filters: Filters = Field(default_factory=Filters)

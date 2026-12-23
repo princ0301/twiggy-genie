@@ -1,8 +1,12 @@
 """FastAPI application and REST adapters for the P2/P3 foundation."""
 
+# The route signatures and SSE envelopes intentionally remain explicit.
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import secrets
 import uuid
@@ -14,6 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
@@ -23,12 +28,15 @@ from backend.commerce import (
     apply_budget_override,
     apply_constraint_revision,
     approve_confirmation,
+    approve_genie_confirmation,
     cancel_order,
     create_constraint_challenge,
     decline_confirmation,
+    decline_genie_confirmation,
     get_menu,
     get_order,
     issue_confirmation_action,
+    issue_genie_approval_action,
     list_orders,
     mutate_cart,
     pending_actions,
@@ -42,7 +50,9 @@ from backend.commerce import (
 )
 from backend.config import Settings, get_settings
 from backend.db import build_engine, check_database, get_db
+from backend.genie_agent import GenieAgent, ProviderConfigurationError, ProviderFailure
 from backend.mcp_server import build_mcp_app, mcp
+from backend.models import Conversation, Turn
 from backend.ratelimit import SlidingWindowLimiter, database_allow
 from backend.schemas import (
     AddressCreate,
@@ -52,12 +62,15 @@ from backend.schemas import (
     BudgetOverrideRequest,
     CartItemInput,
     CartResetRequest,
+    ChatTurnRequest,
     ConfirmationActionRequest,
     ConfirmationChallengeRequest,
     ConstraintChallengeRequest,
     ConstraintRevisionRequest,
     Constraints,
     Filters,
+    GenieApprovalCommitRequest,
+    GenieApprovalRequest,
     LoginRequest,
     MCPTokenRequest,
     PlaceOrderRequest,
@@ -77,6 +90,7 @@ from backend.service import (
     create_member_token,
     issue_mcp_token,
     list_addresses,
+    preference_context,
     profile_view,
     select_address,
     update_profile,
@@ -727,6 +741,312 @@ def create_app(
         return StreamingResponse(
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
         )
+
+    def genie_browser_principal(principal: Principal = Depends(_principal_dependency)) -> Principal:
+        if principal.channel != "member" or not principal.has_scope("api"):
+            raise DomainError("FORBIDDEN", "Genie requires an authenticated browser session.", 403)
+        return principal
+
+    def _thread(db: Session, user_id: uuid.UUID, thread_id: uuid.UUID, *, lock: bool = False) -> Conversation:
+        query = select(Conversation).where(Conversation.id == thread_id, Conversation.user_id == user_id)
+        if lock:
+            query = query.with_for_update()
+        row = db.scalar(query)
+        if row is None:
+            raise DomainError("NOT_FOUND", "Conversation not found.", 404)
+        return row
+
+    @app.post("/api/genie/threads", response_model=dict, status_code=status.HTTP_201_CREATED)
+    def create_genie_thread(
+        request: Request, principal: Principal = Depends(genie_browser_principal), db: Session = Depends(get_db)
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        with db.begin():
+            row = Conversation(user_id=principal.user_id, graph_checkpoint={"phase": "discovering"}, version=1)
+            db.add(row)
+            db.flush()
+            return {"thread_id": str(row.id), "version": row.version, "messages": []}
+
+    @app.get("/api/genie/threads", response_model=dict)
+    def list_genie_threads(principal: Principal = Depends(genie_browser_principal), db: Session = Depends(get_db)):
+        rows = db.scalars(
+            select(Conversation).where(Conversation.user_id == principal.user_id).order_by(Conversation.id.desc())
+        ).all()
+        return {"items": [{"thread_id": str(row.id), "version": row.version} for row in rows]}
+
+    @app.get("/api/genie/threads/{thread_id}", response_model=dict)
+    def get_genie_thread(
+        thread_id: uuid.UUID, principal: Principal = Depends(genie_browser_principal), db: Session = Depends(get_db)
+    ):
+        row = _thread(db, principal.user_id, thread_id)
+        turns = db.scalars(select(Turn).where(Turn.conversation_id == row.id).order_by(Turn.sequence)).all()
+        return {
+            "thread_id": str(row.id),
+            "version": row.version,
+            "messages": [
+                {
+                    "sequence": turn.sequence,
+                    "role": turn.role,
+                    "text": turn.sanitized_context.get("text", ""),
+                    "events": turn.sanitized_context.get("events", []),
+                }
+                for turn in turns
+            ],
+        }
+
+    @app.get("/api/genie/threads/{thread_id}/events")
+    def replay_genie_events(
+        thread_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+        db: Session = Depends(get_db),
+    ):
+        row = _thread(db, principal.user_id, thread_id)
+        try:
+            after = max(0, int(request.headers.get("Last-Event-ID", "0")))
+        except ValueError:
+            after = 0
+        replay: list[dict[str, Any]] = []
+        seq = 0
+        turns = db.scalars(select(Turn).where(Turn.conversation_id == row.id).order_by(Turn.sequence)).all()
+        for turn in turns:
+            for event in turn.sanitized_context.get("events", []):
+                seq += 1
+                if seq > after:
+                    replay.append({"seq": seq, **event})
+
+        def replay_stream():
+            for event in replay:
+                body = {
+                    "version": 1,
+                    "thread_id": str(thread_id),
+                    "seq": event["seq"],
+                    "kind": event["kind"],
+                    "data": event.get("data", {}),
+                }
+                yield f"id: {event['seq']}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
+            yield ": heartbeat\n\n"
+
+        return StreamingResponse(
+            replay_stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.post("/api/genie/threads/{thread_id}/turn")
+    async def genie_turn(
+        thread_id: uuid.UUID,
+        payload: ChatTurnRequest,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        factory = app.state.session_factory
+
+        async def stream():
+            session: Session = factory()
+            try:
+                with session.begin():
+                    conversation = _thread(session, principal.user_id, thread_id, lock=True)
+                    existing = session.scalars(
+                        select(Turn).where(Turn.conversation_id == conversation.id).order_by(Turn.sequence)
+                    ).all()
+                    for prior in existing:
+                        if (
+                            prior.sanitized_context.get("request_id") == payload.request_id
+                            and prior.role == "assistant"
+                        ):
+                            for sequence, event in enumerate(prior.sanitized_context.get("events", []), start=1):
+                                body = {
+                                    "version": 1,
+                                    "thread_id": str(thread_id),
+                                    "seq": sequence,
+                                    "kind": event["kind"],
+                                    "data": event.get("data", {}),
+                                }
+                                yield f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
+                            return
+                    turn_sequence = conversation.version
+                    conversation.version += 1
+                    history = [
+                        {
+                            "role": "user" if prior.role == "user" else "assistant",
+                            "content": prior.sanitized_context.get("text", ""),
+                        }
+                        for prior in existing
+                        if prior.role in {"user", "assistant"}
+                    ]
+                    checkpoint = dict(conversation.graph_checkpoint or {})
+                    session.add(
+                        Turn(
+                            conversation_id=conversation.id,
+                            sequence=turn_sequence,
+                            role="user",
+                            sanitized_context={"text": payload.text, "request_id": payload.request_id},
+                        )
+                    )
+                    profile = profile_view(session, principal.user_id)
+                    usual = preference_context(session, principal.user_id)
+                    if usual:
+                        profile["usual"] = usual
+                token_session = factory()
+                try:
+                    token = issue_mcp_token(token_session, principal, "genie", settings)
+                    token_session.commit()
+                finally:
+                    token_session.close()
+                events: list[dict[str, Any]] = [{"kind": "turn_start", "data": {"turn_id": str(uuid.uuid4())}}]
+                try:
+                    agent = GenieAgent(
+                        settings, token=token, profile=profile, checkpoint=checkpoint, emit=lambda *_: None
+                    )
+                    result = await agent.run(
+                        thread_id=str(thread_id),
+                        turn_sequence=turn_sequence,
+                        text=payload.text,
+                        request_id=payload.request_id,
+                        history=history,
+                    )
+                    events.extend(result.get("events", []))
+                    checkpoint = result.get("checkpoint", checkpoint)
+                except (ProviderConfigurationError, ProviderFailure) as exc:
+                    events.extend(
+                        [
+                            {
+                                "kind": "recoverable_error",
+                                "data": {"code": "PROVIDER_UNAVAILABLE", "message": str(exc)},
+                            },
+                            {
+                                "kind": "assistant_text_delta",
+                                "data": {"text": "Genie is temporarily unavailable. Your cart was not changed."},
+                            },
+                        ]
+                    )
+                    checkpoint = {**checkpoint, "phase": "discovering"}
+                except Exception:
+                    LOGGER.exception(
+                        "genie_turn_failed", extra={"thread_id": str(thread_id), "user_id": str(principal.user_id)}
+                    )
+                    events.extend(
+                        [
+                            {
+                                "kind": "recoverable_error",
+                                "data": {
+                                    "code": "RECOVERABLE_ERROR",
+                                    "message": "I could not complete that turn. Your cart was not changed.",
+                                },
+                            },
+                            {
+                                "kind": "assistant_text_delta",
+                                "data": {"text": "I could not complete that turn. Your cart was not changed."},
+                            },
+                        ]
+                    )
+                    checkpoint = {**checkpoint, "phase": "discovering"}
+                with session.begin():
+                    conversation = _thread(session, principal.user_id, thread_id, lock=True)
+                    assistant_sequence = conversation.version
+                    conversation.version += 1
+                    conversation.graph_checkpoint = checkpoint
+                    text_parts = [
+                        event.get("data", {}).get("text", "")
+                        for event in events
+                        if event.get("kind") == "assistant_text_delta"
+                    ]
+                    session.add(
+                        Turn(
+                            conversation_id=conversation.id,
+                            sequence=assistant_sequence,
+                            role="assistant",
+                            sanitized_context={
+                                "text": " ".join(part for part in text_parts if part),
+                                "request_id": payload.request_id,
+                                "events": events,
+                                "provider": checkpoint.get("provider"),
+                                "model": checkpoint.get("model"),
+                            },
+                        )
+                    )
+                for sequence, event in enumerate(events, start=1):
+                    body = {
+                        "version": 1,
+                        "thread_id": str(thread_id),
+                        "seq": sequence,
+                        "kind": event["kind"],
+                        "data": event.get("data", {}),
+                    }
+                    yield f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
+            finally:
+                session.close()
+
+        return StreamingResponse(
+            stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        )
+
+    @app.post("/api/chat/turns")
+    async def chat_turn_alias(
+        payload: ChatTurnRequest,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+        db: Session = Depends(get_db),
+    ):
+        """Compatibility adapter for the approved `/api/chat/turns` contract."""
+        enforce_cookie_csrf(request, principal, settings)
+        thread_id = payload.conversation_id
+        if thread_id is None:
+            with db.begin():
+                row = Conversation(user_id=principal.user_id, graph_checkpoint={"phase": "discovering"}, version=1)
+                db.add(row)
+                db.flush()
+                thread_id = row.id
+        return await genie_turn(thread_id, payload, request, principal)
+
+    def _pending_genie_confirmation(db: Session, user_id: uuid.UUID, thread_id: uuid.UUID) -> str:
+        row = _thread(db, user_id, thread_id)
+        token = row.graph_checkpoint.get("pending_confirmation")
+        if not token:
+            raise DomainError("CONFIRMATION_INVALID", "There is no active Genie preview.", 409)
+        return str(token)
+
+    @app.post("/api/genie/threads/{thread_id}/approval/challenge", response_model=dict)
+    def genie_approval_challenge(
+        thread_id: uuid.UUID,
+        payload: GenieApprovalRequest,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        return issue_genie_approval_action(
+            db, principal, _pending_genie_confirmation(db, principal.user_id, thread_id), payload.stage
+        )
+
+    @app.post("/api/genie/threads/{thread_id}/approval", response_model=dict)
+    def genie_approval_commit(
+        thread_id: uuid.UUID,
+        payload: GenieApprovalCommitRequest,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        return approve_genie_confirmation(
+            db,
+            principal,
+            _pending_genie_confirmation(db, principal.user_id, thread_id),
+            payload.stage,
+            payload.action_nonce,
+        )
+
+    @app.post("/api/genie/threads/{thread_id}/decline", response_model=dict)
+    def genie_decline(
+        thread_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(genie_browser_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        return decline_genie_confirmation(db, principal, _pending_genie_confirmation(db, principal.user_id, thread_id))
 
     mcp_app = build_mcp_app(settings, session_factory=application_session_factory)
     app.add_route("/mcp", cast(Any, mcp_app), methods=["GET", "POST", "DELETE"])

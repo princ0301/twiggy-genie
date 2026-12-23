@@ -116,3 +116,18 @@ Expired evaluation accounts are cleaned with the explicit command
 `RETENTION_DATABASE_URL` with the dedicated retention role first. Use
 `--dry-run` to inspect eligibility; the command never deletes member accounts,
 uses bounded `SKIP LOCKED` batches, and logs only aggregate counts.
+
+## Native Genie (P5)
+
+Run the API and web app from the same checkout. In development/CI the default
+`GENIE_PROVIDER=deterministic` provider is reproducible and never used in
+production. Production requires `GENIE_PROVIDER=openai_compatible`, a server-only
+`GENIE_API_KEY`, `GENIE_MODEL`, `GENIE_API_BASE_URL` and `GENIE_MCP_URL` pointing
+at the backend `/mcp` origin. The graph uses the official MCP client for all
+commerce operations. Browser approval routes are CSRF protected and a Genie
+preview cannot be placed until the authenticated browser records the matching
+normal (and, above INR 2,000, high-value) approval.
+
+Chat endpoints are `POST /api/genie/threads`, `GET /api/genie/threads/{thread_id}`,
+`POST /api/genie/threads/{thread_id}/turn` (authenticated SSE), replay at
+`/events`, and browser approval challenge, commit and decline routes.

@@ -409,6 +409,40 @@ class Conversation(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
+class GenieApproval(Base):
+    """Browser approval for a preview created by a delegated Genie session.
+
+    This is deliberately separate from ``ApprovalAction``: the latter is the
+    member checkout flow, while this table records the independent browser
+    gesture that authorizes a server-side delegated MCP placement.
+    """
+
+    __tablename__ = "genie_approvals"
+    __table_args__ = (
+        UniqueConstraint("confirmation_digest", "stage", name="uq_genie_approvals_confirmation_stage"),
+        ForeignKeyConstraint(
+            ["confirmation_digest", "user_id"],
+            [f"{SCHEMA}.confirmations.id_digest", f"{SCHEMA}.confirmations.user_id"],
+            name="fk_genie_approvals_confirmation_owner",
+        ),
+        CheckConstraint("stage in ('normal', 'high')", name="ck_genie_approvals_stage"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
+    )
+    confirmation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    cart_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    cart_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    address_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    address_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    stage: Mapped[str] = mapped_column(String(16), nullable=False)
+    browser_session_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Turn(Base):
     __tablename__ = "turns"
     __table_args__ = (
