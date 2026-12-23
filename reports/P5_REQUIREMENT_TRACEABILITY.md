@@ -40,3 +40,5 @@ Final implementation commit: `bb134b8ecc3a7ee4bc535896da6d8328c012da95` | PR: ht
 | Authoritative recovery messaging | Reload/reconcile messaging and recovery metadata before execution | API stream error paths | Implemented |
 | Replayable bounded SSE | Bounded queue, persisted event snapshots, resume cursor and cancellation finalization | API stream/replay code; hosted browser stream flow | Implemented; delayed-provider and disconnect evidence remains a release gate |
 | Acceptance evidence | Full local quality gates and hosted CI requested; live Groq matrix is isolated and non-fabricated | `reports/P5.2_IMPLEMENTATION_REPORT.md` | Conditional pending hosted PostgreSQL/Groq qualification |
+
+P5.2 final implementation commit: `5797299b384006638e8448df807bbb56106f2ece` | Hosted CI: https://github.com/princ0301/twiggy-genie/actions/runs/51379491735
