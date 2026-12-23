@@ -49,7 +49,7 @@ test.describe("Genie browser acceptance", () => {
 
     await page.getByLabel("Message Genie").fill("checkout");
     await page.getByRole("button", { name: "Send message" }).click();
-    await expect(page.getByText("CHECKOUT PREVIEW")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("CHECKOUT PREVIEW", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Approve checkout" }).click();
     await expect(page.getByText("Your order is placed.")).toBeVisible({ timeout: 30_000 });
   });
