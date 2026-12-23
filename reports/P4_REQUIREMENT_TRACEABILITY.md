@@ -46,3 +46,8 @@ was verified by hosted [CI run 51149784551](https://github.com/princ0301/twiggy-
 acceptance, migrations and restricted-role checks passed, and frontend checks
 passed. The subsequent report-only commit was also verified by
 [CI run 51150318291](https://github.com/princ0301/twiggy-genie/actions/runs/51150318291).
+
+P4.2.1 worker correction commit [`7b495f5`](https://github.com/princ0301/twiggy-genie/commit/7b495f50bfb916cab15fe37a808fc3088f3f40d7)
+was verified by [CI run 51339019575](https://github.com/princ0301/twiggy-genie/actions/runs/51339019575):
+82 backend tests passed, coverage was 87%, and the restricted-role, migration,
+real HTTP SDK and frontend checks passed.
