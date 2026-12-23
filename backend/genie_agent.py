@@ -560,7 +560,13 @@ class GenieAgent:
                             add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                             return current
 
-                        mutate_existing = operation in {"set_quantity", "remove", "replace"} or (operation == "add" and intent.get("quantity_operation") == "add")
+                        # The strict intent model normalizes an `add` operation
+                        # to quantity_operation=`add`; that must not turn a
+                        # normal dish discovery into a cart-line mutation.
+                        # Only explicit "more/additional" language mutates an
+                        # existing line.
+                        add_more = bool(re.search(r"\b(?:add|another)\s+(?:one|two|\d+)\s+(?:more|additional)\b", current["text"].lower()))
+                        mutate_existing = operation in {"set_quantity", "remove", "replace"} or (operation == "add" and add_more)
                         cart = await client.call(session, "view_cart", {}) if mutate_existing else None
                         if mutate_existing:
                             source = resolve_line(intent, cart or {}, current.get("checkpoint", {}))

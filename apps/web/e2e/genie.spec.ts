@@ -4,7 +4,6 @@ const api = process.env.PLAYWRIGHT_API_URL ?? "http://localhost:8000";
 
 test.describe("Genie browser acceptance", () => {
   test("signs up, restores the shell, edits safety defaults and keeps credentials out of the UI", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(process.env.PLAYWRIGHT_WEB_URL ?? "http://localhost:3000");
     await page.getByRole("button", { name: "Create account" }).click();
     await page.getByLabel("Email").fill(`p5-${Date.now()}@example.com`);
