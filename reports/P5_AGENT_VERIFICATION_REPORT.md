@@ -4,7 +4,7 @@
 
 `tests/test_p5_agent.py` verifies strict “under ₹400” normalization to 399,
 allergen extraction, one focused question for a vague request and absence of
-confirmation handles from clarification events. The complete local suite is 64
+confirmation handles from clarification events. The complete local suite is 66
 passing tests; 19 PostgreSQL/role tests are guarded and skipped because no
 disposable `TEST_DATABASE_URL` is configured on this workstation.
 
@@ -24,5 +24,5 @@ latency or cost has been invented. To verify live, set the server-only
 `GENIE_PROVIDER=openai_compatible`, `GENIE_API_KEY`, model/base URL and run the
 sanitized conversation matrix after seeding an isolated PostgreSQL database.
 
-Final implementation commit: `aee55b1`; hosted backend/frontend CI passed at
-https://github.com/princ0301/twiggy-genie/actions/runs/51350929359.
+Final implementation commit: `9770dc5`; hosted backend/frontend CI passed at
+https://github.com/princ0301/twiggy-genie/actions/runs/51351473403.

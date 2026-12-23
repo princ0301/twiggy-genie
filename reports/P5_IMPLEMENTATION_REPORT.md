@@ -1,9 +1,9 @@
 # P5 — Native Genie Agent and Web Application
 
 Status: implementation complete on `p5-genie-agent-web`; hosted CI passed and
-the branch is awaiting senior review. Commit: `aee55b1`. Pull request:
+the branch is awaiting senior review. Final commit: `9770dc5`. Pull request:
 https://github.com/princ0301/twiggy-genie/pull/4. Hosted CI:
-https://github.com/princ0301/twiggy-genie/actions/runs/51350929359.
+https://github.com/princ0301/twiggy-genie/actions/runs/51351473403.
 
 ## Delivered
 
@@ -49,5 +49,5 @@ The deterministic provider is intentionally limited to CI/local extraction;
 production requires an approved OpenAI-compatible endpoint and credentials.
 Live-provider traces, real PostgreSQL concurrency evidence for the new approval
 table, full Playwright commerce flows and public HTTPS qualification must be
-collected by CI/reviewer. PR and hosted CI URLs are intentionally left blank
-until a reviewer authorizes live provider credentials and deployment.
+collected by CI/reviewer. No provider credentials or production deployment were
+used for this implementation.
