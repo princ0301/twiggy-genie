@@ -447,7 +447,12 @@ class Turn(Base):
     __tablename__ = "turns"
     __table_args__ = (
         UniqueConstraint("conversation_id", "sequence", name="uq_turns_sequence"),
+        UniqueConstraint("conversation_id", "request_id", name="uq_turns_request_id"),
         CheckConstraint("sequence >= 1", name="ck_turns_sequence"),
+        CheckConstraint(
+            "execution_status in ('in_progress', 'completed', 'failed', 'interrupted')",
+            name="ck_turns_execution_status",
+        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(
@@ -456,6 +461,14 @@ class Turn(Base):
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(String(24), nullable=False)
     sanitized_context: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    request_id: Mapped[str | None] = mapped_column(String(128))
+    request_digest: Mapped[str | None] = mapped_column(String(64))
+    execution_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="completed", server_default="completed"
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure_code: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

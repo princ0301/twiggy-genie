@@ -83,3 +83,13 @@ confirmation's owner, cart, profile and address versions. A delegated Genie
 placement is denied until a matching normal record exists; totals above INR
 2,000 additionally require a distinct high-stage record. Confirmation handles
 remain server-side checkpoint state and are omitted from SSE traces/history.
+
+P5.1 adds independent intent validation and durable turn fencing. Provider JSON
+is rejected on unknown fields, unsupported allergens, invalid numbers or
+semantic contradictions before any MCP call. The Groq key is backend-only and
+never reaches browser state, traces, reports or model context; reasoning output
+is disabled. A turn request digest is reserved transactionally, so concurrent
+or conflicting retries cannot execute against a stale checkpoint. Decline
+revokes the confirmation and deletes its challenges and Genie approvals before
+clearing the thread checkpoint. Delegated placement additionally verifies that
+the approval browser session is the parent session of the delegated credential.

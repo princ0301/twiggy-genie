@@ -45,4 +45,25 @@ Request one ranked page with quantity and optional swap source. The best eligibl
 
 Proposed model deadlines: 20 seconds without a first token, 45 seconds per model call and 90 seconds per turn. Propagate cancellation to the provider and stop dispatching new tools. Record usage observed even for aborted calls. Cancel or timeout before commit leaves pending actions unapproved; if a write may have reached the server, reconcile from its receipt/current cart or matching order before allowing a retry. A disconnected stream resumes by turn and sequence. No automatic placement following reconnect.
 
+## P5.1 correctness and provider hardening
+
+Provider responses are parsed into strict `AgentIntent` values with bounded
+quantities, validated allergens, numeric normalization and supporting evidence.
+Known compatibility aliases are canonicalized only at the boundary; arbitrary
+fields are rejected. Groq `openai/gpt-oss-120b` uses hidden reasoning, bounded
+timeouts, one schema-repair attempt and one retry for eligible 429/5xx errors.
+Usage, latency, retries and validation failures are sanitized telemetry.
+
+Set, add-more, remove and replacement are distinct operations. References use a
+named line, the persisted last unambiguous dish, or a single cart line; multiple
+matches ask one focused question. A less-spicy replacement passes the existing
+source as `dish_id`, the eligible target as `replacement_dish_id`, preserves its
+quantity unless explicitly changed and requires strictly lower spice.
+
+Decline is authoritative: the browser endpoint revokes the confirmation,
+deletes pending challenges and Genie approvals, clears the checkpoint and leaves
+the cart editable. Turn request IDs are durably reserved with a digest and
+execution status before dispatch; duplicate payloads replay/resume and conflicts
+are rejected.
+
 At 320 CSS pixels and with text enlarged, verify that line quantities, restrictions, total, address, expiry and both approval stages are readable and reachable. Test touch targets, keyboard activation, visible focus, screen-reader names/status announcements and no horizontal scrolling. Announce preview expiry once, disable Yes locally, retain the cart and offer a fresh preview. Server time is authoritative even if a device clock lags.

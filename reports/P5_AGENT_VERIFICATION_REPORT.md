@@ -17,12 +17,13 @@ routes. A direct delegated `place_order` call without a browser record remains
 forbidden; normal and high stages are checked against the exact confirmation
 and immutable versions.
 
-## Live provider blocker
+## P5.1 live provider evidence
 
-No provider credential was supplied, so no live model result, token count,
-latency or cost has been invented. To verify live, set the server-only
-`GENIE_PROVIDER=openai_compatible`, `GENIE_API_KEY`, model/base URL and run the
-sanitized conversation matrix after seeding an isolated PostgreSQL database.
+The existing local `.env` supplied `GENIE_API_KEY` without exposing its value.
+The sanitized Groq check validated `openai/gpt-oss-120b` with strict budget
+normalization (`399` for under ₹400), peanut exclusion, 498 input tokens, 301
+output tokens, zero retries and zero validation failures. Full commerce/browser
+scenarios remain blocked until an isolated seeded backend stack is running.
 
 Final implementation commit: `9770dc5`; hosted backend/frontend CI passed at
 https://github.com/princ0301/twiggy-genie/actions/runs/51351473403.

@@ -5,12 +5,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import ipaddress
 import json
 import logging
 import secrets
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
@@ -97,6 +100,10 @@ from backend.service import (
 )
 
 LOGGER = logging.getLogger("twiggy")
+
+
+def _turn_request_digest(request_id: str, text: str) -> str:
+    return hashlib.sha256(json.dumps({"request_id": request_id, "text": text}, sort_keys=True).encode()).hexdigest()
 
 
 class BodyLimitMiddleware:
@@ -851,10 +858,15 @@ def create_app(
                     existing = session.scalars(
                         select(Turn).where(Turn.conversation_id == conversation.id).order_by(Turn.sequence)
                     ).all()
+                    request_digest = _turn_request_digest(payload.request_id, payload.text)
+                    existing_request = next((turn for turn in existing if turn.request_id == payload.request_id), None)
+                    if existing_request is not None and existing_request.request_digest != request_digest:
+                        raise DomainError("REQUEST_ID_CONFLICT", "Request ID was already used with different input.", 409)
                     for prior in existing:
                         if (
-                            prior.sanitized_context.get("request_id") == payload.request_id
+                            prior.request_id == payload.request_id
                             and prior.role == "assistant"
+                            and prior.execution_status == "completed"
                         ):
                             for sequence, event in enumerate(prior.sanitized_context.get("events", []), start=1):
                                 body = {
@@ -866,6 +878,8 @@ def create_app(
                                 }
                                 yield f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
                             return
+                    if existing_request is not None and existing_request.execution_status == "in_progress":
+                        raise DomainError("TURN_IN_PROGRESS", "This turn is already running; reconnect with its request ID.", 409)
                     turn_sequence = conversation.version
                     conversation.version += 1
                     history = [
@@ -883,6 +897,10 @@ def create_app(
                             sequence=turn_sequence,
                             role="user",
                             sanitized_context={"text": payload.text, "request_id": payload.request_id},
+                            request_id=payload.request_id,
+                            request_digest=request_digest,
+                            execution_status="in_progress",
+                            started_at=datetime.now(UTC),
                         )
                     )
                     profile = profile_view(session, principal.user_id)
@@ -896,20 +914,45 @@ def create_app(
                 finally:
                     token_session.close()
                 events: list[dict[str, Any]] = [{"kind": "turn_start", "data": {"turn_id": str(uuid.uuid4())}}]
+
+                def sse(event: dict[str, Any], sequence: int) -> str:
+                    body = {"version": 1, "thread_id": str(thread_id), "seq": sequence, "kind": event["kind"], "data": event.get("data", {})}
+                    return f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
+
+                yield sse(events[0], 1)
+                event_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+                def emit(kind: str, data: dict[str, Any]) -> None:
+                    event_queue.put_nowait({"kind": kind, "data": data})
+
+                execution_status = "completed"
+                last_emitted = 1
+                task: asyncio.Task[Any] | None = None
                 try:
-                    agent = GenieAgent(
-                        settings, token=token, profile=profile, checkpoint=checkpoint, emit=lambda *_: None
+                    agent = GenieAgent(settings, token=token, profile=profile, checkpoint=checkpoint, emit=emit)
+                    task = asyncio.create_task(
+                        agent.run(
+                            thread_id=str(thread_id), turn_sequence=turn_sequence, text=payload.text,
+                            request_id=payload.request_id, history=history,
+                        )
                     )
-                    result = await agent.run(
-                        thread_id=str(thread_id),
-                        turn_sequence=turn_sequence,
-                        text=payload.text,
-                        request_id=payload.request_id,
-                        history=history,
-                    )
-                    events.extend(result.get("events", []))
+                    while not task.done():
+                        try:
+                            event = await asyncio.wait_for(event_queue.get(), timeout=0.2)
+                        except TimeoutError:
+                            continue
+                        events.append(event)
+                        yield sse(event, len(events))
+                        last_emitted = len(events)
+                    result = await task
+                    while not event_queue.empty():
+                        event = event_queue.get_nowait()
+                        events.append(event)
+                        yield sse(event, len(events))
+                        last_emitted = len(events)
                     checkpoint = result.get("checkpoint", checkpoint)
                 except (ProviderConfigurationError, ProviderFailure) as exc:
+                    execution_status = "failed"
                     events.extend(
                         [
                             {
@@ -923,7 +966,13 @@ def create_app(
                         ]
                     )
                     checkpoint = {**checkpoint, "phase": "discovering"}
+                except asyncio.CancelledError:
+                    execution_status = "interrupted"
+                    if task is not None and not task.done():
+                        task.cancel()
+                    raise
                 except Exception:
+                    execution_status = "failed"
                     LOGGER.exception(
                         "genie_turn_failed", extra={"thread_id": str(thread_id), "user_id": str(principal.user_id)}
                     )
@@ -943,8 +992,17 @@ def create_app(
                         ]
                     )
                     checkpoint = {**checkpoint, "phase": "discovering"}
+                while last_emitted < len(events):
+                    last_emitted += 1
+                    yield sse(events[last_emitted - 1], last_emitted)
                 with session.begin():
                     conversation = _thread(session, principal.user_id, thread_id, lock=True)
+                    user_turn = session.scalar(
+                        select(Turn).where(Turn.conversation_id == conversation.id, Turn.request_id == payload.request_id)
+                    )
+                    if user_turn is not None:
+                        user_turn.execution_status = execution_status
+                        user_turn.completed_at = datetime.now(UTC)
                     assistant_sequence = conversation.version
                     conversation.version += 1
                     conversation.graph_checkpoint = checkpoint
@@ -965,17 +1023,12 @@ def create_app(
                                 "provider": checkpoint.get("provider"),
                                 "model": checkpoint.get("model"),
                             },
+                            request_id=payload.request_id,
+                            request_digest=_turn_request_digest(payload.request_id, payload.text),
+                            execution_status="completed" if execution_status == "completed" else execution_status,
+                            completed_at=datetime.now(UTC),
                         )
                     )
-                for sequence, event in enumerate(events, start=1):
-                    body = {
-                        "version": 1,
-                        "thread_id": str(thread_id),
-                        "seq": sequence,
-                        "kind": event["kind"],
-                        "data": event.get("data", {}),
-                    }
-                    yield f"id: {sequence}\nevent: {event['kind']}\ndata: {json.dumps(body, separators=(',', ':'))}\n\n"
             finally:
                 session.close()
 
@@ -1001,12 +1054,10 @@ def create_app(
                 thread_id = row.id
         return await genie_turn(thread_id, payload, request, principal)
 
-    def _pending_genie_confirmation(db: Session, user_id: uuid.UUID, thread_id: uuid.UUID) -> str:
+    def _pending_genie_confirmation(db: Session, user_id: uuid.UUID, thread_id: uuid.UUID) -> str | None:
         row = _thread(db, user_id, thread_id)
         token = row.graph_checkpoint.get("pending_confirmation")
-        if not token:
-            raise DomainError("CONFIRMATION_INVALID", "There is no active Genie preview.", 409)
-        return str(token)
+        return str(token) if token else None
 
     @app.post("/api/genie/threads/{thread_id}/approval/challenge", response_model=dict)
     def genie_approval_challenge(
@@ -1017,9 +1068,10 @@ def create_app(
         db: Session = Depends(get_db),
     ):
         enforce_cookie_csrf(request, principal, settings)
-        return issue_genie_approval_action(
-            db, principal, _pending_genie_confirmation(db, principal.user_id, thread_id), payload.stage
-        )
+        confirmation = _pending_genie_confirmation(db, principal.user_id, thread_id)
+        if confirmation is None:
+            raise DomainError("CONFIRMATION_INVALID", "There is no active Genie preview.", 409)
+        return issue_genie_approval_action(db, principal, confirmation, payload.stage)
 
     @app.post("/api/genie/threads/{thread_id}/approval", response_model=dict)
     def genie_approval_commit(
@@ -1030,10 +1082,13 @@ def create_app(
         db: Session = Depends(get_db),
     ):
         enforce_cookie_csrf(request, principal, settings)
+        confirmation = _pending_genie_confirmation(db, principal.user_id, thread_id)
+        if confirmation is None:
+            raise DomainError("CONFIRMATION_INVALID", "There is no active Genie preview.", 409)
         return approve_genie_confirmation(
             db,
             principal,
-            _pending_genie_confirmation(db, principal.user_id, thread_id),
+            confirmation,
             payload.stage,
             payload.action_nonce,
         )
@@ -1046,7 +1101,19 @@ def create_app(
         db: Session = Depends(get_db),
     ):
         enforce_cookie_csrf(request, principal, settings)
-        return decline_genie_confirmation(db, principal, _pending_genie_confirmation(db, principal.user_id, thread_id))
+        confirmation = _pending_genie_confirmation(db, principal.user_id, thread_id)
+        if confirmation is None:
+            return {"revoked": True, "already_revoked": True}
+        result = decline_genie_confirmation(db, principal, confirmation)
+        with db.begin():
+            row = _thread(db, principal.user_id, thread_id, lock=True)
+            checkpoint = dict(row.graph_checkpoint or {})
+            checkpoint.pop("pending_confirmation", None)
+            checkpoint["phase"] = "discovering"
+            checkpoint["declined_at"] = datetime.now(UTC).isoformat()
+            row.graph_checkpoint = checkpoint
+            row.version += 1
+        return result
 
     mcp_app = build_mcp_app(settings, session_factory=application_session_factory)
     app.add_route("/mcp", cast(Any, mcp_app), methods=["GET", "POST", "DELETE"])

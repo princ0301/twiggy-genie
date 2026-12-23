@@ -17,3 +17,14 @@ high-value SDK qualification, cross-user MCP isolation, cursor/error-contract
 evidence and production Supabase restricted-role verification.
 
 Final implementation commit: `9770dc5` | PR: https://github.com/princ0301/twiggy-genie/pull/4 | CI: https://github.com/princ0301/twiggy-genie/actions/runs/51351473403
+
+## P5.1 corrective traceability
+
+| Finding | Corrective code | Tests/evidence | Status |
+|---|---|---|---|
+| R01/R04/R05 | `AgentIntent`, deterministic operation routing and provider validation | `tests/test_p51_agent.py`; sanitized live Groq extraction | Implemented; live commerce matrix pending |
+| R02 | Correct source/target replacement arguments and strict lower-spice search | Agent code and operation tests | Implemented; PostgreSQL rollback evidence pending |
+| R03 | Authoritative decline revocation and checkpoint reconciliation | `decline_genie_confirmation`, browser route | Implemented; browser integration pending |
+| R06/R09 | Durable reservation plus queue-backed SSE | `0006_p51_durable_turns`, API turn route | Implemented; delayed-MCP timing pending |
+| R07/R08 | Request digest/status fencing and retained request IDs | migration/model/API paths | Implemented; multi-instance PostgreSQL evidence pending |
+| Groq | Strict structured output, bounded retry/repair, telemetry | `P5.1_GROQ_VERIFICATION_REPORT.md` | Live provider boundary verified |

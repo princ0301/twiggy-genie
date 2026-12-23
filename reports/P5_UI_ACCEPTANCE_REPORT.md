@@ -20,3 +20,8 @@ Hosted frontend lint, TypeScript typecheck and production build passed in CI
 run https://github.com/princ0301/twiggy-genie/actions/runs/51351473403. The
 workflow does not yet run a live Playwright commerce job, so that evidence is
 still a release limitation rather than a fabricated pass.
+
+P5.1 did not claim screenshots or Playwright success: Node/pnpm and a live
+seeded backend were not available on this workstation. The required hosted
+browser job remains an explicit release gate, including 320px checkout,
+decline, high-value approval, reconnect and tracking flows.

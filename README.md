@@ -131,3 +131,21 @@ normal (and, above INR 2,000, high-value) approval.
 Chat endpoints are `POST /api/genie/threads`, `GET /api/genie/threads/{thread_id}`,
 `POST /api/genie/threads/{thread_id}/turn` (authenticated SSE), replay at
 `/events`, and browser approval challenge, commit and decline routes.
+
+### P5.1 provider and browser verification
+
+The selected production provider is Groq GPT-OSS-120B through the OpenAI-
+compatible endpoint:
+
+```dotenv
+GENIE_PROVIDER=openai_compatible
+GENIE_API_BASE_URL=https://api.groq.com/openai/v1
+GENIE_MODEL=openai/gpt-oss-120b
+GENIE_API_KEY=<server-only-secret>
+```
+
+Provider output is independently validated as a typed intent. Deterministic
+provider mode is for development/CI only. Run `pytest -q`, the guarded
+PostgreSQL suite, and the hosted browser job before claiming commerce
+acceptance. See `reports/P5.1_IMPLEMENTATION_REPORT.md` for the exact measured
+limitations and sanitized Groq evidence.

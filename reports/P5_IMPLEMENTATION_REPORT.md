@@ -51,3 +51,9 @@ Live-provider traces, real PostgreSQL concurrency evidence for the new approval
 table, full Playwright commerce flows and public HTTPS qualification must be
 collected by CI/reviewer. No provider credentials or production deployment were
 used for this implementation.
+
+P5.1 corrective work is documented in `reports/P5.1_IMPLEMENTATION_REPORT.md`
+and `reports/P5.1_GROQ_VERIFICATION_REPORT.md`. It adds strict typed intent
+validation, correct multi-turn mutation routing, authoritative decline, durable
+turn reservation and genuine queue-backed SSE. A sanitized live Groq provider
+boundary check passed; full seeded commerce/browser qualification remains open.

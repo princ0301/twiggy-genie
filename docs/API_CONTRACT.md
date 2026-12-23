@@ -101,3 +101,18 @@ Use UTF-8 event streams. For chat set event to kind, id to turn-local sequence a
 Preview SSE carries display fields only. Retrieve active confirmation IDs through the session-bound pending-actions route and mint an approval nonce with the explicit confirmation challenge route. POST /api/chat/turns/{turn_id}/cancel (owner, empty object) requests cooperative cancellation and returns {cancel_requested:true}. Reconcile any dispatched mutation before producing final state.
 
 Interactive pending-action reads are read-only. Recoverable browser confirmation and high-value handles are encrypted with the deployment confirmation key, stored alongside their owner-bound digest and expiry, and can be recovered after an API-worker restart without plaintext secret storage. Fetching a form nonce is never an approval.
+
+## P5.1 turn execution
+
+`POST /api/genie/threads/{thread_id}/turn` reserves `(thread_id, request_id)`
+with a payload digest before provider or MCP work. Identical completed requests
+replay their persisted event list; a different payload returns
+`REQUEST_ID_CONFLICT`, and an in-progress duplicate returns `TURN_IN_PROGRESS`.
+The response emits `turn_start` immediately and then publishes sanitized
+`tool_call_start`, `tool_result`, `cart_update`, `preview_ready`, approval,
+assistant and terminal events through a bounded queue. Provider credentials,
+confirmation handles and hidden reasoning never enter the event payload.
+
+`POST /api/genie/threads/{thread_id}/decline` is authoritative and idempotent:
+it revokes the active Genie confirmation, removes pending approval challenges
+and approvals, clears the checkpoint and leaves the cart editable.

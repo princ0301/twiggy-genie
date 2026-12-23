@@ -31,3 +31,17 @@ Status: the P1.1 brief approves the modular monolith, shared service, database/S
 C01–C03 preserve the eight ordinary MCP calls and add opt-in challenges for cart-level overrides/revisions. An external bearer represents client consent. Genie requires a separate authenticated interaction. C04 uses absolute lifecycle deadlines within the advertised ETA. C05 makes safety metadata visible. C06 prefers stateless Streamable HTTP. C07 uses bounded temporary eval identities. C08 selects optional search_dishes to avoid a menu fan-out while keeping mandatory discovery intact.
 
 **C09 approved provider choice.** Keep PostgreSQL semantics and a portable SQLAlchemy unit of work. Supabase operates the production database; FastAPI retains JWT and Argon2id authentication. A private application schema, explicit grants and disabled Data API keep commerce writes on the existing service path. Direct or session connections suit the proposed persistent containers. A transaction pooler would require compatibility and concurrency qualification. Plan selection, measured connection budget, backup coverage and a restore drill are deployment gates.
+
+## P5.1 decisions
+
+- Groq `openai/gpt-oss-120b` is the selected production model through the
+  existing OpenAI-compatible provider. Strict JSON Schema is requested because
+  Groq documents support for this model; application-side `AgentIntent`
+  validation remains authoritative and one bounded JSON repair is allowed.
+- LangGraph is a required runtime dependency. There is no silent local fallback;
+  a missing dependency is a deployment/configuration failure.
+- Genie uses only the official authenticated MCP client for commerce. Browser
+  approval and decline are trusted application actions, never model actions.
+- Turn reservation is persisted in PostgreSQL with a request digest and
+  execution status. The database, not a process-local lock, fences duplicate
+  and concurrent requests.
