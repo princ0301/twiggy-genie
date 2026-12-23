@@ -366,32 +366,67 @@ class MCPToolClient:
 async def call_authenticated_mcp_tool(
     settings: Settings, token: str, name: str, arguments: dict[str, Any]
 ) -> Any:
-    """Call one approved MCP tool over the authenticated Streamable HTTP path."""
+    """Call one approved tool over authenticated Streamable HTTP.
 
-    result: Any = None
-    try:
-        async with httpx.AsyncClient(
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=settings.genie_request_timeout_seconds,
-            trust_env=False,
-        ) as http_client:
-            async with streamable_http_client(
-                settings.genie_mcp_url,
-                http_client=http_client,
-                terminate_on_close=False,
-            ) as (read, write, _):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    client = MCPToolClient(token, emit=lambda *_: None)
-                    result = await client.call(session, name, arguments)
-    except Exception:
-        # The SDK can report a cancellation from its receive task while closing
-        # a stateless one-shot HTTP session after the successful tool response.
-        # Never suppress an execution error: ``result`` is assigned only after
-        # MCPToolClient has received and validated the tool result.
-        if result is None:
-            raise
-    return result
+    This deterministic browser path uses the stateless JSON form of the same
+    MCP HTTP transport.  It avoids creating a background SDK receive task for
+    a one-tool approval request while retaining the protocol/auth boundary.
+    """
+
+    headers = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(
+        headers=headers,
+        timeout=settings.genie_request_timeout_seconds,
+        trust_env=False,
+    ) as http_client:
+        initialize = await http_client.post(
+            settings.genie_mcp_url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "twiggy-genie-browser", "version": "1"},
+                },
+            },
+        )
+        initialize.raise_for_status()
+        await http_client.post(
+            settings.genie_mcp_url,
+            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+        )
+        response = await http_client.post(
+            settings.genie_mcp_url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            },
+        )
+        response.raise_for_status()
+        body = response.json()
+    if isinstance(body.get("error"), dict):
+        error = body["error"]
+        raise ToolFailure(str(error.get("code", "MCP_ERROR")), str(error.get("message", "Tool failed.")), {})
+    result = body.get("result", {})
+    if result.get("isError"):
+        payload = result.get("structuredContent") or {}
+        error = payload.get("error", {}) if isinstance(payload, dict) else {}
+        raise ToolFailure(str(error.get("code", "MCP_ERROR")), str(error.get("message", "Tool failed.")), error.get("details", {}))
+    structured = result.get("structuredContent")
+    if structured is not None:
+        return structured
+    for item in result.get("content", []):
+        text = item.get("text") if isinstance(item, dict) else None
+        if text:
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                return {"text": text}
+    return {}
 
 
 class GenieAgent:
