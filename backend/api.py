@@ -864,8 +864,8 @@ def create_app(
                         raise DomainError("REQUEST_ID_CONFLICT", "Request ID was already used with different input.", 409)
                     for prior in existing:
                         if (
-                            prior.request_id == payload.request_id
-                            and prior.role == "assistant"
+                            prior.role == "assistant"
+                            and prior.sanitized_context.get("request_id") == payload.request_id
                             and prior.execution_status == "completed"
                         ):
                             for sequence, event in enumerate(prior.sanitized_context.get("events", []), start=1):
@@ -1023,8 +1023,8 @@ def create_app(
                                 "provider": checkpoint.get("provider"),
                                 "model": checkpoint.get("model"),
                             },
-                            request_id=payload.request_id,
-                            request_digest=_turn_request_digest(payload.request_id, payload.text),
+                            request_id=None,
+                            request_digest=None,
                             execution_status="completed" if execution_status == "completed" else execution_status,
                             completed_at=datetime.now(UTC),
                         )

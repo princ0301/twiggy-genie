@@ -13,7 +13,7 @@ test.describe("Genie browser acceptance", () => {
     await page.getByRole("button", { name: "Profile" }).click();
     await page.getByLabel("Default budget").fill("500");
     await page.getByRole("button", { name: "Save safety defaults" }).click();
-    await expect(page.getByRole("button", { name: "Profile" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Profile", exact: true })).toBeVisible();
     await expect(page.locator("body")).not.toContainText("GENIE_API_KEY");
     await expect(page.locator("body")).not.toContainText("Bearer ");
   });
@@ -43,6 +43,7 @@ test.describe("Genie browser acceptance", () => {
 
     await page.getByLabel("Message Genie").fill("paneer under ₹400");
     await page.getByRole("button", { name: "Send message" }).click();
+    await page.locator("details.trace").first().locator("summary").click();
     await expect(page.getByText("verified MCP tool").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("body")).not.toContainText("confirmation_id");
   });
