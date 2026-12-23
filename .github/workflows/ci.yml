@@ -165,10 +165,10 @@ jobs:
           PGPASSWORD=twiggy psql -h localhost -U twiggy -d twiggy_dev -v ON_ERROR_STOP=1 -c "CREATE ROLE twiggy_test LOGIN PASSWORD 'twiggy_test_only';"
           PGPASSWORD=twiggy psql -h localhost -U twiggy -d twiggy_dev -v ON_ERROR_STOP=1 -c "CREATE DATABASE twiggy_test OWNER twiggy_test;"
           export APP_ENV=test
-          export DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
-          export TEST_DATABASE_URL="$DATABASE_URL"
-          export MIGRATION_DATABASE_URL="$DATABASE_URL"
-          export SEED_DATABASE_URL="$DATABASE_URL"
+          export DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev
+          export TEST_DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          export MIGRATION_DATABASE_URL="$TEST_DATABASE_URL"
+          export SEED_DATABASE_URL="$TEST_DATABASE_URL"
           export JWT_SIGNING_KEY=test-only-signing-key-with-more-than-32-chars
           uv run python -m scripts.verify_disposable_database
           uv run alembic upgrade head
