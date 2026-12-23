@@ -1352,6 +1352,7 @@ def create_app(
                     },
                 )
             except ToolFailure as exc:
+                LOGGER.warning("browser_mcp_placement_rejected code=%s", exc.code)
                 raise DomainError(exc.code, exc.message, 409, exc.details) from exc
             db.rollback()
             with db.begin():
