@@ -974,9 +974,9 @@ def test_p521_postgres_revision_nonce_and_proposal_mismatch_is_rejected(client: 
         principal = _principal_for(client, token, session)
         cart = session.scalar(select(Cart).where(Cart.user_id == principal.user_id))
         assert cart is not None
-        challenge = create_constraint_challenge(session, principal, cart.version, Constraints(max_total=300))
         expected_version = cart.version
         session.commit()
+        challenge = create_constraint_challenge(session, principal, expected_version, Constraints(max_total=300))
     with factory() as session:
         with pytest.raises(DomainError) as mismatch:
             apply_constraint_revision(
