@@ -23,3 +23,6 @@ No provider credential was supplied, so no live model result, token count,
 latency or cost has been invented. To verify live, set the server-only
 `GENIE_PROVIDER=openai_compatible`, `GENIE_API_KEY`, model/base URL and run the
 sanitized conversation matrix after seeding an isolated PostgreSQL database.
+
+Final implementation commit: `aee55b1`; hosted backend/frontend CI passed at
+https://github.com/princ0301/twiggy-genie/actions/runs/51350929359.

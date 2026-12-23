@@ -1,8 +1,9 @@
 # P5 — Native Genie Agent and Web Application
 
-Status: implementation complete on `p5-genie-agent-web`; awaiting hosted CI and
-senior review. This report records local evidence only and does not claim live
-provider or production deployment qualification.
+Status: implementation complete on `p5-genie-agent-web`; hosted CI passed and
+the branch is awaiting senior review. Commit: `aee55b1`. Pull request:
+https://github.com/princ0301/twiggy-genie/pull/4. Hosted CI:
+https://github.com/princ0301/twiggy-genie/actions/runs/51350929359.
 
 ## Delivered
 
@@ -36,9 +37,11 @@ uv run pytest -q                         → 66 passed, 19 skipped (guarded Post
 uv run pytest -q tests/test_p5_agent.py → 2 passed
 ```
 
-The local machine has no Node executable, so frontend lint, typecheck, build
-and Playwright were not fabricated as passing. They remain required hosted-CI
-gates. No Supabase connection or destructive operation was used.
+The local machine has no Node executable, so frontend lint, typecheck and build
+were not fabricated as local passes; hosted CI passed those three jobs. The
+repository includes a Playwright spec, but the current hosted workflow does
+not provision a live seeded backend/browser job, so Playwright commerce evidence
+remains open. No Supabase connection or destructive operation was used.
 
 ## Known limitations and next gate
 
@@ -47,4 +50,4 @@ production requires an approved OpenAI-compatible endpoint and credentials.
 Live-provider traces, real PostgreSQL concurrency evidence for the new approval
 table, full Playwright commerce flows and public HTTPS qualification must be
 collected by CI/reviewer. PR and hosted CI URLs are intentionally left blank
-until the branch is pushed and GitHub reports a run.
+until a reviewer authorizes live provider credentials and deployment.

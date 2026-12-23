@@ -15,3 +15,8 @@ must run `pnpm lint`, `pnpm typecheck`, `pnpm build` and the Playwright flow
 against an isolated backend, including preview-without-placement, decline,
 browser approval, high-value double approval, reconnect and mobile 320px
 verification.
+
+Hosted frontend lint, TypeScript typecheck and production build passed in CI
+run https://github.com/princ0301/twiggy-genie/actions/runs/51350929359. The
+workflow does not yet run a live Playwright commerce job, so that evidence is
+still a release limitation rather than a fabricated pass.
