@@ -1229,6 +1229,7 @@ def create_app(
                 confirmation,
                 request_id=f"browser:{thread_id}:{confirmation}:{payload.stage}",
             )
+            db.rollback()
             with db.begin():
                 locked = _thread(db, principal.user_id, thread_id, lock=True)
                 checkpoint = dict(locked.graph_checkpoint or {})
