@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.auth import Principal, enforce_cookie_csrf, get_principal, revoke_session
 from backend.commerce import (
+    _open_handle,
     apply_budget_override,
     apply_constraint_revision,
     approve_confirmation,
@@ -55,7 +56,7 @@ from backend.config import Settings, get_settings
 from backend.db import build_engine, check_database, get_db
 from backend.genie_agent import GenieAgent, ProviderConfigurationError, ProviderFailure
 from backend.mcp_server import build_mcp_app, mcp
-from backend.models import Confirmation, Conversation, Turn
+from backend.models import Cart, Confirmation, Conversation, Turn
 from backend.ratelimit import SlidingWindowLimiter, database_allow
 from backend.schemas import (
     AddressCreate,
@@ -1150,7 +1151,31 @@ def create_app(
     def _pending_genie_confirmation(db: Session, user_id: uuid.UUID, thread_id: uuid.UUID) -> str | None:
         row = _thread(db, user_id, thread_id)
         token = row.graph_checkpoint.get("pending_confirmation")
-        return str(token) if token else None
+        if token:
+            return str(token)
+        # A stream can finish after the browser has received the preview event
+        # but before the checkpoint write is visible to the approval request.
+        # Recover the authoritative open handle from the user's current cart;
+        # never accept a confirmation from another cart or user.
+        cart = db.scalar(select(Cart).where(Cart.user_id == user_id))
+        if cart is None:
+            return None
+        confirmation = db.scalar(
+            select(Confirmation)
+            .where(
+                Confirmation.user_id == user_id,
+                Confirmation.cart_id == cart.id,
+                Confirmation.cart_version == cart.version,
+                Confirmation.channel == "genie",
+                Confirmation.consumed_at.is_(None),
+                Confirmation.revoked_at.is_(None),
+                Confirmation.expires_at > datetime.now(UTC),
+            )
+            .order_by(Confirmation.created_at.desc())
+        )
+        if confirmation is None or not confirmation.handle_ciphertext:
+            return None
+        return _open_handle(confirmation.handle_ciphertext)
 
     @app.post("/api/genie/threads/{thread_id}/approval/challenge", response_model=dict)
     def genie_approval_challenge(
