@@ -375,7 +375,11 @@ async def call_authenticated_mcp_tool(
             timeout=settings.genie_request_timeout_seconds,
             trust_env=False,
         ) as http_client:
-            async with streamable_http_client(settings.genie_mcp_url, http_client=http_client) as (read, write, _):
+            async with streamable_http_client(
+                settings.genie_mcp_url,
+                http_client=http_client,
+                terminate_on_close=False,
+            ) as (read, write, _):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     client = MCPToolClient(token, emit=lambda *_: None)
