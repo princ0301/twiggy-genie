@@ -1441,20 +1441,20 @@ def place_order(
     thread_id: uuid.UUID | str | None = None,
     execution_generation: uuid.UUID | str | None = None,
 ) -> dict[str, Any]:
-    if principal.channel == "genie":
-        delegated_preview = db.scalar(
-            select(Confirmation).where(
-                Confirmation.user_id == principal.user_id,
-                Confirmation.id_digest == _digest(confirmation_token),
-            )
-        )
-        if delegated_preview is None or delegated_preview.channel != "genie":
-            raise DomainError("FORBIDDEN", "Delegated Genie credentials cannot place this preview.", 403)
     pending_high = False
     ack = None
     with db.begin():
         # Global lock order: profile -> cart -> receipt -> confirmation -> order.
         assert_atomic_execution_fence(db, principal, thread_id, execution_generation)
+        if principal.channel == "genie":
+            delegated_preview = db.scalar(
+                select(Confirmation).where(
+                    Confirmation.user_id == principal.user_id,
+                    Confirmation.id_digest == _digest(confirmation_token),
+                )
+            )
+            if delegated_preview is None or delegated_preview.channel != "genie":
+                raise DomainError("FORBIDDEN", "Delegated Genie credentials cannot place this preview.", 403)
         profile, allergens, cart = _profile_context(db, principal.user_id, lock=True)
         if request_id:
             digest = _digest(

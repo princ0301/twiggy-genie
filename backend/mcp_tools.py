@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import logging
 import math
 import uuid
 from base64 import b64decode, urlsafe_b64encode
@@ -50,7 +49,6 @@ from backend.schemas import (
 )
 from backend.service import DomainError
 
-LOGGER = logging.getLogger("twiggy")
 
 
 class MCPModel(BaseModel):
@@ -259,7 +257,6 @@ def execute_place_order(
             raise
         raise _tool_error(exc.code, exc.message, exc.details) from exc
     except Exception as exc:
-        LOGGER.warning("mcp_place_order_internal type=%s", type(exc).__name__)
         if raise_domain_errors:
             raise
         raise _tool_error("INTERNAL_ERROR", "The request could not be completed.") from exc
