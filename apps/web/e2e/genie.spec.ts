@@ -6,7 +6,7 @@ test.describe("Genie browser acceptance", () => {
   test("signs up, restores the shell, edits safety defaults and keeps credentials out of the UI", async ({ page }) => {
     await page.goto(process.env.PLAYWRIGHT_WEB_URL ?? "http://localhost:3000");
     await page.getByRole("button", { name: "Create account" }).click();
-    await page.getByLabel("Email").fill(`p5-${Date.now()}@example.test`);
+    await page.getByLabel("Email").fill(`p5-${Date.now()}@example.com`);
     await page.getByLabel("Password").fill("secure-test-password");
     await page.getByRole("button", { name: "Start ordering" }).click();
     await expect(page.getByRole("heading", { name: "What are we eating?" })).toBeVisible();
@@ -21,7 +21,7 @@ test.describe("Genie browser acceptance", () => {
   test("uses the real backend session to stream a grounded turn", async ({ page }) => {
     await page.goto(process.env.PLAYWRIGHT_WEB_URL ?? "http://localhost:3000");
     await page.getByRole("button", { name: "Create account" }).click();
-    await page.getByLabel("Email").fill(`p5-flow-${Date.now()}@example.test`);
+    await page.getByLabel("Email").fill(`p5-flow-${Date.now()}@example.com`);
     await page.getByLabel("Password").fill("secure-test-password");
     await page.getByRole("button", { name: "Start ordering" }).click();
     await expect(page.getByRole("heading", { name: "What are we eating?" })).toBeVisible();
