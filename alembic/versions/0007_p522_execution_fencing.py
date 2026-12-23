@@ -13,6 +13,9 @@ def upgrade() -> None:
         """
         ALTER TABLE twiggy.turns
             ADD COLUMN IF NOT EXISTS execution_generation UUID;
+        ALTER TABLE twiggy.auth_sessions
+            ADD COLUMN IF NOT EXISTS execution_thread_id UUID,
+            ADD COLUMN IF NOT EXISTS execution_generation UUID;
         CREATE INDEX IF NOT EXISTS ix_turns_execution_generation
             ON twiggy.turns (conversation_id, execution_generation)
             WHERE execution_generation IS NOT NULL;
@@ -25,5 +28,8 @@ def downgrade() -> None:
         """
         DROP INDEX IF EXISTS twiggy.ix_turns_execution_generation;
         ALTER TABLE twiggy.turns DROP COLUMN IF EXISTS execution_generation;
+        ALTER TABLE twiggy.auth_sessions
+            DROP COLUMN IF EXISTS execution_thread_id,
+            DROP COLUMN IF EXISTS execution_generation;
         """
     )
