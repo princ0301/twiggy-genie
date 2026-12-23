@@ -417,6 +417,15 @@ async def call_authenticated_mcp_tool(
     result = body.get("result", {})
     if result.get("isError"):
         payload = result.get("structuredContent") or {}
+        if not payload:
+            for item in result.get("content", []):
+                text = item.get("text") if isinstance(item, dict) else None
+                if text:
+                    try:
+                        payload = json.loads(text)
+                    except json.JSONDecodeError:
+                        payload = {}
+                    break
         error = payload.get("error", {}) if isinstance(payload, dict) else {}
         raise ToolFailure(str(error.get("code", "MCP_ERROR")), str(error.get("message", "Tool failed.")), error.get("details", {}))
     structured = result.get("structuredContent")

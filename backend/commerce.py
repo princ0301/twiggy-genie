@@ -1519,7 +1519,11 @@ def place_order(
         )
         session_mismatch = confirmation.session_binding and confirmation.session_binding != str(principal.session_id)
         if channel_mismatch or (
-            session_mismatch and not (principal.channel == "member" and confirmation.channel == "genie")
+            session_mismatch
+            and not (
+                confirmation.channel == "genie"
+                and principal.channel in {"member", "genie"}
+            )
         ):
             raise DomainError("CONFIRMATION_INVALID", "Confirmation is bound to another session.", 409)
         current_address_id = cart.address_id or profile.active_address_id
