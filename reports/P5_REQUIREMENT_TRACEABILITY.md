@@ -16,7 +16,7 @@ Deferred P4 release gates remain mandatory: public HTTPS Inspector, complete
 high-value SDK qualification, cross-user MCP isolation, cursor/error-contract
 evidence and production Supabase restricted-role verification.
 
-Final implementation commit: `9770dc5` | PR: https://github.com/princ0301/twiggy-genie/pull/4 | CI: https://github.com/princ0301/twiggy-genie/actions/runs/51351473403
+Final implementation commit: `bb134b8ecc3a7ee4bc535896da6d8328c012da95` | PR: https://github.com/princ0301/twiggy-genie/pull/4 | CI: https://github.com/princ0301/twiggy-genie/actions/runs/51369120639
 
 ## P5.1 corrective traceability
 

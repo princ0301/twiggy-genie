@@ -18,7 +18,7 @@ verification.
 
 Hosted frontend lint, TypeScript typecheck and production build passed in CI.
 The final hosted browser job passed both browser tests in CI run
-https://github.com/princ0301/twiggy-genie/actions/runs/51368209187. The job
+https://github.com/princ0301/twiggy-genie/actions/runs/51369120639. The job
 used isolated PostgreSQL and the deterministic provider; it did not claim the
 full live-provider commerce matrix.
 
