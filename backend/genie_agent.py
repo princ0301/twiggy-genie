@@ -380,7 +380,7 @@ async def call_authenticated_mcp_tool(
                     await session.initialize()
                     client = MCPToolClient(token, emit=lambda *_: None)
                     result = await client.call(session, name, arguments)
-    except BaseExceptionGroup:
+    except Exception:
         # The SDK can report a cancellation from its receive task while closing
         # a stateless one-shot HTTP session after the successful tool response.
         # Never suppress an execution error: ``result`` is assigned only after
