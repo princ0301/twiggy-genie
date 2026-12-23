@@ -368,16 +368,26 @@ async def call_authenticated_mcp_tool(
 ) -> Any:
     """Call one approved MCP tool over the authenticated Streamable HTTP path."""
 
-    async with httpx.AsyncClient(
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=settings.genie_request_timeout_seconds,
-        trust_env=False,
-    ) as http_client:
-        async with streamable_http_client(settings.genie_mcp_url, http_client=http_client) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                client = MCPToolClient(token, emit=lambda *_: None)
-                return await client.call(session, name, arguments)
+    result: Any = None
+    try:
+        async with httpx.AsyncClient(
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=settings.genie_request_timeout_seconds,
+            trust_env=False,
+        ) as http_client:
+            async with streamable_http_client(settings.genie_mcp_url, http_client=http_client) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    client = MCPToolClient(token, emit=lambda *_: None)
+                    result = await client.call(session, name, arguments)
+    except BaseExceptionGroup:
+        # The SDK can report a cancellation from its receive task while closing
+        # a stateless one-shot HTTP session after the successful tool response.
+        # Never suppress an execution error: ``result`` is assigned only after
+        # MCPToolClient has received and validated the tool result.
+        if result is None:
+            raise
+    return result
 
 
 class GenieAgent:
