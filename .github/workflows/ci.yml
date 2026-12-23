@@ -189,8 +189,8 @@ jobs:
         working-directory: apps/web
         run: |
           pnpm install --frozen-lockfile
-          pnpm add --save-dev --ignore-scripts @playwright/test@1.52.0
-          pnpm exec playwright install --with-deps chromium
+          pnpm add --save-dev --ignore-scripts @playwright/test@1.66.1
+          pnpm exec playwright install chromium
       - name: build and start frontend
         working-directory: apps/web
         run: |
