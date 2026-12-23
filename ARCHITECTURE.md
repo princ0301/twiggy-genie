@@ -57,7 +57,23 @@ Docker services for Next.js, one ASGI service (REST, chat and mounted /mcp), and
 
 Use uv and pnpm lockfiles, pinned SDK protocol integration tests and GitHub Actions for migration, lint/typecheck, unit, PostgreSQL integration, browser and real-transport smoke suites. Apply migrations once per release before serving traffic. Seed in a transaction and verify counts/checksum; abort on an unexpected dataset version. Application hosting and LLM provider remain configurable. Inject deployment secrets at runtime. Redact tokens, addresses and model inputs in operational logs, correlate using request, turn, tool-call and order IDs.
 
-The browser and external clients are untrusted. Auth middleware supplies identity. Chat data, tool text and model output cannot grant permissions. Only the shared commerce service writes commerce state; REST is an adapter and P4 MCP tools will call the same functions. Only necessary catalogue fields and pseudonymous context reach the model. Postgres is the coordination point for ownership, approvals, worker races and stream recovery. See [security](docs/SECURITY.md), [REST](docs/API_CONTRACT.md) and [MCP](docs/MCP_CONTRACT.md).
+The browser and external clients are untrusted. Auth middleware supplies identity. Chat data, tool text and model output cannot grant permissions. Only the shared commerce service writes commerce state; REST and the eleven P4 MCP tools are adapters that call the same functions. Only necessary catalogue fields and pseudonymous context reach the model. Postgres is the coordination point for ownership, approvals, worker races and stream recovery. See [security](docs/SECURITY.md), [REST](docs/API_CONTRACT.md) and [MCP](docs/MCP_CONTRACT.md).
+
+### P4 MCP boundary
+
+`backend/mcp_server.py` mounts the official Python SDK as stateless Streamable
+HTTP at `/mcp`. `backend/mcp_tools.py` owns only typed serialization,
+pagination cursors and error translation; it has no table access. Every request
+is authenticated by the transport wrapper before SDK dispatch, and every tool
+obtains the principal from the authenticated ASGI scope before opening a
+short-lived SQLAlchemy session. Restaurant descriptions are not projected to
+the model-facing output. The eight mandatory commerce tools and three optional
+extensions are contract-frozen in `tests/test_p4_mcp_contract.py`.
+Dish-search pagination is keyset-based rather than encoded offsets and is
+invalidated by cart, profile, address or catalogue changes. Catalogue revisions
+canonically include every restaurant/dish eligibility, ranking and ETA field,
+including dish allergens. PostgreSQL searches use a repeatable-read snapshot so
+the revision and ranked candidates cannot straddle a concurrent update.
 
 P3.1 hardening keeps preview summaries canonical through placement, stores
 immutable preparation/travel snapshots on orders, and encrypts recoverable
@@ -71,6 +87,16 @@ P3.2 additionally canonicalizes persisted cart restrictions so ordinary edits
 cannot widen explicit limits, binds pending actions to their originating
 session and current versions, verifies decline nonce confirmation digests, and
 rejects replacement quantity overflow without truncation.
+
+P4.2 requires operation-aware quantity validation shared by REST and MCP: set
+must specify a final quantity, while add/remove/replace retain their documented
+omission semantics. Search candidates are projected with merged quantities,
+restaurant compatibility, complete-basket constraints and address readiness;
+replacement may remove an otherwise newly-ineligible source only when the
+resulting basket remains policy-compliant. MCP proposal challenges return the
+locked authoritative cart version. SDK error-prefix normalization preserves
+approved domain envelopes, distinguishes schema failures and sanitizes all
+unexpected output/adapter failures.
 
 ### Production database boundary
 

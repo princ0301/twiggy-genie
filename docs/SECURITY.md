@@ -59,3 +59,19 @@ Production uses Supabase PostgreSQL, the private twiggy schema and verified TLS.
 Row Level Security can add defense in depth on owner-scoped tables. A pooled runtime role represents many users, and a custom FastAPI JWT does not automatically establish auth.uid() in SQL. Baseline isolation uses verified subject predicates, composite FKs and service authorization on every query. If enabling RLS, set verified actor context transaction-locally and test both USING and WITH CHECK policies, fail closed without context, test pooled connection reuse. Table owners normally bypass RLS unless FORCE ROW LEVEL SECURITY applies; superusers and BYPASSRLS roles bypass it. A shared backend capable of selecting its actor must still be trusted. Limit worker cross-user access explicitly. Audit grants and exposure after each migration. [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)
 
 All external acknowledgment flows are evidence of client assertion. Bind budget and constraint changes to subject, channel, cart/version, exact proposal, purpose and expiry; delegated Genie tokens may only propose. Recheck full cart on acceptance. Profile changes immediately revoke pending authorizations. External consent and human presence cannot be distinguished by bearer possession. For session ownership, optional Origin handling and expiry see [transport profile](MCP_CONTRACT.md). For public issuance limits and eval-only cleanup see [evaluator capacity](API_CONTRACT.md).
+
+MCP dish-search cursors are opaque, domain-separated HMAC tokens signed with
+the validated `MCP_CURSOR_SIGNING_KEY` deployment secret. They contain the
+authenticated subject, normalized filters, quantity, replacement source, cart
+and profile versions, a deterministic catalogue revision and the complete last
+ranking tuple. The service rechecks those dependencies while taking the
+authoritative search snapshot; malformed, oversized, foreign, stale or
+tampered cursors fail closed. Cursor payloads never use the JWT signing key or
+a public fallback. The adapter's strict-schema and error-prefix hooks depend on
+the pinned `mcp==1.30.0` SDK and are covered by contract tests.
+The snapshot also binds the active delivery-address identity/version. Search
+rejects a missing or invalid active address before ranking. Only a validated
+domain-error JSON envelope may have an SDK transport prefix removed; validation
+and protocol failures remain distinguishable, while unexpected exceptions and
+output-validation failures become a generic `INTERNAL_ERROR` without sentinel,
+driver or model text.

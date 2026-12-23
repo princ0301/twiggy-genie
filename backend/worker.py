@@ -70,8 +70,13 @@ def process_due_orders(db: Session, *, now: datetime | None = None, limit: int =
                 transition_at = order.next_transition_at
                 order.state = next_state
                 order.state_version += 1
+                # The order has entered ``next_state``; schedule the deadline
+                # for its upcoming destination. Deadlines are absolute from
+                # the immutable placement snapshots, so overdue catch-up can
+                # append each historical event at its stored deadline.
+                destination_state = TRANSITIONS.get(next_state)
                 order.next_transition_at = (
-                    None if next_state == "DELIVERED" else _next_deadline(db, order, next_state, clock)
+                    None if destination_state is None else _next_deadline(db, order, destination_state, clock)
                 )
                 # autoflush is disabled; state_version is the in-transaction
                 # monotonic sequence and avoids duplicate seq values during

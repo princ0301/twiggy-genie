@@ -6,7 +6,7 @@ import math
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, StrictInt, field_validator, model_validator
 
 DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
@@ -228,12 +228,20 @@ class Page(StrictModel):
 
 class CartItemInput(StrictModel):
     dish_id: str
-    quantity: StrictInt = Field(default=1, ge=1, le=99)
+    # Preserve omission for remove/replace semantics. Add and set default to 1
+    # in the commerce service without conflating explicit quantity=1.
+    quantity: StrictInt | None = Field(default=None, ge=1, le=99)
     operation: Literal["add", "set", "remove", "replace"] = "add"
     replacement_dish_id: str | None = None
     expected_version: StrictInt | None = Field(default=None, ge=1)
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
     constraints: Constraints | None = None
+
+    @model_validator(mode="after")
+    def require_set_quantity(self) -> CartItemInput:
+        if self.operation == "set" and self.quantity is None:
+            raise ValueError("quantity is required for operation=set")
+        return self
 
 
 class CartResetRequest(StrictModel):

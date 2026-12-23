@@ -1,0 +1,20 @@
+{
+  "search_restaurants": [
+    "city", "cuisine", "query", "min_rating", "max_price", "open_only",
+    "limit", "offset", "constraints"
+  ],
+  "get_menu": [
+    "restaurant_id", "query", "min_rating", "max_price", "limit", "offset", "constraints"
+  ],
+  "add_to_cart": [
+    "dish_id", "quantity", "operation", "replacement_dish_id", "expected_version", "request_id", "constraints"
+  ],
+  "view_cart": [],
+  "preview_order": ["expected_version", "constraints"],
+  "place_order": ["confirmation_id", "high_value_ack", "request_id"],
+  "track_order": ["order_id", "confirmation_id"],
+  "cancel_order": ["order_id"],
+  "search_dishes": ["quantity", "filters", "replacing_dish_id", "cursor"],
+  "update_cart_budget": ["expected_version", "new_default_limit", "ack"],
+  "revise_cart_constraints": ["expected_version", "patch", "ack"]
+}

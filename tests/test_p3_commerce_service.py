@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
@@ -36,12 +37,13 @@ from backend.models import (
     DishAllergen,
     Order,
     Profile,
+    ProfileAllergen,
     Restaurant,
     StatusEvent,
     User,
 )
 from backend.schemas import CartItemInput, Filters
-from backend.worker import process_due_orders
+from backend.worker import _next_deadline, process_due_orders
 
 
 def _database() -> tuple[object, Session, User, object, tuple[str, str]]:
@@ -153,6 +155,50 @@ def test_cart_preview_place_cancel_and_search() -> None:
             os.unlink(path)
 
 
+def test_search_requires_an_active_delivery_address() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        profile = db.get(Profile, user.id)
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
+        assert profile is not None and cart is not None
+        profile.active_address_id = None
+        cart.address_id = None
+        db.commit()
+        with pytest.raises(DomainError) as error:
+            search_dishes(db, user.id, 1, Filters())
+        assert error.value.code == "ADDRESS_REQUIRED"
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_catalogue_revision_changes_for_eligibility_and_eta_fields() -> None:
+    from backend.commerce import catalogue_revision
+
+    engine, db, user, connection, paths = _database()
+    try:
+        before = catalogue_revision(db)
+        dish = db.get(Dish, "D0001")
+        restaurant = db.get(Restaurant, "R001")
+        assert dish is not None and restaurant is not None
+        dish.jain_friendly = False
+        db.commit()
+        after_jain = catalogue_revision(db)
+        assert after_jain != before
+        restaurant.lat = 12.98
+        db.commit()
+        assert catalogue_revision(db) != after_jain
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
 def test_allergen_candidate_is_rejected_without_mutating_cart() -> None:
     engine, db, user, connection, paths = _database()
     try:
@@ -164,6 +210,129 @@ def test_allergen_candidate_is_rejected_without_mutating_cart() -> None:
         with pytest.raises(DomainError):
             mutate_cart(db, user_id, CartItemInput(dish_id="D0002", quantity=1, expected_version=1))
             assert not db.new
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_replace_omitted_quantity_preserves_source_and_explicit_quantity_overrides() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        first = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=2, expected_version=1))
+        preserved = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0001",
+                operation="replace",
+                replacement_dish_id="D0002",
+                expected_version=first["version"],
+            ),
+        )
+        assert preserved["items"][0]["dish_id"] == "D0002"
+        assert preserved["items"][0]["quantity"] == 2
+        explicit = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0002",
+                operation="replace",
+                replacement_dish_id="D0001",
+                quantity=1,
+                expected_version=preserved["version"],
+            ),
+        )
+        assert explicit["items"][0]["dish_id"] == "D0001"
+        assert explicit["items"][0]["quantity"] == 1
+        cart = db.scalar(select(Cart).where(Cart.user_id == user.id))
+        assert cart is not None
+        persisted = db.scalar(select(CartItem).where(CartItem.cart_id == cart.id))
+        assert persisted is not None and persisted.quantity == 1
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_set_requires_explicit_quantity_before_any_cart_mutation() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        with pytest.raises(ValidationError):
+            CartItemInput(dish_id="D0001", operation="set")
+        assert view_cart(db, user.id)["version"] == 1
+        assert db.scalar(select(CartItem)) is None
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_search_replacement_merges_target_and_matches_mutation_projection() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        profile = db.get(Profile, user.id)
+        assert profile is not None
+        profile.default_budget = None
+        db.commit()
+        first = mutate_cart(db, user.id, CartItemInput(dish_id="D0001", quantity=2, expected_version=1))
+        second = mutate_cart(
+            db, user.id, CartItemInput(dish_id="D0002", quantity=3, expected_version=first["version"])
+        )
+        candidates = search_dishes(db, user.id, 2, Filters(), replacing_dish_id="D0001")
+        candidate = next(item for item in candidates["items"] if item["dish"]["id"] == "D0002")
+        assert candidate["projected_total"] == 500
+        db.commit()
+        replaced = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0001",
+                operation="replace",
+                replacement_dish_id="D0002",
+                quantity=2,
+                expected_version=second["version"],
+            ),
+        )
+        assert replaced["items"] == [
+            {
+                **replaced["items"][0],
+                "dish_id": "D0002",
+                "quantity": 5,
+                "line_total": 500,
+            }
+        ]
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_ineligible_replacement_source_can_be_replaced_safely() -> None:
+    engine, db, user, connection, paths = _database()
+    try:
+        first = mutate_cart(db, user.id, CartItemInput(dish_id="D0002", quantity=1, expected_version=1))
+        db.add(ProfileAllergen(user_id=user.id, slug="peanut"))
+        db.commit()
+        replaced = mutate_cart(
+            db,
+            user.id,
+            CartItemInput(
+                dish_id="D0002",
+                operation="replace",
+                replacement_dish_id="D0001",
+                expected_version=first["version"],
+            ),
+        )
+        assert [item["dish_id"] for item in replaced["items"]] == ["D0001"]
     finally:
         db.close()
         connection.close()
@@ -599,6 +768,139 @@ def test_worker_catches_up_lifecycle_with_immutable_timing_snapshots() -> None:
             "PREPARING",
             "OUT_FOR_DELIVERY",
             "DELIVERED",
+        ]
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
+def test_worker_uses_absolute_next_state_deadlines_at_boundaries() -> None:
+    placed = datetime(2026, 1, 1, tzinfo=UTC)
+    order = Order(placed_at=placed, prep_minutes_snapshot=15, travel_minutes_snapshot=10)
+    assert _next_deadline(None, order, "ACCEPTED", placed) == placed + timedelta(minutes=5)
+    assert _next_deadline(None, order, "PREPARING", placed) == placed + timedelta(minutes=10)
+    assert _next_deadline(None, order, "OUT_FOR_DELIVERY", placed) == placed + timedelta(minutes=15)
+    assert _next_deadline(None, order, "DELIVERED", placed) == placed + timedelta(minutes=25)
+
+
+def test_worker_persists_each_lifecycle_deadline_and_event_timestamp() -> None:
+    """Frozen-clock acceptance test for the full preparation/travel timeline."""
+    engine, db, user, connection, paths = _database()
+    try:
+        placed = datetime(2026, 1, 1, tzinfo=UTC)
+        order = Order(
+            user_id=user.id,
+            confirmation_digest=uuid4().hex,
+            restaurant_id="R001",
+            address_snapshot={"city": "Bengaluru"},
+            total=500,
+            eta_minutes=25,
+            prep_minutes_snapshot=15,
+            travel_minutes_snapshot=10,
+            state="PLACED",
+            state_version=1,
+            next_transition_at=placed + timedelta(minutes=5),
+            placed_at=placed,
+        )
+        db.add(order)
+        db.flush()
+        db.add(StatusEvent(order_id=order.id, seq=1, status="PLACED", occurred_at=placed))
+        db.commit()
+
+        checkpoints = [
+            (placed + timedelta(minutes=5) - timedelta(microseconds=1), "PLACED", 0),
+            (placed + timedelta(minutes=5), "ACCEPTED", 1),
+            (placed + timedelta(minutes=10) - timedelta(microseconds=1), "ACCEPTED", 0),
+            (placed + timedelta(minutes=10), "PREPARING", 1),
+            (placed + timedelta(minutes=15) - timedelta(microseconds=1), "PREPARING", 0),
+            (placed + timedelta(minutes=15), "OUT_FOR_DELIVERY", 1),
+            (placed + timedelta(minutes=25) - timedelta(microseconds=1), "OUT_FOR_DELIVERY", 0),
+            (placed + timedelta(minutes=25), "DELIVERED", 1),
+        ]
+        for clock, expected_state, expected_changes in checkpoints:
+            db.commit()
+            assert process_due_orders(db, now=clock) == expected_changes
+            db.expire_all()
+            refreshed = db.get(Order, order.id)
+            assert refreshed is not None and refreshed.state == expected_state
+
+        events = db.scalars(select(StatusEvent).where(StatusEvent.order_id == order.id).order_by(StatusEvent.seq)).all()
+        assert [(event.status, event.occurred_at.replace(tzinfo=UTC)) for event in events] == [
+            ("PLACED", placed),
+            ("ACCEPTED", placed + timedelta(minutes=5)),
+            ("PREPARING", placed + timedelta(minutes=10)),
+            ("OUT_FOR_DELIVERY", placed + timedelta(minutes=15)),
+            ("DELIVERED", placed + timedelta(minutes=25)),
+        ]
+        db.commit()
+        assert process_due_orders(db, now=placed + timedelta(hours=1)) == 0
+        assert db.scalar(select(StatusEvent).where(StatusEvent.order_id == order.id, StatusEvent.seq == 6)) is None
+
+        zero_travel = placed + timedelta(days=1)
+        boundary_order = Order(
+            user_id=user.id,
+            confirmation_digest=uuid4().hex,
+            restaurant_id="R001",
+            address_snapshot={"city": "Bengaluru"},
+            total=100,
+            eta_minutes=1,
+            prep_minutes_snapshot=1,
+            travel_minutes_snapshot=0,
+            state="PLACED",
+            state_version=1,
+            next_transition_at=zero_travel + timedelta(minutes=1),
+            placed_at=zero_travel,
+        )
+        db.add(boundary_order)
+        db.flush()
+        db.add(StatusEvent(order_id=boundary_order.id, seq=1, status="PLACED", occurred_at=zero_travel))
+        db.commit()
+        assert process_due_orders(db, now=zero_travel + timedelta(minutes=1)) == 4
+        db.expire_all()
+        boundary_events = db.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == boundary_order.id).order_by(StatusEvent.seq)
+        ).all()
+        assert [(event.status, event.occurred_at.replace(tzinfo=UTC)) for event in boundary_events] == [
+            ("PLACED", zero_travel),
+            ("ACCEPTED", zero_travel + timedelta(minutes=1)),
+            ("PREPARING", zero_travel + timedelta(minutes=1)),
+            ("OUT_FOR_DELIVERY", zero_travel + timedelta(minutes=1)),
+            ("DELIVERED", zero_travel + timedelta(minutes=1)),
+        ]
+
+        overdue = placed + timedelta(days=2)
+        overdue_order = Order(
+            user_id=user.id,
+            confirmation_digest=uuid4().hex,
+            restaurant_id="R001",
+            address_snapshot={"city": "Bengaluru"},
+            total=500,
+            eta_minutes=25,
+            prep_minutes_snapshot=15,
+            travel_minutes_snapshot=10,
+            state="PLACED",
+            state_version=1,
+            next_transition_at=overdue + timedelta(minutes=5),
+            placed_at=overdue,
+        )
+        db.add(overdue_order)
+        db.flush()
+        db.add(StatusEvent(order_id=overdue_order.id, seq=1, status="PLACED", occurred_at=overdue))
+        db.commit()
+        assert process_due_orders(db, now=overdue + timedelta(hours=1)) == 4
+        db.expire_all()
+        overdue_events = db.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == overdue_order.id).order_by(StatusEvent.seq)
+        ).all()
+        assert [(event.status, event.occurred_at.replace(tzinfo=UTC)) for event in overdue_events] == [
+            ("PLACED", overdue),
+            ("ACCEPTED", overdue + timedelta(minutes=5)),
+            ("PREPARING", overdue + timedelta(minutes=10)),
+            ("OUT_FOR_DELIVERY", overdue + timedelta(minutes=15)),
+            ("DELIVERED", overdue + timedelta(minutes=25)),
         ]
     finally:
         db.close()
