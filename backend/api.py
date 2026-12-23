@@ -1222,6 +1222,7 @@ def create_app(
             )
         )
         if confirmation_row is not None and (payload.stage == "high" or confirmation_row.summary.get("total", 0) <= 2000):
+            db.rollback()
             order = place_order(
                 db,
                 principal,
