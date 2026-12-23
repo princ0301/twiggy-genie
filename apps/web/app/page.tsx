@@ -58,7 +58,10 @@ export default function Home() {
     } catch { setProfile(null); }
   }
 
-  useEffect(() => { void restore(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void restore(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   async function authenticate(event: FormEvent) {
     event.preventDefault(); setAuthError("");
