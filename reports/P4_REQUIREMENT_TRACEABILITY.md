@@ -25,6 +25,7 @@
 | P4.2-B1/B2 snapshot and cursor dependencies | Canonical catalogue revision includes eligibility/ETA/allergens; repeatable-read PostgreSQL search binds address identity/version | catalogue revision and guarded cursor acceptance |
 | P4.2-D proposal/error contract | Challenge returns locked cart version; verified domain envelopes only are prefix-normalized and unexpected output errors are sanitized | MCP contract/error tests and SDK output assertions |
 | P4.2-E official SDK lifecycle | Real TCP official SDK exercises all 11 tools and persisted order/receipt assertions | `tests/test_mcp_transport.py` |
+| P4.2.1 lifecycle deadlines | Worker schedules the upcoming destination deadline from immutable preparation/travel snapshots; persisted event timestamps are checked at boundaries and during catch-up | `test_worker_persists_each_lifecycle_deadline_and_event_timestamp`; `reports/P4.2.1_LIFECYCLE_CORRECTION.md` |
 
 ## CI evidence
 

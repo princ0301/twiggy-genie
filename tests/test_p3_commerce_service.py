@@ -786,6 +786,130 @@ def test_worker_uses_absolute_next_state_deadlines_at_boundaries() -> None:
     assert _next_deadline(None, order, "DELIVERED", placed) == placed + timedelta(minutes=25)
 
 
+def test_worker_persists_each_lifecycle_deadline_and_event_timestamp() -> None:
+    """Frozen-clock acceptance test for the full preparation/travel timeline."""
+    engine, db, user, connection, paths = _database()
+    try:
+        placed = datetime(2026, 1, 1, tzinfo=UTC)
+        order = Order(
+            user_id=user.id,
+            confirmation_digest=uuid4().hex,
+            restaurant_id="R001",
+            address_snapshot={"city": "Bengaluru"},
+            total=500,
+            eta_minutes=25,
+            prep_minutes_snapshot=15,
+            travel_minutes_snapshot=10,
+            state="PLACED",
+            state_version=1,
+            next_transition_at=placed + timedelta(minutes=5),
+            placed_at=placed,
+        )
+        db.add(order)
+        db.flush()
+        db.add(StatusEvent(order_id=order.id, seq=1, status="PLACED", occurred_at=placed))
+        db.commit()
+
+        checkpoints = [
+            (placed + timedelta(minutes=5) - timedelta(microseconds=1), "PLACED", 0),
+            (placed + timedelta(minutes=5), "ACCEPTED", 1),
+            (placed + timedelta(minutes=10) - timedelta(microseconds=1), "ACCEPTED", 0),
+            (placed + timedelta(minutes=10), "PREPARING", 1),
+            (placed + timedelta(minutes=15) - timedelta(microseconds=1), "PREPARING", 0),
+            (placed + timedelta(minutes=15), "OUT_FOR_DELIVERY", 1),
+            (placed + timedelta(minutes=25) - timedelta(microseconds=1), "OUT_FOR_DELIVERY", 0),
+            (placed + timedelta(minutes=25), "DELIVERED", 1),
+        ]
+        for clock, expected_state, expected_changes in checkpoints:
+            db.commit()
+            assert process_due_orders(db, now=clock) == expected_changes
+            db.expire_all()
+            refreshed = db.get(Order, order.id)
+            assert refreshed is not None and refreshed.state == expected_state
+
+        events = db.scalars(select(StatusEvent).where(StatusEvent.order_id == order.id).order_by(StatusEvent.seq)).all()
+        assert [(event.status, event.occurred_at.replace(tzinfo=UTC)) for event in events] == [
+            ("PLACED", placed),
+            ("ACCEPTED", placed + timedelta(minutes=5)),
+            ("PREPARING", placed + timedelta(minutes=10)),
+            ("OUT_FOR_DELIVERY", placed + timedelta(minutes=15)),
+            ("DELIVERED", placed + timedelta(minutes=25)),
+        ]
+        db.commit()
+        assert process_due_orders(db, now=placed + timedelta(hours=1)) == 0
+        assert db.scalar(select(StatusEvent).where(StatusEvent.order_id == order.id, StatusEvent.seq == 6)) is None
+
+        zero_travel = placed + timedelta(days=1)
+        boundary_order = Order(
+            user_id=user.id,
+            confirmation_digest=uuid4().hex,
+            restaurant_id="R001",
+            address_snapshot={"city": "Bengaluru"},
+            total=100,
+            eta_minutes=1,
+            prep_minutes_snapshot=1,
+            travel_minutes_snapshot=0,
+            state="PLACED",
+            state_version=1,
+            next_transition_at=zero_travel + timedelta(minutes=1),
+            placed_at=zero_travel,
+        )
+        db.add(boundary_order)
+        db.flush()
+        db.add(StatusEvent(order_id=boundary_order.id, seq=1, status="PLACED", occurred_at=zero_travel))
+        db.commit()
+        assert process_due_orders(db, now=zero_travel + timedelta(minutes=1)) == 4
+        db.expire_all()
+        boundary_events = db.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == boundary_order.id).order_by(StatusEvent.seq)
+        ).all()
+        assert [(event.status, event.occurred_at.replace(tzinfo=UTC)) for event in boundary_events] == [
+            ("PLACED", zero_travel),
+            ("ACCEPTED", zero_travel + timedelta(minutes=1)),
+            ("PREPARING", zero_travel + timedelta(minutes=1)),
+            ("OUT_FOR_DELIVERY", zero_travel + timedelta(minutes=1)),
+            ("DELIVERED", zero_travel + timedelta(minutes=1)),
+        ]
+
+        overdue = placed + timedelta(days=2)
+        overdue_order = Order(
+            user_id=user.id,
+            confirmation_digest=uuid4().hex,
+            restaurant_id="R001",
+            address_snapshot={"city": "Bengaluru"},
+            total=500,
+            eta_minutes=25,
+            prep_minutes_snapshot=15,
+            travel_minutes_snapshot=10,
+            state="PLACED",
+            state_version=1,
+            next_transition_at=overdue + timedelta(minutes=5),
+            placed_at=overdue,
+        )
+        db.add(overdue_order)
+        db.flush()
+        db.add(StatusEvent(order_id=overdue_order.id, seq=1, status="PLACED", occurred_at=overdue))
+        db.commit()
+        assert process_due_orders(db, now=overdue + timedelta(hours=1)) == 4
+        db.expire_all()
+        overdue_events = db.scalars(
+            select(StatusEvent).where(StatusEvent.order_id == overdue_order.id).order_by(StatusEvent.seq)
+        ).all()
+        assert [(event.status, event.occurred_at.replace(tzinfo=UTC)) for event in overdue_events] == [
+            ("PLACED", overdue),
+            ("ACCEPTED", overdue + timedelta(minutes=5)),
+            ("PREPARING", overdue + timedelta(minutes=10)),
+            ("OUT_FOR_DELIVERY", overdue + timedelta(minutes=15)),
+            ("DELIVERED", overdue + timedelta(minutes=25)),
+        ]
+    finally:
+        db.close()
+        connection.close()
+        engine.dispose()
+        for path in paths:
+            os.unlink(path)
+
+
 def test_confirmation_handle_recovers_after_session_recreation() -> None:
     engine, db, user, connection, paths = _database()
     user_id = user.id
