@@ -41,6 +41,7 @@ class AgentState(TypedDict, total=False):
     thread_id: str
     turn_sequence: int
     request_id: str
+    execution_generation: str
     text: str
     history: list[dict[str, str]]
     profile: dict[str, Any]
@@ -362,6 +363,21 @@ class MCPToolClient:
             raise
 
 
+async def call_authenticated_mcp_tool(
+    settings: Settings, token: str, name: str, arguments: dict[str, Any]
+) -> Any:
+    """Call one approved MCP tool over the authenticated Streamable HTTP path."""
+
+    async with httpx.AsyncClient(
+        headers={"Authorization": f"Bearer {token}"}, timeout=settings.genie_request_timeout_seconds
+    ) as http_client:
+        async with streamable_http_client(settings.genie_mcp_url, http_client=http_client) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                client = MCPToolClient(token, emit=lambda *_: None)
+                return await client.call(session, name, arguments)
+
+
 class GenieAgent:
     def __init__(
         self,
@@ -388,10 +404,20 @@ class GenieAgent:
         self.checkpoint = checkpoint
         self.assert_execution_fence = assert_execution_fence
 
-    async def run(self, *, thread_id: str, turn_sequence: int, text: str, request_id: str, history: list[dict[str, str]]) -> AgentState:
+    async def run(
+        self,
+        *,
+        thread_id: str,
+        turn_sequence: int,
+        text: str,
+        request_id: str,
+        history: list[dict[str, str]],
+        execution_generation: str | None = None,
+    ) -> AgentState:
         state: AgentState = {
             "user_id": str(self.profile["user_id"]), "thread_id": thread_id, "turn_sequence": turn_sequence,
-            "request_id": request_id, "text": text, "history": history, "profile": self.profile,
+            "request_id": request_id, "execution_generation": execution_generation or str(uuid.uuid4()),
+            "text": text, "history": history, "profile": self.profile,
             "checkpoint": dict(self.checkpoint), "events": [], "pending_confirmation": self.checkpoint.get("pending_confirmation"),
             "tool_calls": 0, "model_calls": 0, "provider": self.provider.name, "model": self.provider.model,
             "correlation_id": str(uuid.uuid4()), "input_tokens": 0, "output_tokens": 0, "retry_count": 0, "validation_failures": 0,
@@ -477,6 +503,7 @@ class GenieAgent:
                             emit=record,
                             assert_execution_fence=self.assert_execution_fence,
                         )
+
                         if operation == "checkout":
                             if not current.get("pending_confirmation"):
                                 cart = await client.call(session, "view_cart", {})
@@ -494,7 +521,11 @@ class GenieAgent:
                                     add_event(current, "approval_required", {"stage": "normal"})
                             else:
                                 try:
-                                    order = await client.call(session, "place_order", {"confirmation_id": current["pending_confirmation"], "request_id": current["request_id"]})
+                                    order = await client.call(
+                                        session,
+                                        "place_order",
+                                        {"confirmation_id": current["pending_confirmation"], "request_id": current["request_id"]},
+                                    )
                                     current["last_order_id"] = str(order.get("order_id"))
                                     current["pending_confirmation"] = None
                                     current["result_text"] = "Your order is placed. I’ll keep its status here."

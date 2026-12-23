@@ -259,6 +259,8 @@ class AuthSession(Base):
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
     )
     parent_session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    execution_thread_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    execution_generation: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     jti_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     audience: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -463,6 +465,7 @@ class Turn(Base):
     sanitized_context: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     request_id: Mapped[str | None] = mapped_column(String(128))
     request_digest: Mapped[str | None] = mapped_column(String(64))
+    execution_generation: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     execution_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="completed", server_default="completed"
     )

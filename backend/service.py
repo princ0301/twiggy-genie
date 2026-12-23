@@ -177,7 +177,15 @@ def authenticate_member(db: Session, email: str, password: str, settings: Settin
     return token
 
 
-def issue_mcp_token(db: Session, principal: Principal, channel: str, settings: Settings) -> str:
+def issue_mcp_token(
+    db: Session,
+    principal: Principal,
+    channel: str,
+    settings: Settings,
+    *,
+    execution_thread_id: uuid.UUID | None = None,
+    execution_generation: uuid.UUID | None = None,
+) -> str:
     if principal.channel != "member" or not principal.has_scope("api"):
         raise DomainError("FORBIDDEN", "This credential cannot issue MCP credentials.", 403)
     if channel not in {"external", "genie"}:
@@ -211,6 +219,8 @@ def issue_mcp_token(db: Session, principal: Principal, channel: str, settings: S
             lifetime_minutes=settings.access_token_minutes,
             parent_session_id=principal.session_id,
             max_expires_at=parent.expires_at,
+            execution_thread_id=execution_thread_id,
+            execution_generation=execution_generation,
             settings=settings,
         )
     return token

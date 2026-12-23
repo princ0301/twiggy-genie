@@ -54,9 +54,15 @@ from backend.commerce import (
 )
 from backend.config import Settings, get_settings
 from backend.db import build_engine, check_database, get_db
-from backend.genie_agent import ExecutionFenceError, GenieAgent, ProviderConfigurationError, ProviderFailure
+from backend.genie_agent import (
+    ExecutionFenceError,
+    GenieAgent,
+    ProviderConfigurationError,
+    ProviderFailure,
+    ToolFailure,
+    call_authenticated_mcp_tool,
+)
 from backend.mcp_server import build_mcp_app, mcp
-from backend.mcp_tools import execute_place_order
 from backend.models import Cart, Confirmation, Conversation, Turn
 from backend.ratelimit import SlidingWindowLimiter, database_allow
 from backend.schemas import (
@@ -110,7 +116,11 @@ def _turn_request_digest(request_id: str, text: str) -> str:
 
 
 def assert_turn_execution_fence(
-    factory: sessionmaker, user_id: uuid.UUID, thread_id: uuid.UUID, request_id: str
+    factory: sessionmaker,
+    user_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    request_id: str,
+    execution_generation: uuid.UUID | str | None = None,
 ) -> None:
     """Reject work that no longer owns the durable conversation reservation."""
 
@@ -123,11 +133,13 @@ def assert_turn_execution_fence(
             select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == request_id)
         )
         recovery = (conversation.graph_checkpoint or {}).get("recovery", {}) if conversation else {}
+        generation_matches = execution_generation is None or recovery.get("execution_generation") == str(execution_generation)
         if (
             conversation is None
             or turn is None
             or turn.execution_status != "in_progress"
             or recovery.get("request_id") != request_id
+            or not generation_matches
             or recovery.get("status") != "in_progress"
         ):
             raise ExecutionFenceError("This turn no longer owns the conversation.")
@@ -937,6 +949,7 @@ def create_app(
                         raise DomainError("TURN_IN_PROGRESS", "This turn is already running; reconnect with its request ID.", 409)
                     if replay_events is None:
                         turn_sequence = conversation.version
+                        execution_generation = uuid.uuid4()
                         conversation.version += 1
                         history = [
                             {
@@ -947,7 +960,12 @@ def create_app(
                             if prior.role in {"user", "assistant"}
                         ]
                         checkpoint = dict(conversation.graph_checkpoint or {})
-                        checkpoint["recovery"] = {"request_id": payload.request_id, "status": "in_progress", "started_at": datetime.now(UTC).isoformat()}
+                        checkpoint["recovery"] = {
+                            "request_id": payload.request_id,
+                            "execution_generation": str(execution_generation),
+                            "status": "in_progress",
+                            "started_at": datetime.now(UTC).isoformat(),
+                        }
                         conversation.graph_checkpoint = checkpoint
                         if existing_request is not None and existing_request.execution_status in {"failed", "interrupted"}:
                             existing_request.sanitized_context = {"text": payload.text, "request_id": payload.request_id}
@@ -956,6 +974,7 @@ def create_app(
                             existing_request.failure_code = None
                             existing_request.started_at = datetime.now(UTC)
                             existing_request.completed_at = None
+                            existing_request.execution_generation = execution_generation
                         else:
                             session.add(
                                 Turn(
@@ -965,6 +984,7 @@ def create_app(
                                     sanitized_context={"text": payload.text, "request_id": payload.request_id},
                                     request_id=payload.request_id,
                                     request_digest=request_digest,
+                                    execution_generation=execution_generation,
                                     execution_status="in_progress",
                                     started_at=datetime.now(UTC),
                                 )
@@ -986,7 +1006,14 @@ def create_app(
                     return
                 token_session = factory()
                 try:
-                    token = issue_mcp_token(token_session, principal, "genie", settings)
+                    token = issue_mcp_token(
+                        token_session,
+                        principal,
+                        "genie",
+                        settings,
+                        execution_thread_id=thread_id,
+                        execution_generation=execution_generation,
+                    )
                     token_session.commit()
                 finally:
                     token_session.close()
@@ -1039,6 +1066,7 @@ def create_app(
                         principal.user_id,
                         thread_id,
                         payload.request_id,
+                        execution_generation,
                     )
 
                 try:
@@ -1054,6 +1082,7 @@ def create_app(
                         agent.run(
                             thread_id=str(thread_id), turn_sequence=turn_sequence, text=payload.text,
                             request_id=payload.request_id, history=history,
+                            execution_generation=str(execution_generation),
                         )
                     )
                     while not task.done():
@@ -1119,7 +1148,12 @@ def create_app(
                                 recovery_turn.failure_code = "TURN_CANCELLED"
                                 recovery_turn.completed_at = datetime.now(UTC)
                             checkpoint = dict(recovery_conversation.graph_checkpoint or {})
-                            checkpoint["recovery"] = {"request_id": payload.request_id, "status": "interrupted", "at": datetime.now(UTC).isoformat()}
+                            checkpoint["recovery"] = {
+                                "request_id": payload.request_id,
+                                "execution_generation": str(execution_generation),
+                                "status": "interrupted",
+                                "at": datetime.now(UTC).isoformat(),
+                            }
                             recovery_conversation.graph_checkpoint = checkpoint
                     finally:
                         recovery_session.close()
@@ -1152,7 +1186,11 @@ def create_app(
                 with session.begin():
                     conversation = _thread(session, principal.user_id, thread_id, lock=True)
                     current_recovery = (conversation.graph_checkpoint or {}).get("recovery", {})
-                    if fence_lost or current_recovery.get("request_id") != payload.request_id:
+                    if (
+                        fence_lost
+                        or current_recovery.get("request_id") != payload.request_id
+                        or current_recovery.get("execution_generation") != str(execution_generation)
+                    ):
                         # A newer turn owns the checkpoint.  The abandoned
                         # executor may finish its stream, but it must not
                         # overwrite the newer state or append an assistant turn.
@@ -1169,6 +1207,7 @@ def create_app(
                     recovery_checkpoint = dict(checkpoint)
                     recovery_checkpoint["recovery"] = {
                         "request_id": payload.request_id,
+                        "execution_generation": str(execution_generation),
                         "status": "completed" if execution_status == "completed" else execution_status,
                         "at": datetime.now(UTC).isoformat(),
                     }
@@ -1296,13 +1335,26 @@ def create_app(
         )
         if confirmation_row is not None and (payload.stage == "high" or confirmation_row.summary.get("total", 0) <= 2000):
             db.rollback()
-            order_view = execute_place_order(
-                principal,
-                confirmation,
-                request_id=f"browser:{thread_id}:{confirmation}:{payload.stage}",
-                raise_domain_errors=True,
-            )
-            order = order_view.model_dump(mode="json")
+            token_session = app.state.session_factory()
+            try:
+                delegated_token = issue_mcp_token(token_session, principal, "genie", settings)
+                token_session.commit()
+            finally:
+                token_session.close()
+            try:
+                order = asyncio.run(
+                    call_authenticated_mcp_tool(
+                        settings,
+                        delegated_token,
+                        "place_order",
+                        {
+                            "confirmation_id": confirmation,
+                            "request_id": f"browser:{thread_id}:{confirmation}:{payload.stage}",
+                        },
+                    )
+                )
+            except ToolFailure as exc:
+                raise DomainError(exc.code, exc.message, 409, exc.details) from exc
             db.rollback()
             with db.begin():
                 locked = _thread(db, principal.user_id, thread_id, lock=True)

@@ -245,7 +245,11 @@ def execute_place_order(
     try:
         with _db() as db:
             result = place_order(
-                db, principal, confirmation_id, high_value_ack=high_value_ack, request_id=request_id
+                db,
+                principal,
+                confirmation_id,
+                high_value_ack=high_value_ack,
+                request_id=request_id,
             )
     except DomainError as exc:
         if raise_domain_errors:
@@ -494,7 +498,14 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
             request_id=request_id,
             constraints=constraints,
         )
-        result = _run(lambda db: mutate_cart(db, principal.user_id, payload))
+        result = _run(
+            lambda db: mutate_cart(
+                db,
+                principal.user_id,
+                payload,
+                principal=principal,
+            )
+        )
         return CartView.model_validate(result)
 
     def view_cart_tool(ctx: Context) -> CartView:
@@ -502,18 +513,33 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
         return CartView.model_validate(_run(lambda db: view_cart(db, principal.user_id)))
 
     def preview_order_tool(
-        ctx: Context, expected_version: MCPVersion | None = None, constraints: Constraints | None = None
+        ctx: Context,
+        expected_version: MCPVersion | None = None,
+        constraints: Constraints | None = None,
     ) -> PreviewView:
         principal = _principal(ctx)
-        result = _run(lambda db: preview_order(db, principal, constraints, expected_version))
+        result = _run(
+            lambda db: preview_order(
+                db,
+                principal,
+                constraints,
+                expected_version,
+            )
+        )
         return PreviewView.model_validate(result)
 
     def place_order_tool(
-        ctx: Context, confirmation_id: str, high_value_ack: str | None = None, request_id: str | None = None
+        ctx: Context,
+        confirmation_id: str,
+        high_value_ack: str | None = None,
+        request_id: str | None = None,
     ) -> OrderView:
         principal = _principal(ctx)
         return execute_place_order(
-            principal, confirmation_id, high_value_ack=high_value_ack, request_id=request_id
+            principal,
+            confirmation_id,
+            high_value_ack=high_value_ack,
+            request_id=request_id,
         )
 
     def track_order_tool(
@@ -581,7 +607,10 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
         )
 
     def update_cart_budget_tool(
-        ctx: Context, expected_version: MCPVersion, new_default_limit: MCPBudget, ack: str | None = None
+        ctx: Context,
+        expected_version: MCPVersion,
+        new_default_limit: MCPBudget,
+        ack: str | None = None,
     ) -> BudgetActionResult:
         principal = _principal(ctx)
         if ack is None:
@@ -602,18 +631,36 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
                     proposal=BudgetProposal(new_default_limit=new_default_limit),
                 )
             )
-        result = _run(lambda db: apply_budget_override(db, principal, expected_version, new_default_limit, ack))
+        result = _run(
+            lambda db: apply_budget_override(
+                db,
+                principal,
+                expected_version,
+                new_default_limit,
+                ack,
+            )
+        )
         return BudgetActionResult(ActionApplied(cart=CartView.model_validate(result)))
 
     def revise_cart_constraints_tool(
-        ctx: Context, expected_version: MCPVersion, patch: ConstraintRevisionPatch, ack: str | None = None
+        ctx: Context,
+        expected_version: MCPVersion,
+        patch: ConstraintRevisionPatch,
+        ack: str | None = None,
     ) -> ConstraintActionResult:
         principal = _principal(ctx)
         if not patch.model_fields_set:
             raise _tool_error("INVALID_INPUT", "Constraint revision must change at least one bound.")
         full_patch = Constraints(**patch.model_dump(exclude_unset=True))
         if ack is None:
-            result = _run(lambda db: create_constraint_challenge(db, principal, expected_version, full_patch))
+            result = _run(
+                lambda db: create_constraint_challenge(
+                    db,
+                    principal,
+                    expected_version,
+                    full_patch,
+                )
+            )
             return ConstraintActionResult(
                 ActionChallenge(
                     ack=result["action_nonce"],
@@ -623,7 +670,15 @@ def register_tools(mcp: FastMCP, session_factory: _Factory, cursor_signing_key: 
                     purpose="constraint_revision",
                 )
             )
-        result = _run(lambda db: apply_constraint_revision(db, principal, expected_version, full_patch, ack))
+        result = _run(
+            lambda db: apply_constraint_revision(
+                db,
+                principal,
+                expected_version,
+                full_patch,
+                ack,
+            )
+        )
         return ConstraintActionResult(ActionApplied(cart=CartView.model_validate(result)))
 
     _register(

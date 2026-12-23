@@ -988,3 +988,112 @@ def test_p521_postgres_revision_nonce_and_proposal_mismatch_is_rejected(client: 
             )
         assert mismatch.value.code == "ACK_INVALID"
         session.rollback()
+
+
+def test_p522_postgres_fence_lock_serializes_supersession_and_cart_mutation(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _, dish_id = _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    generation = uuid.uuid4()
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        cart = session.scalar(select(Cart).where(Cart.user_id == member.user_id))
+        assert cart is not None
+        conversation = Conversation(
+            user_id=member.user_id,
+            graph_checkpoint={
+                "recovery": {
+                    "request_id": "fence-request",
+                    "execution_generation": str(generation),
+                    "status": "in_progress",
+                }
+            },
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "fence-request"},
+                request_id="fence-request",
+                request_digest="fence-digest",
+                execution_generation=generation,
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        expected_version = cart.version
+        thread_id = conversation.id
+        genie = Principal(
+            user_id=member.user_id,
+            session_id=member.session_id,
+            jti="fence-genie",
+            channel="genie",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+
+    entered_mutation = Barrier(2)
+    from backend import commerce as commerce_module
+
+    original_profile_context = commerce_module._profile_context
+
+    def synchronized_profile_context(db, user_id, *, lock=False):
+        if lock:
+            entered_mutation.wait(timeout=5)
+        return original_profile_context(db, user_id, lock=lock)
+
+    def mutate_once() -> dict[str, object]:
+        with factory() as session:
+            result = mutate_cart(
+                session,
+                genie.user_id,
+                CartItemInput(
+                    dish_id=dish_id,
+                    quantity=1,
+                    expected_version=expected_version,
+                    request_id="genie:thread:fence-request:cart",
+                ),
+                principal=genie,
+                thread_id=thread_id,
+                execution_generation=generation,
+            )
+            session.commit()
+            return result
+
+    def supersede() -> None:
+        with factory() as session:
+            row = session.scalar(
+                select(Conversation).where(Conversation.id == thread_id).with_for_update()
+            )
+            assert row is not None
+            row.graph_checkpoint = {
+                "recovery": {
+                    "request_id": "new-fence-request",
+                    "execution_generation": str(uuid.uuid4()),
+                    "status": "in_progress",
+                }
+            }
+            old_turn = session.scalar(
+                select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "fence-request")
+            )
+            assert old_turn is not None
+            old_turn.execution_status = "interrupted"
+            session.commit()
+
+    with patch.object(commerce_module, "_profile_context", side_effect=synchronized_profile_context):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            mutation_future = pool.submit(mutate_once)
+            entered_mutation.wait(timeout=5)
+            supersede_future = pool.submit(supersede)
+            mutation = mutation_future.result(timeout=10)
+            supersede_future.result(timeout=10)
+
+    assert mutation["version"] == expected_version + 1
+    with factory() as session:
+        persisted = session.scalar(select(Cart).where(Cart.user_id == genie.user_id))
+        assert persisted is not None and persisted.version == expected_version + 1
+        assert session.scalar(select(CartItem).where(CartItem.cart_id == persisted.id, CartItem.dish_id == dish_id))
