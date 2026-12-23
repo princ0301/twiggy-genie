@@ -1189,6 +1189,7 @@ def create_app(
         confirmation = _pending_genie_confirmation(db, principal.user_id, thread_id)
         if confirmation is None:
             raise DomainError("CONFIRMATION_INVALID", "There is no active Genie preview.", 409)
+        db.rollback()
         return issue_genie_approval_action(db, principal, confirmation, payload.stage)
 
     @app.post("/api/genie/threads/{thread_id}/approval", response_model=dict)
@@ -1203,6 +1204,7 @@ def create_app(
         confirmation = _pending_genie_confirmation(db, principal.user_id, thread_id)
         if confirmation is None:
             raise DomainError("CONFIRMATION_INVALID", "There is no active Genie preview.", 409)
+        db.rollback()
         result = approve_genie_confirmation(
             db,
             principal,
