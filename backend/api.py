@@ -1305,7 +1305,7 @@ def create_app(
         return issue_genie_approval_action(db, principal, confirmation, payload.stage)
 
     @app.post("/api/genie/threads/{thread_id}/approval", response_model=dict)
-    def genie_approval_commit(
+    async def genie_approval_commit(
         thread_id: uuid.UUID,
         payload: GenieApprovalCommitRequest,
         request: Request,
@@ -1342,16 +1342,14 @@ def create_app(
             finally:
                 token_session.close()
             try:
-                order = asyncio.run(
-                    call_authenticated_mcp_tool(
-                        settings,
-                        delegated_token,
-                        "place_order",
-                        {
-                            "confirmation_id": confirmation,
-                            "request_id": f"browser:{thread_id}:{confirmation}:{payload.stage}",
-                        },
-                    )
+                order = await call_authenticated_mcp_tool(
+                    settings,
+                    delegated_token,
+                    "place_order",
+                    {
+                        "confirmation_id": confirmation,
+                        "request_id": f"browser:{thread_id}:{confirmation}:{payload.stage}",
+                    },
                 )
             except ToolFailure as exc:
                 raise DomainError(exc.code, exc.message, 409, exc.details) from exc
