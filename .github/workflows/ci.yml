@@ -138,10 +138,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: twiggy
           POSTGRES_USER: twiggy
-          POSTGRES_DB: twiggy_test
+          POSTGRES_DB: twiggy_dev
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U twiggy -d twiggy_test"
+          --health-cmd "pg_isready -U twiggy -d twiggy_dev"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
@@ -162,8 +162,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          PGPASSWORD=twiggy psql -h localhost -U twiggy -d twiggy_dev -v ON_ERROR_STOP=1 -c "CREATE ROLE twiggy_test LOGIN PASSWORD 'twiggy_test_only';"
+          PGPASSWORD=twiggy psql -h localhost -U twiggy -d twiggy_dev -v ON_ERROR_STOP=1 -c "CREATE DATABASE twiggy_test OWNER twiggy_test;"
           export APP_ENV=test
-          export DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test
+          export DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           export TEST_DATABASE_URL="$DATABASE_URL"
           export MIGRATION_DATABASE_URL="$DATABASE_URL"
           export SEED_DATABASE_URL="$DATABASE_URL"
@@ -175,7 +177,7 @@ jobs:
         shell: bash
         run: |
           export APP_ENV=test
-          export DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_test
+          export DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           export TEST_DATABASE_URL="$DATABASE_URL"
           export JWT_SIGNING_KEY=test-only-signing-key-with-more-than-32-chars
           export GENIE_PROVIDER=deterministic
