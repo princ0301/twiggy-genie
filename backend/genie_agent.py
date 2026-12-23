@@ -373,7 +373,10 @@ async def call_authenticated_mcp_tool(
     a one-tool approval request while retaining the protocol/auth boundary.
     """
 
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json, text/event-stream",
+    }
     async with httpx.AsyncClient(
         headers=headers,
         timeout=settings.genie_request_timeout_seconds,
