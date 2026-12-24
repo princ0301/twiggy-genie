@@ -1533,6 +1533,11 @@ def create_app(
         confirmation = _pending_genie_confirmation(db, principal.user_id, thread_id)
         if confirmation is None:
             return {"revoked": True, "already_revoked": True}
+        # `_pending_genie_confirmation` performs a read on this session. End
+        # that implicit transaction before the service opens its authoritative
+        # locking transaction, otherwise SQLAlchemy raises ``transaction
+        # already begun`` and the browser decline returns HTTP 500.
+        db.rollback()
         result = decline_genie_confirmation(db, principal, confirmation)
         with db.begin():
             row = _thread(db, principal.user_id, thread_id, lock=True)
