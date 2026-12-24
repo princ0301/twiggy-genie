@@ -83,5 +83,7 @@ as zero.
 - Hosted PostgreSQL execution of the new evaluator's live path is required
   before publishing agent success metrics.
 
-Hosted CI URL and final commit will be appended after the branch push and CI
-completion; no merge is authorized by this phase.
+Hosted CI: [run 51533009908](https://github.com/princ0301/twiggy-genie/actions/runs/51533009908)
+passed backend, restricted-role, frontend and hosted browser checks for
+implementation commit `43bff193a1a947fb630cf4140fdc7455b956477a`. This report
+update is documentation-only; no merge is authorized by this phase.
