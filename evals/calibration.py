@@ -188,9 +188,14 @@ async def _genuine_checkout(
 
     # The declined handle cannot be reused. A fresh checkout turn must produce
     # the new preview that is subsequently approved in the browser.
-    thread_id, fresh_preview_events = await client.chat_turn("checkout", "calibration-genuine-fresh-preview", thread_id)
+    fresh_thread_id, fresh_preview_events = await client.chat_turn("checkout", "calibration-genuine-fresh-preview")
+    if not fresh_thread_id:
+        threads = await client.browser_get("/api/genie/threads")
+        rows = threads.get("items", []) if isinstance(threads, dict) else []
+        fresh_thread_id = str(rows[-1]["thread_id"]) if rows and rows[-1].get("thread_id") else None
+    thread_id = fresh_thread_id
     if not thread_id:
-        raise RuntimeError("genuine checkout fresh preview did not return a thread")
+        raise RuntimeError("genuine checkout fresh preview did not expose a thread")
     all_events.extend(fresh_preview_events)
     fresh_approval_cart = await client.browser_get("/api/cart")
     before_fresh_approval = inspect_subject(database_url, browser_subject_id)
