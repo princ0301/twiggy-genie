@@ -1675,6 +1675,7 @@ def place_order(
                 restaurant_id=restaurant.id,
                 address_snapshot={
                     "id": str(confirmation.address_id),
+                    "version": address.version,
                     "label": address.label,
                     "address_text": address.address_text,
                     "city": address.city,
