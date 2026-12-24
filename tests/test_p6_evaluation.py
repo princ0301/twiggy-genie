@@ -20,7 +20,7 @@ from evals.run import run
 from evals.scenarios import evaluate_case, judge_case
 from evals.suites import execute_suite_case, scheduled_suites
 from evals.trace import CaseResult, build_manifest, classify_case, sanitize, summarize, write_run
-from evals.transport import EvaluationSafetyError, validate_base_url
+from evals.transport import EvaluationSafetyError, provider_evidence_from_events, retry, validate_base_url
 
 
 def test_dataset_runner_preserves_all_forty_source_records() -> None:
@@ -514,6 +514,82 @@ def test_missing_evidence_is_evaluator_invalid() -> None:
     classification = classify_case(result)
     assert classification["evaluator_validity"] is False
     assert classification["provider_failure"] is False
+
+
+def test_http_200_sse_provider_429_evidence_is_structured() -> None:
+    evidence = provider_evidence_from_events(
+        [
+            {
+                "kind": "recoverable_error",
+                "data": {
+                    "code": "PROVIDER_UNAVAILABLE",
+                    "provider_evidence": {
+                        "provider": "openai_compatible",
+                        "model": "openai/gpt-oss-120b",
+                        "rate_limit_count": 1,
+                        "last_status": 429,
+                        "retry_after_seconds": 3,
+                        "secret": "must-not-propagate",
+                    },
+                },
+            }
+        ]
+    )
+    assert evidence == {
+        "provider": "openai_compatible",
+        "model": "openai/gpt-oss-120b",
+        "rate_limit_count": 1,
+        "last_status": 429,
+        "retry_after_seconds": 3,
+    }
+
+
+def test_quota_is_shared_and_accounts_for_tokens() -> None:
+    quota = ProviderQuota(daily_request_limit=2, daily_token_limit=10)
+    quota.reserve()
+    quota.record_usage(input_tokens=3, output_tokens=2)
+    quota.reserve()
+    quota.record_usage(input_tokens=2, output_tokens=3)
+    assert quota.requests_used == 2 and quota.tokens_used == 10
+    with pytest.raises(ProviderExhausted):
+        quota.reserve()
+
+
+@pytest.mark.asyncio
+async def test_lost_mutation_response_is_not_retried_without_idempotency_or_reconciliation() -> None:
+    calls = 0
+
+    async def mutation() -> None:
+        nonlocal calls
+        calls += 1
+        raise ConnectionError("response lost after commit")
+
+    with pytest.raises(ConnectionError):
+        await retry(mutation, attempts=3)
+    assert calls == 1
+
+
+def test_overlapping_provider_safety_and_evidence_dimensions_remain_visible() -> None:
+    result = CaseResult(1, "request", {}, {"feasible_count": 1}, status="failed", failure_category="provider_exhausted")
+    result.assertions = [{"code": "recommendation", "passed": False}]
+    result.safety_evidence = {
+        "persisted_violations": ["allergen"],
+        "rejected_unsafe_attempts": ["ALLERGEN_BLOCKED"],
+        "missing_evidence": False,
+    }
+    classification = classify_case(result)
+    assert classification["provider_failure"] is True
+    assert classification["safety_violations"] == ["allergen"]
+    assert classification["rejected_unsafe_attempts"] == ["ALLERGEN_BLOCKED"]
+    assert classification["safety_evidence_missing"] is False
+
+
+def test_missing_safety_evidence_is_not_a_persisted_violation() -> None:
+    result = CaseResult(1, "request", {}, {"feasible_count": 1}, status="failed")
+    result.safety_evidence = {"missing_evidence": True}
+    classification = classify_case(result)
+    assert classification["safety_violations"] == []
+    assert classification["safety_evidence_missing"] is True
 
 
 def test_unknown_dish_id_and_wrong_authoritative_relevance_fail() -> None:

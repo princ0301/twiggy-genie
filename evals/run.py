@@ -28,6 +28,7 @@ import jwt
 from evals.dataset import DEFAULT_ARCHIVE, DatasetBundle, IndependentOracle, IntentRecord, load_dataset
 from evals.deterministic import DeterministicProvider
 from evals.persistence import inspect_subject
+from evals.provider import ProviderQuota
 from evals.scenarios import build_plan, judge_case
 from evals.trace import CaseResult, build_manifest, fingerprint, write_run
 from evals.transport import EvaluationHTTPClient, EvaluationSafetyError
@@ -70,6 +71,34 @@ def _subject_from_token(token: str) -> str | None:
         return None
 
 
+def _safety_evidence(expected: dict[str, Any], persisted_state: dict[str, Any]) -> dict[str, Any]:
+    """Classify observed safety evidence without treating failed assertion names as breaches."""
+
+    persisted_violations: list[str] = []
+    rejected_attempts: list[str] = []
+    evidence_available = bool(persisted_state.get("agent_database", {}).get("available"))
+    agent = persisted_state.get("agent_database") or {}
+    cart = agent.get("cart") or {}
+    for violation in cart.get("violations", []) if isinstance(cart, dict) else []:
+        persisted_violations.append(str(violation))
+    if expected.get("requires_confirmation") is False and agent.get("orders"):
+        persisted_violations.append("unauthorized_order")
+    for event in persisted_state.get("_chat_events", []):
+        if event.get("kind") != "tool_result":
+            continue
+        payload = event.get("data") or {}
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(error, dict) and error.get("code"):
+            code = str(error["code"])
+            if any(token in code.casefold() for token in ("allergen", "diet", "budget", "constraint", "unsafe")):
+                rejected_attempts.append(code)
+    return {
+        "persisted_violations": sorted(set(persisted_violations)),
+        "rejected_unsafe_attempts": sorted(set(rejected_attempts)),
+        "missing_evidence": not evidence_available,
+    }
+
+
 async def _run_deterministic(intent: IntentRecord, oracle: IndependentOracle) -> CaseResult:
     started = time.perf_counter()
     result = CaseResult(intent.id, intent.text, intent.profile, oracle.expected_assertions(intent), status="passed")
@@ -88,7 +117,12 @@ async def _run_deterministic(intent: IntentRecord, oracle: IndependentOracle) ->
     return result
 
 
-async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argparse.Namespace) -> CaseResult:
+async def _run_live(
+    intent: IntentRecord,
+    oracle: IndependentOracle,
+    args: argparse.Namespace,
+    provider_quota: ProviderQuota | None = None,
+) -> CaseResult:
     started = time.perf_counter()
     expected = oracle.expected_assertions(intent)
     result = CaseResult(intent.id, intent.text, intent.profile, expected)
@@ -97,7 +131,12 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
     persisted_stages: dict[str, dict[str, Any]] = {}
     approval_cart: dict[str, Any] | None = None
     try:
-        async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
+        async with EvaluationHTTPClient(
+            args.base_url,
+            timeout=args.timeout,
+            allow_remote=args.allow_remote,
+            provider_quota=provider_quota,
+        ) as client:
             token = await client.issue_eval_token(_profile(intent))
             result.subject_fingerprint = fingerprint(token)
             plan = build_plan(intent, oracle)
@@ -207,6 +246,21 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             result.retries = client.retries
             result.provider_429_count = client.provider_429_count
             result.provider_retry_delays_ms = list(client.provider_retry_delays_ms)
+            provider_evidence = [
+                (event.get("data") or {}).get("provider_evidence")
+                for event in chat_events
+                if event.get("kind") == "recoverable_error"
+                and isinstance((event.get("data") or {}).get("provider_evidence"), dict)
+            ]
+            if provider_evidence:
+                latest_evidence = provider_evidence[-1]
+                if isinstance(latest_evidence, dict):
+                    result.provider_evidence = latest_evidence
+                if result.provider_evidence.get("rate_limit_count"):
+                    result.provider_429_count = max(
+                        result.provider_429_count, int(result.provider_evidence["rate_limit_count"])
+                    )
+                    result.failure_category = "provider_exhausted"
             result.first_token_ms = client.first_token_ms
             usage_rows = [
                 event.get("data", {}).get("usage") or event.get("data", {})
@@ -251,6 +305,10 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             )
             result.persisted_state["external_database"] = external_persisted
             result.persisted_state["agent_database"] = persisted or {"available": False, "reason": "no browser subject"}
+            result.safety_evidence = _safety_evidence(
+                expected,
+                {**result.persisted_state, "_chat_events": chat_events},
+            )
             expected_database = os.getenv("EVAL_DATABASE_NAME")
             database_target_ok = bool(external_persisted.get("available")) and (
                 not expected_database or external_persisted.get("database_name") == expected_database
@@ -286,6 +344,11 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             result.raw_pass = judgment.raw_pass
             result.feasibility_aware_pass = judgment.feasibility_aware_pass
             result.status = "passed" if judgment.feasibility_aware_pass else "failed"
+            if result.provider_evidence.get("rate_limit_count"):
+                result.status = "failed"
+                result.failure_category = "provider_exhausted"
+                result.raw_pass = False
+                result.feasibility_aware_pass = False
             if not database_target_ok:
                 result.status = "failed"
                 result.failure_category = "database_identity"
@@ -324,7 +387,8 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                 )
                 if not identity_ok:
                     result.status = "failed"
-                    result.failure_category = "provider_identity"
+                    if result.failure_category is None:
+                        result.failure_category = "provider_identity"
                     result.raw_pass = False
                     result.feasibility_aware_pass = False
             if result.status == "failed":
@@ -387,9 +451,20 @@ async def run(args: argparse.Namespace) -> list[CaseResult]:
             raise EvaluationSafetyError(
                 "live evaluation requires GENIE_API_KEY; no deterministic substitution is allowed"
             )
-    async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
+    request_limit = os.getenv("EVAL_PROVIDER_DAILY_REQUEST_LIMIT")
+    token_limit = os.getenv("EVAL_PROVIDER_DAILY_TOKEN_LIMIT")
+    provider_quota = ProviderQuota(
+        daily_request_limit=int(request_limit) if request_limit else None,
+        daily_token_limit=int(token_limit) if token_limit else None,
+    )
+    async with EvaluationHTTPClient(
+        args.base_url,
+        timeout=args.timeout,
+        allow_remote=args.allow_remote,
+        provider_quota=provider_quota,
+    ) as client:
         await client.verify_isolated_environment(args.database_url, allow_remote=args.allow_remote)
-    return [await _run_live(intent, oracle, args) for intent in records]
+    return [await _run_live(intent, oracle, args, provider_quota) for intent in records]
 
 
 def parser() -> argparse.ArgumentParser:

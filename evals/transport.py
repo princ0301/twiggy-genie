@@ -54,10 +54,44 @@ class HTTPResult:
     headers: dict[str, str]
 
 
+def provider_evidence_from_events(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Extract sanitized provider boundary evidence from an HTTP-200 SSE body."""
+
+    evidence: dict[str, Any] | None = None
+    for event in events:
+        if event.get("kind") != "recoverable_error":
+            continue
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        candidate = data.get("provider_evidence") if isinstance(data, dict) else None
+        if isinstance(candidate, dict):
+            evidence = {
+                key: candidate[key]
+                for key in (
+                    "provider",
+                    "model",
+                    "request_count",
+                    "retry_count",
+                    "rate_limit_count",
+                    "last_status",
+                    "retry_after_seconds",
+                    "failure_code",
+                )
+                if key in candidate
+            }
+    return evidence
+
+
 class EvaluationHTTPClient:
     """One isolated user/session driver; no production database access."""
 
-    def __init__(self, base_url: str, *, timeout: float = 45.0, allow_remote: bool = False):
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout: float = 45.0,
+        allow_remote: bool = False,
+        provider_quota: ProviderQuota | None = None,
+    ):
         validate_base_url(base_url, allow_remote=allow_remote)
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -66,7 +100,7 @@ class EvaluationHTTPClient:
         self.retries = 0
         self.provider_429_count = 0
         self.provider_retry_delays_ms: list[float] = []
-        self.provider_quota = ProviderQuota(
+        self.provider_quota = provider_quota or ProviderQuota(
             daily_request_limit=_optional_int_env("EVAL_PROVIDER_DAILY_REQUEST_LIMIT"),
             daily_token_limit=_optional_int_env("EVAL_PROVIDER_DAILY_TOKEN_LIMIT"),
         )
@@ -111,10 +145,14 @@ class EvaluationHTTPClient:
     async def _request(self, method: str, path: str, **kwargs: Any) -> HTTPResult:
         started = time.perf_counter()
         response: httpx.Response | None = None
-        for attempt in range(self.provider_max_retries + 1):
+        # A generic retry of a POST can duplicate a mutation after a lost
+        # response.  Only idempotent reads use this transport-level retry;
+        # mutation callers must provide their own idempotency/reconciliation.
+        max_attempts = self.provider_max_retries + 1 if method.upper() in {"GET", "HEAD", "OPTIONS"} else 1
+        for attempt in range(max_attempts):
             response = await self._client.request(method, path, **kwargs)
             classification = classify_http(response.status_code, response.headers)
-            if classification is None or attempt >= self.provider_max_retries:
+            if classification is None or attempt >= max_attempts - 1:
                 break
             delay = reset_seconds(response.headers)
             if delay is None:
@@ -138,6 +176,7 @@ class EvaluationHTTPClient:
         elapsed = (time.perf_counter() - started) * 1000
         if response.status_code == 429:
             retry_after = reset_seconds(response.headers)
+            self.provider_quota.observe_headers(response.headers)
             self.trace.add(
                 "provider_exhausted",
                 path=path,
@@ -332,6 +371,7 @@ class EvaluationHTTPClient:
                     if delay is None:
                         delay = min(self.provider_max_sleep_seconds, 0.25 * (2**attempt))
                     self.provider_429_count += 1
+                    self.provider_quota.observe_headers(streamed.headers)
                     self.retries += 1
                     self.provider_retry_delays_ms.append(delay * 1000)
                     self.trace.add(
@@ -396,6 +436,31 @@ class EvaluationHTTPClient:
             # ordered thread list (UUID ordering is not creation ordering).
             if event.get("thread_id"):
                 next_conversation = str(event["thread_id"])
+            if event.get("kind") == "recoverable_error":
+                evidence = provider_evidence_from_events([event])
+                if evidence is not None:
+                    self.provider_429_count = max(
+                        self.provider_429_count, int(evidence.get("rate_limit_count", 0) or 0)
+                    )
+                    self.trace.add(
+                        "provider_sse_error",
+                        status=evidence.get("last_status"),
+                        rate_limit_count=evidence.get("rate_limit_count", 0),
+                        retry_after_seconds=evidence.get("last_retry_after_seconds"),
+                    )
+            if event.get("kind") == "turn_complete":
+                raw_data = event.get("data")
+                data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+                usage_candidate: Any = data.get("usage")
+                usage: dict[str, Any] = usage_candidate if isinstance(usage_candidate, dict) else data
+                if usage:
+                    request_count = usage.get("request_count")
+                    if request_count is not None:
+                        self.provider_quota.reconcile_requests(int(request_count))
+                    self.provider_quota.record_usage(
+                        input_tokens=int(usage.get("input_tokens", 0) or 0),
+                        output_tokens=int(usage.get("output_tokens", 0) or 0),
+                    )
         self.trace.add(
             "chat",
             request_id=request_id,
@@ -459,13 +524,34 @@ class EvaluationHTTPClient:
             await self._request("POST", "/api/auth/logout", headers=headers)
 
 
-async def retry(awaitable_factory: Any, *, attempts: int = 2, delay: float = 0.05) -> Any:
+async def retry(
+    awaitable_factory: Any,
+    *,
+    attempts: int = 2,
+    delay: float = 0.05,
+    idempotency_key: str | None = None,
+    reconcile: Any | None = None,
+) -> Any:
+    """Retry only operations that can prove replay safety.
+
+    A lost response from a mutation is not evidence that the mutation did not
+    commit.  Callers must supply a stable idempotency key or an authoritative
+    reconciliation callback before a second attempt is allowed.
+    """
+    if attempts < 1:
+        raise ValueError("attempts must be positive")
+    if attempts > 1 and idempotency_key is None and reconcile is None:
+        attempts = 1
     last: Exception | None = None
     for attempt in range(attempts):
         try:
             return await awaitable_factory()
         except Exception as exc:  # noqa: BLE001 - runner records the category
             last = exc
+            if reconcile is not None:
+                recovered = await reconcile()
+                if recovered is not None:
+                    return recovered
             if attempt + 1 < attempts:
                 await asyncio.sleep(delay * (attempt + 1))
     assert last is not None

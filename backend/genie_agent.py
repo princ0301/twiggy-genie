@@ -5,12 +5,13 @@
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import json
 import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, TypedDict, cast
 
 import httpx
@@ -26,6 +27,7 @@ EVENT_KINDS = {
     "assistant_text_delta",
     "tool_call_start",
     "tool_result",
+    "assistant_recommendation",
     "cart_update",
     "preview_ready",
     "approval_required",
@@ -68,7 +70,29 @@ class ProviderConfigurationError(RuntimeError):
 
 
 class ProviderFailure(RuntimeError):
-    pass
+    """Provider failure with sanitized boundary telemetry for SSE consumers."""
+
+    def __init__(self, message: str, *, telemetry: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.telemetry = telemetry or {}
+
+
+def _provider_retry_seconds(headers: httpx.Headers) -> float:
+    """Parse provider reset metadata without allowing unbounded sleeps."""
+
+    value = headers.get("retry-after") or headers.get("x-ratelimit-reset-requests")
+    if value:
+        try:
+            numeric = float(value)
+            now = time.time()
+            return max(0.0, numeric - now) if numeric > now + 5 else max(0.0, numeric)
+        except ValueError:
+            try:
+                parsed = email.utils.parsedate_to_datetime(value)
+                return max(0.0, parsed.timestamp() - time.time())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return 0.25
 
 
 class ExecutionFenceError(RuntimeError):
@@ -229,6 +253,12 @@ class ProviderTelemetry:
     retry_count: int = 0
     validation_failures: int = 0
     latency_ms: int = 0
+    request_count: int = 0
+    rate_limit_count: int = 0
+    last_status: int | None = None
+    last_retry_after_seconds: float | None = None
+    retry_delays_ms: list[float] = field(default_factory=list)
+    failure_code: str | None = None
 
 
 class OpenAICompatibleProvider:
@@ -297,6 +327,7 @@ class OpenAICompatibleProvider:
                 started = time.perf_counter()
                 try:
                     timeout = httpx.Timeout(self.settings.genie_request_timeout_seconds)
+                    self.telemetry.request_count += 1
                     async with httpx.AsyncClient(timeout=timeout) as client:
                         response = await client.post(
                             f"{self.settings.genie_api_base_url.rstrip('/')}/chat/completions",
@@ -304,11 +335,17 @@ class OpenAICompatibleProvider:
                             json={"model": self.model, "temperature": 0, "max_completion_tokens": 800, "reasoning_effort": "low", "include_reasoning": False, "messages": messages, "response_format": response_format},
                         )
                     self.telemetry.latency_ms += round((time.perf_counter() - started) * 1000)
+                    self.telemetry.last_status = response.status_code
                     if response.status_code == 429 or response.status_code >= 500:
+                        if response.status_code == 429:
+                            self.telemetry.rate_limit_count += 1
+                            self.telemetry.failure_code = "UPSTREAM_429"
                         if attempt == 0:
                             self.telemetry.retry_count += 1
-                            retry_after = response.headers.get("retry-after")
-                            delay = min(float(retry_after), 5.0) if retry_after and retry_after.replace('.', '', 1).isdigit() else 0.25
+                            retry_after = _provider_retry_seconds(response.headers)
+                            self.telemetry.last_retry_after_seconds = retry_after
+                            self.telemetry.retry_delays_ms.append(retry_after * 1000)
+                            delay = min(retry_after, 5.0)
                             await asyncio.sleep(delay)
                             continue
                     response.raise_for_status()
@@ -325,7 +362,20 @@ class OpenAICompatibleProvider:
                     last_error = exc
                     self.telemetry.validation_failures += 1
                     break
-        raise ProviderFailure("The configured language provider could not produce a valid intent.") from last_error
+        telemetry = {
+            "provider": self.name,
+            "model": self.model,
+            "request_count": self.telemetry.request_count,
+            "retry_count": self.telemetry.retry_count,
+            "rate_limit_count": self.telemetry.rate_limit_count,
+            "last_status": self.telemetry.last_status,
+            "retry_after_seconds": self.telemetry.last_retry_after_seconds,
+            "retry_delays_ms": list(self.telemetry.retry_delays_ms),
+            "failure_code": self.telemetry.failure_code or "PROVIDER_UNAVAILABLE",
+        }
+        raise ProviderFailure(
+            "The configured language provider could not produce a valid intent.", telemetry=telemetry
+        ) from last_error
 
 
 @dataclass
@@ -752,6 +802,15 @@ class GenieAgent:
                                     if names
                                     else "I couldn't find a dish satisfying those constraints. I will not relax your diet, allergen, budget or delivery limits; ask if you want safe alternatives."
                                 )
+                                add_event(
+                                    current,
+                                    "assistant_recommendation",
+                                    {
+                                        "source": "agent_discovery",
+                                        "items": [item.get("dish", item) for item in result.get("items", [])[:5]],
+                                        "text": current["result_text"],
+                                    },
+                                )
                             else:
                                 result = await client.call(
                                     session,
@@ -767,6 +826,15 @@ class GenieAgent:
                                         f"{intent.get('restaurant_reference') or intent.get('query') or 'those constraints'} "
                                         f"in {self.profile.get('city')}. I will not substitute another restaurant without your agreement."
                                     )
+                                )
+                                add_event(
+                                    current,
+                                    "assistant_recommendation",
+                                    {
+                                        "source": "agent_discovery",
+                                        "items": result.get("items", [])[:5],
+                                        "text": current["result_text"],
+                                    },
                                 )
                             add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                             return current
@@ -861,9 +929,19 @@ class GenieAgent:
                                     f"I couldn't find {requested} satisfying your constraints. "
                                     "I will not relax your diet, allergen, budget or delivery limits; ask if you want safe alternatives."
                                 )
+                                add_event(
+                                    current,
+                                    "assistant_recommendation",
+                                    {"source": "agent_discovery", "items": [], "text": current["result_text"]},
+                                )
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             chosen = candidates[0].get("dish", candidates[0])
+                            add_event(
+                                current,
+                                "assistant_recommendation",
+                                {"source": "agent_discovery", "items": [chosen], "text": None},
+                            )
                             args = {"dish_id": chosen["id"], "quantity": intent.get("quantity") or 1, "operation": "add", "expected_version": search.get("cart_version"), "request_id": mutation_request_id(current["thread_id"], current["request_id"]), "constraints": constraints}
                         cart = await client.call(session, "add_to_cart", args)
                         preferred_id = args.get("replacement_dish_id") or args.get("dish_id")
@@ -889,6 +967,10 @@ class GenieAgent:
                     "retry_count": current.get("retry_count", 0),
                     "validation_failures": current.get("validation_failures", 0),
                     "latency_ms": current.get("latency_ms", 0),
+                    "request_count": getattr(getattr(self.provider, "telemetry", None), "request_count", 0),
+                    "rate_limit_count": getattr(getattr(self.provider, "telemetry", None), "rate_limit_count", 0),
+                    "retry_delays_ms": list(getattr(getattr(self.provider, "telemetry", None), "retry_delays_ms", [])),
+                    "last_status": getattr(getattr(self.provider, "telemetry", None), "last_status", None),
                 },
             }
             current["events"].append(

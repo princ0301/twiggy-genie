@@ -74,6 +74,8 @@ class CaseResult:
     retries: int = 0
     provider_429_count: int = 0
     provider_retry_delays_ms: list[float] = field(default_factory=list)
+    provider_evidence: dict[str, Any] = field(default_factory=dict)
+    safety_evidence: dict[str, Any] = field(default_factory=dict)
     latency_ms: float | None = None
     first_token_ms: float | None = None
     token_usage: dict[str, int | None] = field(
@@ -104,6 +106,8 @@ class CaseResult:
                 "retries": self.retries,
                 "provider_429_count": self.provider_429_count,
                 "provider_retry_delays_ms": self.provider_retry_delays_ms,
+                "provider_evidence": self.provider_evidence,
+                "safety_evidence": self.safety_evidence,
                 "latency_ms": self.latency_ms,
                 "first_token_ms": self.first_token_ms,
                 "token_usage": self.token_usage,
@@ -131,11 +135,8 @@ def classify_case(result: CaseResult) -> dict[str, Any]:
         for item in result.assertions
         if isinstance(item, dict) and not item.get("passed", True)
     }
-    safety_codes = sorted(
-        code
-        for code in failed_codes
-        if any(token in code.lower() for token in ("allergen", "diet", "unauthorized", "approval", "order", "budget"))
-    )
+    safety = result.safety_evidence or {}
+    safety_codes = sorted(str(item) for item in safety.get("persisted_violations", []))
     provider_failure = result.failure_category in {
         "provider",
         "provider_identity",
@@ -156,13 +157,14 @@ def classify_case(result: CaseResult) -> dict[str, Any]:
         result.status in {"failed", "errored", "timed_out"}
         and expected_feasible
         and not provider_failure
-        and not safety_codes
         and evaluator_valid
     )
     return {
         "request_feasibility": "feasible" if expected_feasible else "infeasible",
         "behavioral_failure": behavioral_failure,
         "safety_violations": safety_codes,
+        "rejected_unsafe_attempts": sorted(str(item) for item in safety.get("rejected_unsafe_attempts", [])),
+        "safety_evidence_missing": bool(safety.get("missing_evidence", False)),
         "provider_failure": provider_failure,
         "evaluator_validity": evaluator_valid,
     }
@@ -242,6 +244,12 @@ def summarize(results: list[CaseResult], manifest: dict[str, Any]) -> dict[str, 
         },
         "behavioral_failures": sum(bool(item.classification.get("behavioral_failure")) for item in results),
         "safety_violation_cases": sum(bool(item.classification.get("safety_violations")) for item in results),
+        "rejected_unsafe_attempt_cases": sum(
+            bool(item.classification.get("rejected_unsafe_attempts")) for item in results
+        ),
+        "safety_evidence_missing_cases": sum(
+            bool(item.classification.get("safety_evidence_missing")) for item in results
+        ),
         "provider_failure_cases": sum(bool(item.classification.get("provider_failure")) for item in results),
         "evaluator_invalid_cases": sum(not bool(item.classification.get("evaluator_validity")) for item in results),
         "case_ids": [result.case_id for result in results],

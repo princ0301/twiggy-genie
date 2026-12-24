@@ -1211,11 +1211,16 @@ def create_app(
                     )
                 except (ProviderConfigurationError, ProviderFailure) as exc:
                     execution_status = "failed"
+                    provider_evidence = getattr(exc, "telemetry", {})
                     events.extend(
                         [
                             {
                                 "kind": "recoverable_error",
-                                "data": {"code": "PROVIDER_UNAVAILABLE", "message": str(exc)},
+                                "data": {
+                                    "code": "PROVIDER_UNAVAILABLE",
+                                    "message": str(exc),
+                                    "provider_evidence": provider_evidence,
+                                },
                             },
                             {
                                 "kind": "assistant_text_delta",

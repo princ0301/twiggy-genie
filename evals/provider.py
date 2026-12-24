@@ -110,6 +110,12 @@ class ProviderQuota:
     def record_usage(self, *, input_tokens: int = 0, output_tokens: int = 0) -> None:
         self.tokens_used += max(0, int(input_tokens)) + max(0, int(output_tokens))
 
+    def reconcile_requests(self, actual_requests: int, *, reserved_requests: int = 1) -> None:
+        """Replace a provisional chat reservation with provider request usage."""
+
+        delta = max(0, int(actual_requests)) - max(0, int(reserved_requests))
+        self.requests_used = max(0, self.requests_used + delta)
+
     def observe_headers(self, headers: Mapping[str, str]) -> float | None:
         delay = reset_seconds(headers)
         if delay is not None:
