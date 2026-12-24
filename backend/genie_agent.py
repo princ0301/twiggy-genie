@@ -168,6 +168,8 @@ def _text_allergens(text: str) -> list[str]:
 
 
 def _text_eta(text: str) -> int | None:
+    if re.search(r"\b(?:not|never|no longer)\s+(?:within|in|arrives? in)\b", text, re.IGNORECASE):
+        return None
     match = re.search(r"\b(?:within|in|arrives? in)\s+(\d{1,3})\s*(?:minutes?|mins?)\b", text, flags=re.IGNORECASE)
     return int(match.group(1)) if match else None
 
@@ -207,6 +209,8 @@ def _reference_compatible(reference: Any, source_text: str) -> bool:
 # use the same currency-aware parser, including real U+20B9 input.
 def _text_budget(text: str) -> int | None:
     currency = chr(0x20B9)
+    if re.search(r"\b(?:not|no longer|never)\s+(?:be\s+)?(?:under|below|less than)\b", text, re.IGNORECASE):
+        return None
     strict = re.search(
         rf"\b(?:under|below|less than)\s*(?:rs\.?|rupees?|{currency}|â‚¹)?\s*(\d+)\b(?!\s*(?:minutes?|mins?)\b)",
         text,
@@ -222,6 +226,20 @@ def _text_budget(text: str) -> int | None:
     if inclusive:
         return int(next(group for group in inclusive.groups() if group is not None))
     return None
+
+
+def _text_spice(text: str) -> tuple[bool | None, bool]:
+    """Return explicit spicy/less-spicy intent without treating negation as a positive."""
+
+    lower = text.casefold()
+    negated = bool(re.search(r"\b(?:not|no|without|avoid)\s+(?:too\s+)?(?:spicy|fiery|hot)\b", lower))
+    less = bool(re.search(r"\b(?:less\s+spicy|mild|not\s+too\s+spicy)\b", lower))
+    positive = bool(re.search(r"\b(?:spicy|fiery|hot)\b", lower)) and not negated and not less
+    if positive:
+        return True, False
+    if negated or less:
+        return False, True
+    return None, False
 
 
 def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dict[str, Any] | None = None) -> AgentIntent:
@@ -258,17 +276,17 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
     budget_from_text = text_budget is not None
     if text_budget is not None:
         normalized["budget"] = text_budget
-    if budget_from_text and text_budget is None and _text_eta(source_text) is None:
-        budget_match = re.search(r"\b(?:under|below|less than)\s*[₹]?\s*(\d+)\b", source_text, flags=re.IGNORECASE)
-        if budget_match:
-            normalized["budget"] = max(0, int(budget_match.group(1)) - 1)
-    if re.search(r"\b(?:spicy|fiery|hot)\b", source_lower) and "less spicy" not in source_lower:
-        normalized["spicy"] = True
+    text_spicy, text_less_spicy = _text_spice(source_text)
+    if text_spicy is not None:
+        normalized["spicy"] = text_spicy
+    if text_less_spicy:
+        normalized["less_spicy"] = True
     restaurant_reference = _text_restaurant_reference(source_text)
     if restaurant_reference:
         normalized["restaurant_reference"] = restaurant_reference
     request_reference = _text_request_reference(source_text)
     provider_reference = normalized.get("dish_reference") or normalized.get("query")
+    reference_resolved = False
     if request_reference:
         chosen_reference = (
             str(provider_reference).strip()
@@ -277,12 +295,15 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
         )
         normalized["dish_reference"] = chosen_reference
         normalized["query"] = chosen_reference
+        reference_resolved = True
     elif provider_reference and (
         not _reference_compatible(provider_reference, source_text)
         or (normalized.get("cuisine") and str(provider_reference).casefold() == str(normalized["cuisine"]).casefold())
     ):
         normalized["dish_reference"] = None
         normalized["query"] = None
+    elif provider_reference:
+        reference_resolved = True
     if not normalized.get("cuisine"):
         cuisine_match = re.search(
             r"\b(chinese|north indian|south indian|biryani|dessert|healthy|italian|mexican)\b",
@@ -291,9 +312,10 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
         if cuisine_match:
             normalized["cuisine"] = cuisine_match.group(1)
     strict_budget = re.search(r"\b(?:under|below|less than)\s*[₹]?\s*(\d+)\b", source_text, flags=re.IGNORECASE)
-    if False and (
+    if (
         isinstance(normalized.get("budget"), int)
         and not budget_from_text
+        and not re.search(r"\b(?:not|never|no longer)\s+(?:be\s+)?(?:under|below|less than)\b", source_text, re.IGNORECASE)
         and strict_budget
         and normalized["budget"] >= int(strict_budget.group(1))
     ):
@@ -302,15 +324,10 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
         normalized["operation"] = "add"
     elif normalized.get("operation") == "place":
         normalized["operation"] = "checkout"
-    if normalized.get("query") and request_reference:
-        # Never allow a provider's unrelated candidate to replace the user's
-        # explicit reference. Preserve the original wording for MCP search.
-        normalized["query"] = request_reference
-        normalized["dish_reference"] = request_reference
     if normalized.get("restaurant_reference") and restaurant_reference:
         normalized["restaurant_reference"] = restaurant_reference
     unresolved = set(normalized.get("unresolved_fields", []))
-    if provider_reference or request_reference:
+    if reference_resolved:
         unresolved.discard("dish_reference")
         unresolved.discard("query")
     if restaurant_reference:
@@ -1152,18 +1169,27 @@ class GenieAgent:
                                     args["quantity"] = intent.get("quantity")
                         else:
                             if intent.get("restaurant_reference"):
-                                restaurant_page = await client.call(
-                                    session,
-                                    "search_restaurants",
-                                    {
-                                        "city": self.profile.get("city"),
-                                        "cuisine": intent.get("cuisine"),
-                                        "query": intent["restaurant_reference"],
-                                        "open_only": True,
-                                        "constraints": constraints,
-                                    },
-                                )
-                                restaurant_items = restaurant_page.get("items", [])
+                                restaurant_items: list[dict[str, Any]] = []
+                                restaurant_offset = 0
+                                for _ in range(20):
+                                    restaurant_page = await client.call(
+                                        session,
+                                        "search_restaurants",
+                                        {
+                                            "city": self.profile.get("city"),
+                                            "cuisine": intent.get("cuisine"),
+                                            "query": intent["restaurant_reference"],
+                                            "open_only": True,
+                                            "limit": 100,
+                                            "offset": restaurant_offset,
+                                            "constraints": constraints,
+                                        },
+                                    )
+                                    restaurant_items.extend(restaurant_page.get("items", []))
+                                    next_offset = restaurant_page.get("next_offset")
+                                    if next_offset is None or next_offset == restaurant_offset:
+                                        break
+                                    restaurant_offset = int(next_offset)
                                 exact_restaurant = next(
                                     (
                                         item
@@ -1180,39 +1206,55 @@ class GenieAgent:
                                     )
                                     add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                     return current
-                                menu = await client.call(
-                                    session,
-                                    "get_menu",
-                                    {
-                                        "restaurant_id": exact_restaurant["id"],
-                                        "query": intent.get("query") or intent.get("dish_reference"),
-                                        "constraints": constraints,
-                                    },
-                                )
-                                menu_items = menu.get("items", [])
+                                menu_items: list[dict[str, Any]] = []
+                                menu_offset = 0
+                                for _ in range(20):
+                                    menu_page = await client.call(
+                                        session,
+                                        "get_menu",
+                                        {
+                                            "restaurant_id": exact_restaurant["id"],
+                                            "query": intent.get("query") or intent.get("dish_reference"),
+                                            "limit": 100,
+                                            "offset": menu_offset,
+                                            "constraints": constraints,
+                                        },
+                                    )
+                                    menu_items.extend(menu_page.get("items", []))
+                                    next_offset = menu_page.get("next_offset")
+                                    if next_offset is None or next_offset == menu_offset:
+                                        break
+                                    menu_offset = int(next_offset)
                                 menu_ids = {str(item.get("id")) for item in menu_items if isinstance(item, dict)}
-                                projected = await client.call(
-                                    session,
-                                    "search_dishes",
-                                    {
+                                projected_items: list[dict[str, Any]] = []
+                                projected_cursor: str | None = None
+                                projected_cart_version: int | None = None
+                                for _ in range(20):
+                                    projected_arguments: dict[str, Any] = {
                                         "quantity": intent.get("quantity") or 1,
                                         "filters": {
                                             "query": intent.get("query") or intent.get("dish_reference"),
                                             "cuisine": intent.get("cuisine"),
                                             "constraints": constraints,
                                         },
-                                    },
-                                )
-                                projected_items = [
-                                    item
-                                    for item in projected.get("items", [])
-                                    if (
-                                        str((item.get("dish", item) if isinstance(item, dict) else {}).get("id")) in menu_ids
-                                        and str((item.get("dish", item) if isinstance(item, dict) else {}).get("restaurant_id"))
-                                        == str(exact_restaurant["id"])
+                                    }
+                                    if projected_cursor:
+                                        projected_arguments["cursor"] = projected_cursor
+                                    projected = await client.call(session, "search_dishes", projected_arguments)
+                                    projected_cart_version = projected.get("cart_version", projected_cart_version)
+                                    projected_items.extend(
+                                        item
+                                        for item in projected.get("items", [])
+                                        if (
+                                            str((item.get("dish", item) if isinstance(item, dict) else {}).get("id")) in menu_ids
+                                            and str((item.get("dish", item) if isinstance(item, dict) else {}).get("restaurant_id"))
+                                            == str(exact_restaurant["id"])
+                                        )
                                     )
-                                ]
-                                search = {"items": projected_items, "cart_version": projected.get("cart_version")}
+                                    projected_cursor = projected.get("next_cursor")
+                                    if not projected_cursor:
+                                        break
+                                search = {"items": projected_items, "cart_version": projected_cart_version}
                             else:
                                 search_query = intent.get("query")
                                 search = await client.call(session, "search_dishes", {"quantity": intent.get("quantity") or 1, "filters": {"query": search_query, "cuisine": intent.get("cuisine"), "constraints": constraints}})

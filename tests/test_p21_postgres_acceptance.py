@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import os
 import uuid
@@ -36,7 +35,7 @@ from backend.commerce import (
     preview_order,
 )
 from backend.config import Settings, get_settings
-from backend.genie_agent import ExecutionFenceError, GenieAgent
+from backend.genie_agent import ExecutionFenceError
 from backend.models import (
     SCHEMA,
     Address,
@@ -75,6 +74,8 @@ def client() -> TestClient:
         auth_rate_limit_per_minute=1000,
         eval_rate_limit_per_minute=1000,
         eval_global_rate_limit_per_minute=2000,
+            genie_provider="deterministic",
+            genie_mcp_url=os.getenv("P6_C21_AGENT_MCP_URL", "http://localhost:8000/mcp"),
     )
     validate_disposable_test_database(settings)
     engine = open_disposable_test_engine(TEST_DATABASE_URL, settings.database_url)
@@ -313,42 +314,27 @@ def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(clien
     """
 
     token, headers = _signup_api_user(client, budget=5000)
-    mcp_token_response = client.post("/api/auth/mcp-token", headers=headers, json={"channel": "genie"})
-    assert mcp_token_response.status_code == 200
-    profile = client.get("/api/profile", headers=headers).json()
-    settings = client.app.dependency_overrides[get_settings]()
-    settings.genie_mcp_url = os.environ["P6_C21_AGENT_MCP_URL"]
-    agent = GenieAgent(
-        settings,
-        token=mcp_token_response.json()["token"],
-        profile={**profile, "user_id": profile["user_id"], "allergens": profile.get("allergens", [])},
-        checkpoint={"phase": "discovering"},
-        emit=lambda *_: None,
-    )
-    thread_id = f"p621-{uuid.uuid4()}"
-    first = asyncio.run(
-        agent.run(
-            thread_id=thread_id,
-            turn_sequence=1,
-            text="order paneer",
-            request_id=f"p621-first-{uuid.uuid4()}",
-            history=[],
+    csrf = client.cookies.get("twiggy_csrf")
+    browser_headers = {**headers, "X-CSRF-Token": csrf or ""}
+    thread_response = client.post("/api/genie/threads", headers=browser_headers)
+    assert thread_response.status_code == 201
+    thread_id = thread_response.json()["thread_id"]
+
+    def turn(text: str) -> str:
+        response = client.post(
+            f"/api/genie/threads/{thread_id}/turn",
+            headers=browser_headers,
+            json={"text": text, "request_id": f"p621-{uuid.uuid4()}"},
         )
-    )
-    agent.checkpoint = first["checkpoint"]
-    second = asyncio.run(
-        agent.run(
-            thread_id=thread_id,
-            turn_sequence=2,
-            text="make it two",
-            request_id=f"p621-second-{uuid.uuid4()}",
-            history=[{"role": "user", "content": "order paneer"}],
-        )
-    )
+        assert response.status_code == 200, response.text
+        return response.text
+
+    first = turn("order paneer")
+    second = turn("make it two")
     cart = client.get("/api/cart", headers=headers)
     assert cart.status_code == 200
     assert sum(int(item["quantity"]) for item in cart.json()["items"]) == 2
-    assert any(event["kind"] == "cart_update" for event in first["events"] + second["events"])
+    assert "cart_update" in first + second
 
 
 def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple[str, str]:
