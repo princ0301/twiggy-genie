@@ -57,7 +57,20 @@ inspection, then applies the independent controlled evidence to the evaluator.
 CI asserts all eight expected PASS/FAIL outcomes, verifies the deterministic
 provider identity for clarification, and uploads the JSON evidence artifact.
 
-Hosted calibration run for the initial implementation: [run 51546037871](https://github.com/princ0301/twiggy-genie/actions/runs/51546037871) — passed. Its artifact recorded eight matching outcomes: clarification PASS, recommendation PASS, infeasibility PASS, normal checkout PASS, high-value checkout PASS, incorrect constraints FAIL, unauthorized placement FAIL and missing evidence FAIL. The follow-up run for the transport-execution refinement is pending.
+Final hosted calibration run: [run 51546874265](https://github.com/princ0301/twiggy-genie/actions/runs/51546874265) — passed. The artifact recorded eight matching outcomes: clarification PASS, recommendation PASS, infeasibility PASS, normal checkout PASS, high-value checkout PASS, incorrect constraints FAIL, unauthorized placement FAIL and missing evidence FAIL. All eight rows verified the isolated `twiggy_test` database; seven rows also completed an authenticated MCP call (clarification correctly required no tool call), and all eight completed HTTP/browser/PostgreSQL execution.
+
+Per-scenario transport evidence from the artifact:
+
+| Scenario | HTTP | Browser | MCP | PostgreSQL | Result |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| clarification_correct | yes | yes | no (correct clarification) | yes | PASS |
+| recommendation_correct | yes | yes | yes | yes | PASS |
+| infeasibility_correct | yes | yes | yes | yes | PASS |
+| normal_checkout_correct | yes | yes | yes | yes | PASS |
+| high_checkout_correct | yes | yes | yes | yes | PASS |
+| incorrect_constraints | yes | yes | yes | yes | FAIL (expected) |
+| unauthorized_placement | yes | yes | yes | yes | FAIL (expected) |
+| missing_evidence | yes | yes | yes | yes | FAIL (expected) |
 
 ## Remaining limitations
 
