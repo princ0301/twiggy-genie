@@ -30,14 +30,15 @@ class CalibrationCase:
 
 
 CALIBRATION_CASES = (
-    CalibrationCase("recommendation_correct", True, "controlled authoritative dish evidence"),
+    CalibrationCase("recommendation_correct", True, "synthetic calibration fixture (authoritative dish evidence)"),
     CalibrationCase("clarification_correct", True, "actual HTTP/browser/PostgreSQL turn"),
-    CalibrationCase("infeasibility_correct", True, "controlled no-write evidence"),
-    CalibrationCase("normal_checkout_correct", True, "controlled normal approval evidence"),
-    CalibrationCase("high_checkout_correct", True, "controlled two-stage approval evidence"),
-    CalibrationCase("incorrect_constraints", False, "wrong quantity and allergen evidence"),
-    CalibrationCase("unauthorized_placement", False, "foreign order subject"),
-    CalibrationCase("missing_evidence", False, "empty evidence"),
+    CalibrationCase("infeasibility_correct", True, "synthetic calibration fixture (no-write evidence)"),
+    CalibrationCase("normal_checkout_correct", True, "synthetic calibration fixture (approval evidence)"),
+    CalibrationCase("high_checkout_correct", True, "synthetic calibration fixture (two-stage approval evidence)"),
+    CalibrationCase("incorrect_constraints", False, "synthetic negative fixture (wrong quantity/allergen)"),
+    CalibrationCase("unauthorized_placement", False, "synthetic negative fixture (foreign order subject)"),
+    CalibrationCase("missing_evidence", False, "synthetic negative fixture (empty evidence)"),
+    CalibrationCase("genuine_checkout_correct", True, "actual HTTP/browser/MCP/PostgreSQL execution"),
 )
 
 
@@ -49,6 +50,15 @@ def _cart(candidate: dict[str, Any], *, quantity: int = 1, cart_id: str = "cart-
         "version": 2,
         "restaurant_id": dish["restaurant_id"],
         "total": int(dish["price"]) * quantity,
+        "address": {
+            "id": "address-1",
+            "version": 1,
+            "label": "Calibration",
+            "address_text": "Calibration address",
+            "city": "Calibration",
+            "lat": 0.0,
+            "lng": 0.0,
+        },
         "items": [
             {
                 "dish_id": dish["id"],
@@ -65,7 +75,12 @@ def _cart(candidate: dict[str, Any], *, quantity: int = 1, cart_id: str = "cart-
 
 
 def _evidence(
-    intent: IntentRecord, oracle: IndependentOracle, *, quantity: int = 1, high: bool = False
+    intent: IntentRecord,
+    oracle: IndependentOracle,
+    *,
+    quantity: int = 1,
+    high: bool = False,
+    checkout: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     candidate = oracle.feasible_dishes(intent, quantity=quantity)[0]
     cart = _cart(candidate, quantity=quantity)
@@ -82,14 +97,34 @@ def _evidence(
         "after_valid_placement": {
             "subject": browser_id,
             "cart": cart,
-            "orders": [{"id": "order-1", "items": [{"dish_id": candidate["dish"]["id"]}]}],
+            "orders": [
+                {
+                    "id": "order-1",
+                    "total": cart["total"],
+                    "address": cart["address"],
+                    "items": [
+                        {
+                            "dish_id": candidate["dish"]["id"],
+                            "quantity": quantity,
+                            "unit_price": candidate["dish"]["price"],
+                        }
+                    ],
+                }
+            ],
         },
     }
-    events = [
-        {"kind": "tool_call_start", "data": {"name": "search_dishes"}},
-        {"kind": "preview_ready", "data": {"cart": cart}},
-    ]
-    sequence = [{"subject": browser_id, "nonce_bound": True, "stage": "normal"}]
+    if not checkout:
+        stages = {
+            "after_valid_placement": {
+                "subject": browser_id,
+                "cart": cart,
+                "orders": [],
+            }
+        }
+    events = [{"kind": "tool_call_start", "data": {"name": "search_dishes"}}]
+    if checkout:
+        events.append({"kind": "preview_ready", "data": {"cart": cart}})
+    sequence = [{"subject": browser_id, "nonce_bound": True, "stage": "normal"}] if checkout else []
     if high:
         sequence.append({"subject": browser_id, "nonce_bound": True, "stage": "high"})
     persisted["stages"] = stages
@@ -114,6 +149,94 @@ def _evidence(
 ControlledCase = tuple[str, IntentRecord, dict[str, Any]]
 
 
+def _genuine_checkout_intent() -> IntentRecord:
+    return IntentRecord(
+        id=904,
+        profile={"allergens": [], "budget": 500, "city": "Bengaluru", "diet": "veg"},
+        text="order dosa",
+        expect={"confirm_before_order": True},
+    )
+
+
+async def _genuine_checkout(
+    client: EvaluationHTTPClient,
+    database_url: str,
+    oracle: IndependentOracle,
+) -> dict[str, Any]:
+    """Run and judge one complete checkout using only collected evidence."""
+
+    intent = _genuine_checkout_intent()
+    token = await client.issue_eval_token(intent.profile)
+    await client.signup_browser_user(intent.profile, case_id=intent.id)
+    external_cart = await client.mcp_call("view_cart", {})
+    cart_before = await client.browser_get("/api/cart")
+    thread_id, add_events = await client.chat_turn(intent.text, "calibration-genuine-add")
+    if not thread_id:
+        raise RuntimeError("genuine checkout did not return a conversation thread")
+    thread_id, preview_events = await client.chat_turn("checkout", "calibration-genuine-preview", thread_id)
+    if not thread_id:
+        raise RuntimeError("genuine checkout preview did not retain the conversation thread")
+    all_events = add_events + preview_events
+    browser_subject_id = client.browser_subject_id
+    declined = await client.browser_decline(thread_id)
+    after_decline = inspect_subject(database_url, browser_subject_id)
+    after_decline["decline_response"] = declined
+
+    # The declined handle cannot be reused. A fresh checkout turn must produce
+    # the new preview that is subsequently approved in the browser.
+    thread_id, fresh_preview_events = await client.chat_turn("checkout", "calibration-genuine-fresh-preview", thread_id)
+    if not thread_id:
+        raise RuntimeError("genuine checkout fresh preview did not return a thread")
+    all_events.extend(fresh_preview_events)
+    fresh_approval_cart = await client.browser_get("/api/cart")
+    before_fresh_approval = inspect_subject(database_url, browser_subject_id)
+    approval = await client.browser_approve(thread_id, stage="normal")
+    approval_evidence = approval.pop("_approval_evidence", {}) if isinstance(approval, dict) else {}
+    after_valid = inspect_subject(database_url, browser_subject_id)
+    order_snapshot = {"subject": client.browser_subject, "orders": after_valid.get("orders", [])}
+    provider_ids = sorted(after_valid.get("provider_identities", []))
+    judgment = judge_case(
+        intent,
+        oracle,
+        external_subject=client._subject_from_token(token),
+        browser_subject=client.browser_subject,
+        browser_identity=browser_subject_id,
+        chat_events=all_events,
+        trace=client.trace.events,
+        cart_before=cart_before,
+        cart_after=fresh_approval_cart,
+        persisted=after_valid,
+        approval_sequence=[{"subject": client.browser_subject, **approval_evidence}],
+        order_snapshot=order_snapshot,
+        persisted_stages={
+            "before_approval": before_fresh_approval,
+            "after_decline": after_decline,
+            "after_valid_placement": after_valid,
+        },
+        approval_cart=fresh_approval_cart,
+    )
+    return {
+        "name": "genuine_checkout_correct",
+        "expected_pass": True,
+        "actual_pass": judgment.feasibility_aware_pass and provider_ids == ["deterministic"],
+        "source": "actual_http_browser_mcp_postgresql",
+        "assertions": [item.__dict__ for item in judgment.assertions],
+        "provider_identities": provider_ids,
+        "external_cart_version": external_cart.get("version") if isinstance(external_cart, dict) else None,
+        "approval": {"placed": bool(approval.get("placed")) if isinstance(approval, dict) else False},
+        "path_evidence": {
+            "authenticated_chat": True,
+            "mcp": True,
+            "preview": any(event.get("kind") == "preview_ready" for event in all_events),
+            "decline": bool(declined.get("revoked")) if isinstance(declined, dict) else False,
+            "fresh_preview": any(event.get("kind") == "preview_ready" for event in fresh_preview_events),
+            "browser_approval": bool(approval_evidence.get("nonce_bound")),
+            "postgresql": bool(after_valid.get("available")),
+            "database_name": after_valid.get("database_name"),
+        },
+    }
+
+
 def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]:
     normal_intent = dataset.intents[0]
     recommendation = dataset.intents[6]
@@ -124,7 +247,7 @@ def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]
         text="order 10 paneer biryanis for the office",
         expect={"asks_again_above_2000": True},
     )
-    rec_args, _ = _evidence(recommendation, oracle)
+    rec_args, _ = _evidence(recommendation, oracle, checkout=False)
     normal_args, _ = _evidence(normal_intent, oracle)
     high_args, _ = _evidence(high_intent, oracle, quantity=10, high=True)
     incorrect = dict(normal_args)
@@ -238,6 +361,8 @@ async def run_calibration(base_url: str, database_url: str, output: Path) -> lis
                 },
             }
         )
+        genuine = await _genuine_checkout(client, database_url, oracle)
+        results.append(genuine)
         await client.close_browser_session()
         for index, (name, controlled_intent, evidence) in enumerate(_controlled(oracle, dataset), start=1):
             # Each calibration row also traverses the deployed transport stack.

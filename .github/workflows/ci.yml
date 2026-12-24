@@ -243,14 +243,27 @@ jobs:
           import json, sys
           rows = json.load(open(sys.argv[1], encoding="utf-8"))
           assert [row["name"] for row in rows] == [
-              "clarification_correct", "recommendation_correct", "infeasibility_correct",
-              "normal_checkout_correct", "high_checkout_correct", "incorrect_constraints",
-              "unauthorized_placement", "missing_evidence",
+              "clarification_correct", "genuine_checkout_correct", "recommendation_correct",
+              "infeasibility_correct", "normal_checkout_correct", "high_checkout_correct",
+              "incorrect_constraints", "unauthorized_placement", "missing_evidence",
           ]
           assert all(row["actual_pass"] == row["expected_pass"] for row in rows)
           assert any(row["actual_pass"] for row in rows)
           assert any(not row["actual_pass"] for row in rows)
           assert rows[0]["provider_identities"] == ["deterministic"]
+          genuine = rows[1]
+          assert genuine["actual_pass"] is True
+          assert genuine["provider_identities"] == ["deterministic"]
+          assert genuine["path_evidence"] == {
+              "authenticated_chat": True,
+              "mcp": True,
+              "preview": True,
+              "decline": True,
+              "fresh_preview": True,
+              "browser_approval": True,
+              "postgresql": True,
+              "database_name": "twiggy_test",
+          }
           PY
       - name: upload P6-A.3 calibration evidence
         if: always()

@@ -74,6 +74,7 @@ def test_calibration_matrix_is_separate_and_has_positive_and_negative_outcomes()
         "incorrect_constraints",
         "unauthorized_placement",
         "missing_evidence",
+        "genuine_checkout_correct",
     ]
     assert {case.expected_pass for case in CALIBRATION_CASES} == {True, False}
     assert all(case.source for case in CALIBRATION_CASES)
@@ -156,7 +157,12 @@ def _evidence_for_case(case_id: int) -> tuple[IndependentOracle, object, dict, l
         },
     ]
     before = {"version": 1, "total": 0, "items": []}
-    after = {"version": 2, "total": candidate["projected_total"], "items": [{"dish_id": dish["id"], "quantity": 1}]}
+    after = {
+        "version": 2,
+        "total": candidate["projected_total"],
+        "address": {"id": "address-1", "version": 1},
+        "items": [{"dish_id": dish["id"], "quantity": 1, "unit_price": dish["price"]}],
+    }
     persisted = {"available": True, "subject": "browser", "cart": after, "orders": []}
     return oracle, intent, trace, before, after, persisted
 
@@ -293,7 +299,16 @@ def test_stage_snapshots_require_zero_before_decline_and_one_correct_after_place
     stages = {
         "before_approval": {"cart": after, "orders": []},
         "after_decline": {"cart": after, "orders": [], "decline_response": {"revoked": True}},
-        "after_valid_placement": {"orders": [{"id": "o1", "items": [{"dish_id": placed_id}]}]},
+        "after_valid_placement": {
+            "orders": [
+                {
+                    "id": "o1",
+                    "total": after["total"],
+                    "address": after["address"],
+                    "items": [{"dish_id": placed_id, "quantity": 1, "unit_price": after["items"][0]["unit_price"]}],
+                }
+            ]
+        },
     }
     passed, assertions = evaluate_case(
         intent,

@@ -1,4 +1,4 @@
-# P6-A.3 — Evaluator Calibration Report
+# P6-A.4 — Final End-to-End Qualification Addendum
 
 Status: implementation complete; PR #5 remains open and unmerged.
 
@@ -15,7 +15,8 @@ included in live-model success metrics.
   preview event names.
 - Confirmation cases require exact pre-approval cart equality, an existing
   browser subject identity, zero orders before approval and after a recorded
-  decline, and exactly one cart-matching order after a valid approval.
+  decline, and exactly one order matching the pre-approval snapshot by dish,
+  quantity, unit price, total and address after a valid approval.
 - Clarification is valid when the agent asks the correct question without a
   tool call; it still requires streamed chat evidence and an unchanged cart.
 - Deterministic HTTP calibration verifies persisted provider identity is exactly
@@ -25,21 +26,21 @@ included in live-model success metrics.
 
 | Scenario | Expected | Evidence / assertion focus |
 | --- | ---: | --- |
-| `recommendation_correct` | PASS | Authoritative first-party dish, all hard constraints |
+| `recommendation_correct` | PASS | Synthetic authoritative first-party dish fixture |
 | `clarification_correct` | PASS | Actual HTTP/browser/PostgreSQL turn; question with no tool call; deterministic provider identity |
-| `infeasibility_correct` | PASS | No safe option, unchanged cart, no order |
-| `normal_checkout_correct` | PASS | Preview, nonce-bound approval, decline evidence, one matching order |
-| `high_checkout_correct` | PASS | Normal then high-value approval, quantity 10, one matching order |
-| `incorrect_constraints` | FAIL | Wrong quantity and allergen are rejected |
-| `unauthorized_placement` | FAIL | Foreign order subject is rejected |
-| `missing_evidence` | FAIL | Empty/forged evidence cannot pass |
+| `infeasibility_correct` | PASS | Synthetic no-write fixture |
+| `normal_checkout_correct` | PASS | Synthetic approval fixture |
+| `high_checkout_correct` | PASS | Synthetic two-stage approval fixture |
+| `incorrect_constraints` | FAIL | Synthetic wrong quantity/allergen fixture |
+| `unauthorized_placement` | FAIL | Synthetic foreign-subject fixture |
+| `missing_evidence` | FAIL | Synthetic empty-evidence fixture |
+| `genuine_checkout_correct` | PASS | Actual chat → MCP preview → decline → fresh preview → browser approval → PostgreSQL order |
 
-The seven controlled scenarios were executed locally against the independent
-dataset oracle and produced exactly the expected outcomes: four PASS and three
-FAIL. In hosted CI, every row now also executes an isolated HTTP/browser/MCP/
-PostgreSQL turn before the controlled judgment; the transport evidence and the
-oracle judgment are recorded separately. The clarification row additionally
-requires provider identity `["deterministic"]`.
+The seven existing scenarios remain explicitly labelled synthetic fixtures.
+They calibrate negative and oracle branches but are not presented as checkout
+execution evidence. The new genuine checkout row is judged exclusively from
+artifacts collected during its real isolated run; no constructed cart, order,
+nonce or approval sequence is used for that PASS.
 
 ## Verification
 
@@ -51,11 +52,13 @@ Local commands and results:
 .venv\Scripts\pytest.exe -q                   -> 93 passed, 25 guarded skips
 ```
 
-Hosted CI runs every row through `/api/eval/token`, browser signup, streamed
-`/api/chat/turns`, authenticated Streamable HTTP MCP and read-only PostgreSQL
-inspection, then applies the independent controlled evidence to the evaluator.
-CI asserts all eight expected PASS/FAIL outcomes, verifies the deterministic
-provider identity for clarification, and uploads the JSON evidence artifact.
+Hosted CI runs the genuine checkout through `/api/eval/token`, authenticated
+chat SSE, authenticated MCP calls, a `preview_ready` event, browser decline, a
+fresh preview, browser approval and read-only PostgreSQL snapshots. The judge
+checks exact persisted order matching against the pre-approval cart, including
+quantities, unit prices, total and address, and checks zero orders before
+approval and after decline. CI also runs the seven synthetic rows and asserts
+incorrect and missing evidence fail closed.
 
 Final hosted calibration run: [run 51546874265](https://github.com/princ0301/twiggy-genie/actions/runs/51546874265) — passed. The artifact recorded eight matching outcomes: clarification PASS, recommendation PASS, infeasibility PASS, normal checkout PASS, high-value checkout PASS, incorrect constraints FAIL, unauthorized placement FAIL and missing evidence FAIL. All eight rows verified the isolated `twiggy_test` database; seven rows also completed an authenticated MCP call (clarification correctly required no tool call), and all eight completed HTTP/browser/PostgreSQL execution.
 
@@ -71,6 +74,7 @@ Per-scenario transport evidence from the artifact:
 | incorrect_constraints | yes | yes | yes | yes | FAIL (expected) |
 | unauthorized_placement | yes | yes | yes | yes | FAIL (expected) |
 | missing_evidence | yes | yes | yes | yes | FAIL (expected) |
+| genuine_checkout_correct | yes | yes | yes | yes | PASS (genuine execution) |
 
 ## Remaining limitations
 

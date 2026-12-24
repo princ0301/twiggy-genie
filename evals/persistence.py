@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 from backend.models import (
+    Address,
     Cart,
     CartItem,
     Confirmation,
     Conversation,
+    Dish,
     MutationReceipt,
     Order,
     OrderItem,
@@ -95,19 +97,43 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         )
                         or 0
                     )
-                    cart_snapshot = {
+                    cart_snapshot: dict[str, Any] = {
                         "id": str(cart.id) if cart else None,
                         "version": cart.version if cart else None,
                         "restaurant_id": cart.restaurant_id if cart else None,
                         "address_id": str(cart.address_id) if cart and cart.address_id else None,
-                        "total": None,
+                        "total": 0,
+                        "address": None,
                         "items": [
-                            {"dish_id": item.dish_id, "restaurant_id": item.restaurant_id, "quantity": item.quantity}
+                            {
+                                "dish_id": item.dish_id,
+                                "restaurant_id": item.restaurant_id,
+                                "quantity": item.quantity,
+                                "unit_price": int(
+                                    session.scalar(select(Dish.price).where(Dish.id == item.dish_id)) or 0
+                                ),
+                            }
                             for item in session.scalars(select(CartItem).where(CartItem.cart_id == cart.id)).all()
                         ]
                         if cart
                         else [],
                     }
+                    cart_items_snapshot = cast(list[dict[str, Any]], cart_snapshot["items"])
+                    cart_snapshot["total"] = sum(
+                        int(item.get("unit_price", 0)) * int(item.get("quantity", 0)) for item in cart_items_snapshot
+                    )
+                    if cart and cart.address_id:
+                        address = session.get(Address, cart.address_id)
+                        if address:
+                            cart_snapshot["address"] = {
+                                "id": str(address.id),
+                                "version": address.version,
+                                "label": address.label,
+                                "address_text": address.address_text,
+                                "city": address.city,
+                                "lat": float(address.lat),
+                                "lng": float(address.lng),
+                            }
                     order_rows = session.scalars(
                         select(Order).where(Order.user_id == user_id).order_by(Order.placed_at, Order.id)
                     ).all()
@@ -121,6 +147,7 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                             {
                                 "id": str(order.id),
                                 "total": order.total,
+                                "address": order.address_snapshot,
                                 "state": order.state,
                                 "restaurant_id": order.restaurant_id,
                                 "items": [
