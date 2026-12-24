@@ -204,7 +204,11 @@ async def _genuine_checkout(
             + ",".join(str(event.get("kind")) for event in fresh_preview_events)
             + " details="
             + json.dumps(
-                [event.get("data", {}) for event in fresh_preview_events if event.get("kind") in {"tool_result", "assistant_text_delta", "recoverable_error"}],
+                [
+                    event.get("data", {})
+                    for event in fresh_preview_events
+                    if event.get("kind") in {"tool_result", "assistant_text_delta", "recoverable_error"}
+                ],
                 sort_keys=True,
                 default=str,
             )
