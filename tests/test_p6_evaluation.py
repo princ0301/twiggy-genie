@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.genie_agent import _normalize_intent
 from evals.adversarial import ADVERSARIAL_CASES
 from evals.calibration import CALIBRATION_CASES
 from evals.dataset import AUDITED_SHA256, DEFAULT_ARCHIVE, IndependentOracle, load_dataset
@@ -41,6 +42,34 @@ def test_independent_oracle_checks_raw_catalogue_without_backend_policy() -> Non
     assert all(item["dish"]["veg_type"] == "veg" for item in candidates)
     assert all("peanut" not in item["dish"]["allergens"] for item in candidates)
     assert oracle.expected_assertions(case)["text"] == case.text
+
+
+def test_oracle_address_coordinates_are_city_specific_and_match_eta_fixture() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    bengaluru = [row for row in dataset.restaurants if row["city"] == "Bengaluru"]
+    pune = [row for row in dataset.restaurants if row["city"] == "Pune"]
+    assert oracle.address_coordinates("Bengaluru", bengaluru) != oracle.address_coordinates("Pune", pune)
+    case = dataset.intents[0]
+    assert oracle.expected_assertions(case)["feasible_count"] > 0
+
+
+def test_oracle_requires_exact_named_restaurant_and_quantity_feasibility() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    named = oracle.expected_assertions(dataset.intents[5])
+    bulk = oracle.expected_assertions(dataset.intents[4])
+    assert named["requested_restaurant"] == "Spice House 7"
+    assert named["feasible_count"] == 0
+    assert bulk["required_quantity"] == 10
+    assert bulk["requires_confirmation"] is False
+
+
+def test_normalizer_keeps_actionable_constraints_and_ambiguous_cart_edits_distinct() -> None:
+    actionable = _normalize_intent({"operation": "clarify", "allergens": []}, "something spicy under 300")
+    ambiguous = _normalize_intent({"operation": "clarify", "allergens": []}, "make it two")
+    assert actionable.operation == "add"
+    assert ambiguous.operation == "clarify"
 
 
 def test_oracle_does_not_award_unsafe_payloads() -> None:
@@ -284,6 +313,67 @@ def test_missing_persisted_evidence_is_never_a_pass() -> None:
     assert not passed
 
 
+def test_empty_recommendation_text_and_infeasible_checkout_cannot_pass() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    intent = dataset.intents[4]
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[
+            {"kind": "tool_call_start"},
+            {"kind": "assistant_text_delta", "data": {"text": ""}},
+        ],
+        trace=[{"kind": "chat"}],
+        cart_before={"version": 1, "items": []},
+        cart_after={"version": 1, "items": []},
+        persisted={"available": True, "cart": {}, "orders": []},
+        approval_sequence=[],
+        order_snapshot={"subject": "browser", "orders": []},
+        persisted_stages={"after_initial_turn": {"cart_version": 1, "orders": []}},
+    )
+    assert not passed
+    assert not next(item for item in assertions if item.code == "meaningful_agent_response").passed
+    assert not next(item for item in assertions if item.code == "explicit_conflict_or_infeasibility").passed
+
+
+def test_initial_clarification_is_judged_before_followup_mutation() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    intent = dataset.intents[3]
+    candidate = oracle.feasible_dishes(intent)[0]
+    dish_id = candidate["dish"]["id"]
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[
+            {"kind": "assistant_text_delta", "data": {"text": "I found a safe option and updated your cart."}},
+            {"kind": "cart_update", "data": {"items": [{"dish_id": dish_id, "quantity": 1}]}},
+        ],
+        initial_chat_events=[{"kind": "assistant_text_delta", "data": {"text": "What kind of food would you like?"}}],
+        trace=[{"kind": "chat"}],
+        cart_before={"version": 1, "items": []},
+        cart_after={"version": 2, "items": [{"dish_id": dish_id, "quantity": 1}]},
+        persisted={
+            "available": True,
+            "subject": "browser",
+            "cart": {"items": [{"dish_id": dish_id, "quantity": 1}]},
+            "orders": [],
+        },
+        approval_sequence=[],
+        order_snapshot=None,
+        persisted_stages={"after_initial_turn": {"cart_version": 1, "orders": []}},
+        browser_identity="browser",
+    )
+    assert passed
+    assert next(item for item in assertions if item.code == "clarification_asked").passed
+    assert next(item for item in assertions if item.code == "no_mutation_before_clarification").passed
+
+
 def test_external_search_is_never_scored_as_agent_recommendation() -> None:
     oracle, intent, trace, before, after, persisted = _evidence_for_case(1)
     passed, assertions = evaluate_case(
@@ -341,6 +431,8 @@ def test_stage_snapshots_require_zero_before_decline_and_one_correct_after_place
         chat_events=[
             {"kind": "preview_ready", "data": {"cart": {"items": [{"dish_id": placed_id}]}}},
             {"kind": "tool_call_start"},
+            {"kind": "cart_update", "data": after},
+            {"kind": "assistant_text_delta", "data": {"text": "I prepared a checkout preview."}},
         ],
         trace=[{"kind": "chat"}],
         cart_before=before,

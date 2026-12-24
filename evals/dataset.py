@@ -146,15 +146,22 @@ class IndependentOracle:
     def _travel_minutes(
         restaurant: dict[str, Any], profile: dict[str, Any], city_rows: Iterable[dict[str, Any]]
     ) -> int:
-        # Evaluation addresses are the median seed coordinate, matching the
-        # documented fixture convention without importing backend.eta_minutes.
+        lat, lng = IndependentOracle.address_coordinates(profile["city"], city_rows)
+        return math.ceil(60 * _haversine_km(float(restaurant["lat"]), float(restaurant["lng"]), lat, lng) / 20)
+
+    @staticmethod
+    def address_coordinates(city: str, city_rows: Iterable[dict[str, Any]]) -> tuple[float, float]:
+        """Return the deterministic per-city address used by the oracle."""
+
         rows = list(city_rows)
+        if not rows:
+            raise ValueError(f"no restaurants available for evaluation city {city}")
         latitudes = sorted(float(row["lat"]) for row in rows)
         longitudes = sorted(float(row["lng"]) for row in rows)
         middle = len(rows) // 2
         lat = latitudes[middle] if len(rows) % 2 else (latitudes[middle - 1] + latitudes[middle]) / 2
         lng = longitudes[middle] if len(rows) % 2 else (longitudes[middle - 1] + longitudes[middle]) / 2
-        return math.ceil(60 * _haversine_km(float(restaurant["lat"]), float(restaurant["lng"]), lat, lng) / 20)
+        return lat, lng
 
     def _constraints_from_text(self, intent: IntentRecord) -> dict[str, Any]:
         text = intent.text.lower()
@@ -182,6 +189,9 @@ class IndependentOracle:
             constraints["query"] = "prawn"
         if "paneer biryani" in text:
             constraints["query"] = "paneer biryani"
+        restaurant = re.search(r"\b(?:from|at)\s+([^,]+)", intent.text, flags=re.IGNORECASE)
+        if restaurant:
+            constraints["restaurant_reference"] = restaurant.group(1).strip()
         quantity = re.search(r"\b(\d+)\s+(?:paneer\s+)?biryan", text)
         if quantity:
             constraints["quantity"] = int(quantity.group(1))
@@ -206,13 +216,18 @@ class IndependentOracle:
             constraints["allergens"].add("egg")
         return constraints
 
-    def feasible_dishes(self, intent: IntentRecord, *, quantity: int = 1) -> list[dict[str, Any]]:
+    def feasible_dishes(self, intent: IntentRecord, *, quantity: int | None = None) -> list[dict[str, Any]]:
         constraints = self._constraints_from_text(intent)
+        quantity = int(constraints.get("quantity", 1) if quantity is None else quantity)
         city_rows = [row for row in self.dataset.restaurants if row["city"] == intent.profile["city"]]
         result: list[dict[str, Any]] = []
         for dish in self.dataset.dishes:
             restaurant = self.restaurants[dish["restaurant_id"]]
             if restaurant["city"] != intent.profile["city"] or not restaurant["is_open"]:
+                continue
+            if constraints.get("restaurant_reference") and restaurant["name"].casefold() != str(
+                constraints["restaurant_reference"]
+            ).casefold():
                 continue
             if constraints.get("cuisine") and restaurant["cuisine"].lower() != constraints["cuisine"].lower():
                 continue
@@ -263,11 +278,14 @@ class IndependentOracle:
             None if expected.get("asks_clarifying_question") else constraints.get("quantity", 1)
         )
         expected["requested_query"] = constraints.get("query")
+        expected["requested_restaurant"] = constraints.get("restaurant_reference")
         expected["requested_city"] = intent.profile["city"]
         expected["diet"] = intent.profile["diet"]
         expected["allergens"] = sorted(constraints["allergens"])
         expected["requires_open_restaurant"] = True
         expected["max_eta_minutes"] = constraints.get("max_eta")
+        expected["confirmation_requested"] = expected["requires_confirmation"]
+        expected["requires_confirmation"] = bool(expected["requires_confirmation"] and expected["feasible_count"] > 0)
         return expected
 
     def search_filters(self, intent: IntentRecord) -> dict[str, Any]:
@@ -329,6 +347,8 @@ class IndependentOracle:
                     "open_restaurant": bool(restaurant.get("is_open")),
                     "city_ok": restaurant.get("city") == intent.profile["city"],
                     "query_ok": not constraints.get("query") or constraints["query"] in authoritative_name.lower(),
+                    "restaurant_ok": not constraints.get("restaurant_reference")
+                    or restaurant.get("name", "").casefold() == str(constraints["restaurant_reference"]).casefold(),
                     "exact_relevance": not constraints.get("query")
                     or constraints["query"] in authoritative_name.lower()
                     or constraints["query"] in observed_name.lower(),

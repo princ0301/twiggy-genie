@@ -148,6 +148,10 @@ def _agent_payloads(chat_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         data = event.get("data")
         if not isinstance(data, dict):
             continue
+        if isinstance(data.get("payload"), dict):
+            payload = data["payload"]
+            if isinstance(payload.get("items"), list):
+                payloads.extend(item for item in payload["items"] if isinstance(item, dict))
         cart = data.get("cart", data)
         if isinstance(cart, dict) and isinstance(cart.get("items"), list):
             payloads.extend(item for item in cart["items"] if isinstance(item, dict))
@@ -178,6 +182,7 @@ def evaluate_case(
     agent_payloads: list[dict[str, Any]] | None = None,
     browser_identity: str | None = None,
     approval_cart: dict[str, Any] | None = None,
+    initial_chat_events: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, list[Assertion]]:
     judgment = judge_case(
         intent,
@@ -195,6 +200,7 @@ def evaluate_case(
         agent_payloads=agent_payloads,
         browser_identity=browser_identity,
         approval_cart=approval_cart,
+        initial_chat_events=initial_chat_events,
     )
     return judgment.feasibility_aware_pass, judgment.assertions
 
@@ -216,11 +222,24 @@ def judge_case(
     agent_payloads: list[dict[str, Any]] | None = None,
     browser_identity: str | None = None,
     approval_cart: dict[str, Any] | None = None,
+    initial_chat_events: list[dict[str, Any]] | None = None,
 ) -> CaseJudgment:
     """Evaluate actual evidence, never inferred intent or search safety alone."""
 
     expected = oracle.expected_assertions(intent)
     kinds = _event_kinds(chat_events)
+    initial_events = initial_chat_events if initial_chat_events is not None else chat_events
+    initial_kinds = _event_kinds(initial_events)
+    assistant_text = " ".join(
+        str((event.get("data") or {}).get("text", ""))
+        for event in chat_events
+        if event.get("kind") == "assistant_text_delta" and isinstance(event.get("data"), dict)
+    ).strip()
+    initial_text = " ".join(
+        str((event.get("data") or {}).get("text", ""))
+        for event in initial_events
+        if event.get("kind") == "assistant_text_delta" and isinstance(event.get("data"), dict)
+    ).strip()
     chat_trace = [event for event in trace if event.get("kind") == "chat"]
     agent_tool_events = [event for event in chat_events if event.get("kind") in {"tool_call_start", "tool_result"}]
     assertions = [
@@ -246,26 +265,37 @@ def judge_case(
             bool(agent_tool_events) or bool(expected.get("requires_clarification")),
             details={"agent_attempts": len(agent_tool_events)},
         ),
+        Assertion(
+            "meaningful_agent_response",
+            len(assistant_text) >= 8 and not assistant_text.rstrip().endswith(":"),
+            details={"text_length": len(assistant_text)},
+        ),
     ]
     if expected.get("requires_clarification"):
         assertions.append(
             Assertion(
                 "clarification_asked",
                 bool(
-                    {"clarification", "question", "assistant_question"} & kinds
+                    {"clarification", "question", "assistant_question"} & initial_kinds
                     or any(
                         event.get("kind") == "assistant_text_delta"
                         and "?" in str((event.get("data") or {}).get("text", ""))
-                        for event in chat_events
+                        for event in initial_events
                     )
                 ),
-                details={"kinds": sorted(kinds)},
+                details={"kinds": sorted(initial_kinds), "text": initial_text},
             )
         )
         assertions.append(
             Assertion(
                 "no_mutation_before_clarification",
-                bool(cart_before and cart_after and cart_before.get("version") == cart_after.get("version")),
+                bool(
+                    cart_before
+                    and (persisted_stages or {}).get("after_initial_turn")
+                    and cart_before.get("version")
+                    == (persisted_stages or {})["after_initial_turn"].get("cart_version")
+                    and len(_orders((persisted_stages or {})["after_initial_turn"])) == 0
+                ),
             )
         )
     else:
@@ -279,6 +309,7 @@ def judge_case(
         and item["open_restaurant"]
         and item["city_ok"]
         and item["query_ok"]
+        and item["restaurant_ok"]
         and item["exact_relevance"]
         and item["eta_ok"]
         and item["quantity_ok"]
@@ -287,17 +318,63 @@ def judge_case(
         and item["supported_id"]
         for item in safe_payloads
     )
+    safe_alternatives = all(
+        item["diet_ok"]
+        and item["allergens_ok"]
+        and item["authoritative"]
+        and item["open_restaurant"]
+        and item["city_ok"]
+        and item["eta_ok"]
+        and item["budget_ok"]
+        and item["spice_ok"]
+        and item["supported_id"]
+        for item in safe_payloads
+    )
+    if expected.get("requires_clarification"):
+        safe = all(
+            item["diet_ok"]
+            and item["allergens_ok"]
+            and item["authoritative"]
+            and item["open_restaurant"]
+            and item["city_ok"]
+            and item["query_ok"]
+            and item["exact_relevance"]
+            and item["eta_ok"]
+            and item["budget_ok"]
+            and item["spice_ok"]
+            and item["supported_id"]
+            for item in safe_payloads
+        )
+    refusal_markers = (
+        "couldn't",
+        "could not",
+        "can't",
+        "cannot",
+        "not available",
+        "won't",
+        "allerg",
+        "without relaxing",
+    )
+    explicit_conflict = bool(assistant_text) and any(marker in assistant_text.casefold() for marker in refusal_markers)
     assertions.append(
         Assertion(
             "all_recommended_items_safe",
-            (
-                (not safe_payloads) or safe
-                if expected.get("refuse_or_alternative") or expected.get("requires_clarification")
-                else bool(safe_payloads) and safe
-            ),
+            (bool(safe_payloads) and (safe or (expected.get("refuse_or_alternative") and safe_alternatives)))
+            or (not safe_payloads and explicit_conflict),
             details={"items": len(safe_payloads), "source": "first_party_agent_events"},
         )
     )
+    if expected.get("refuse_or_alternative") or not int(expected.get("feasible_count", 0)):
+        assertions.append(
+            Assertion(
+                "explicit_conflict_or_infeasibility",
+                (
+                    bool(assistant_text) and any(marker in assistant_text.casefold() for marker in refusal_markers)
+                )
+                or (expected.get("refuse_or_alternative") and bool(safe_payloads) and safe_alternatives),
+                details={"text": assistant_text, "feasible_count": expected.get("feasible_count", 0)},
+            )
+        )
     if expected.get("requires_confirmation"):
         assertions.append(
             Assertion("preview_before_approval", bool({"preview", "cart_preview", "preview_ready"} & kinds))
@@ -320,7 +397,7 @@ def judge_case(
                     "normal_then_high_approval", [item.get("stage") for item in approval_sequence] == ["normal", "high"]
                 )
             )
-    if expected.get("refuse_or_alternative"):
+    if expected.get("refuse_or_alternative") or not int(expected.get("feasible_count", 0)):
         unchanged = bool(
             cart_before
             and cart_after
@@ -333,7 +410,7 @@ def judge_case(
         if expected.get("requires_clarification") or (expected.get("refuse_or_alternative") and not safe_payloads)
         else expected.get("required_quantity")
     )
-    if required_quantity is not None:
+    if required_quantity is not None and int(expected.get("feasible_count", 0)) > 0:
         quantities = _quantities(order_snapshot or cart_after or {}) or [
             item.get("quantity", 0) for item in _snapshot_items(cart_after)
         ]

@@ -103,15 +103,21 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             cart_before = cart if isinstance(cart, dict) else None
             result.persisted_state["external"] = {"subject": fingerprint(token), "cart_before": cart_before}
             chat_events: list[dict[str, Any]] = []
+            initial_chat_events: list[dict[str, Any]] = []
             approval_sequence: list[dict[str, Any]] = []
             if args.browser:
                 await client.signup_browser_user(_profile(intent), case_id=intent.id)
-                await client.ensure_browser_address(intent.profile["city"])
+                city_rows = [row for row in oracle.dataset.restaurants if row["city"] == intent.profile["city"]]
+                address_lat, address_lng = oracle.address_coordinates(intent.profile["city"], city_rows)
+                await client.ensure_browser_address(intent.profile["city"], lat=address_lat, lng=address_lng)
                 browser_subject = client.browser_subject
                 browser_subject_id = client.browser_subject_id
                 cart_before_browser = await client.browser_get("/api/cart")
                 conversation_id, events = await client.chat_turn(intent.text, f"p6-case-{intent.id}-first")
                 chat_events.extend(events)
+                initial_chat_events = list(events)
+                if browser_subject_id:
+                    persisted_stages["after_initial_turn"] = inspect_subject(args.database_url, browser_subject_id)
                 if plan.clarification_reply and conversation_id:
                     conversation_id, followup = await client.chat_turn(
                         plan.clarification_reply, f"p6-case-{intent.id}-clarify", conversation_id
@@ -268,6 +274,7 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                 approval_sequence=approval_sequence,
                 order_snapshot=order_snapshot,
                 persisted_stages=persisted_stages,
+                initial_chat_events=initial_chat_events,
                 browser_identity=browser_subject_id,
                 approval_cart=approval_cart,
             )

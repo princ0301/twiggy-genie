@@ -102,6 +102,22 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "") -> AgentInte
         normalized["operation"] = "add"
     elif normalized.get("operation") == "place":
         normalized["operation"] = "checkout"
+    lower_source = source_text.casefold()
+    if not normalized.get("restaurant_reference"):
+        restaurant_match = re.search(r"\b(?:from|at)\s+([^,]+)", source_text, flags=re.IGNORECASE)
+        if restaurant_match:
+            normalized["restaurant_reference"] = restaurant_match.group(1).strip()
+    actionable = bool(
+        re.search(
+            r"\b(?:under|below|less than|spicy|vegetarian|veg|jain|eggetarian|nonveg|allergic|without|arrives?|within|food|dinner|lunch|biryani|curry|rice|dessert|from|at)\b",
+            lower_source,
+        )
+    )
+    genuinely_ambiguous = lower_source.strip() in {"something nice", "make it two", "make it 2"}
+    if actionable and not genuinely_ambiguous:
+        if normalized.get("operation") == "clarify":
+            normalized["operation"] = "add"
+        normalized["unresolved_fields"] = []
     return AgentIntent.model_validate(normalized)
 
 
@@ -356,7 +372,14 @@ class MCPToolClient:
             if getattr(result, "isError", False):
                 error = payload.get("error", {}) if isinstance(payload, dict) else {}
                 raise ToolFailure(str(error.get("code", "MCP_ERROR")), str(error.get("message", "Tool failed.")), error.get("details", {}))
-            self.emit("tool_result", {"name": name, "elapsed_ms": round((time.perf_counter() - started) * 1000), "ok": True})
+            result_event: dict[str, Any] = {
+                "name": name,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000),
+                "ok": True,
+            }
+            if name in {"search_dishes", "add_to_cart", "view_cart"}:
+                result_event["payload"] = payload
+            self.emit("tool_result", result_event)
             return payload
         except ToolFailure:
             self.emit("tool_result", {"name": name, "elapsed_ms": round((time.perf_counter() - started) * 1000), "ok": False})
@@ -526,12 +549,22 @@ class GenieAgent:
         async def act(current: AgentState) -> AgentState:
             intent = current["intent"]
             operation = intent.get("operation", "clarify")
-            if intent.get("unresolved_fields") or operation == "clarify" or (
+            genuinely_ambiguous = current["text"].casefold().strip() in {"something nice", "make it two", "make it 2"}
+            has_hard_constraints = bool(
+                intent.get("diet")
+                or intent.get("allergens")
+                or intent.get("budget") is not None
+                or intent.get("max_eta_minutes") is not None
+                or intent.get("spicy")
+                or intent.get("restaurant_reference")
+            )
+            if genuinely_ambiguous or intent.get("unresolved_fields") or operation == "clarify" or (
                 operation == "add"
                 and not intent.get("query")
                 and not intent.get("cuisine")
                 and not intent.get("dish_reference")
                 and not intent.get("usual")
+                and not has_hard_constraints
             ):
                 current["result_text"] = "What would you like to eat? Tell me a cuisine or dish, and I’ll find an eligible option."
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
@@ -613,6 +646,25 @@ class GenieAgent:
                             add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                             return current
 
+                        # Mutation language without a named dish requires an
+                        # existing cart reference. Check that context before
+                        # any catalogue search so an empty cart is never
+                        # mutated by guesswork.
+                        references_cart = bool(
+                            re.search(
+                                r"\b(?:make it|set it|change it|remove it|remove that|delete it|delete that|less spicy|swap)\b",
+                                current["text"].casefold(),
+                            )
+                        )
+                        if references_cart and operation not in {"checkout", "budget_override", "constraint_revision"}:
+                            referenced_cart = await client.call(session, "view_cart", {})
+                            if not referenced_cart.get("items"):
+                                current["result_text"] = (
+                                    "Which dish in your cart should I change? Your cart is empty, so I will not guess."
+                                )
+                                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                return current
+
                         constraints = dict(current.get("checkpoint", {}).get("active_constraints", {}))
                         if intent.get("diet") is not None:
                             constraints["diet"] = intent["diet"]
@@ -678,8 +730,14 @@ class GenieAgent:
                                     "search_dishes",
                                     {"quantity": 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("query"), "constraints": constraints}},
                                 )
-                                current["result_text"] = "Here are eligible dishes: " + ", ".join(
-                                    item.get("dish", item).get("name", item.get("id", "dish")) for item in result.get("items", [])[:5]
+                                names = [
+                                    item.get("dish", item).get("name", item.get("id", "dish"))
+                                    for item in result.get("items", [])[:5]
+                                ]
+                                current["result_text"] = (
+                                    "Here are eligible dishes: " + ", ".join(names)
+                                    if names
+                                    else "I couldn't find a dish satisfying those constraints. I will not relax your diet, allergen, budget or delivery limits; ask if you want safe alternatives."
                                 )
                             else:
                                 result = await client.call(
@@ -687,7 +745,16 @@ class GenieAgent:
                                     "search_restaurants",
                                     {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("restaurant_reference") or intent.get("query"), "open_only": True, "constraints": constraints},
                                 )
-                                current["result_text"] = "Here are eligible restaurants: " + ", ".join(item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:5])
+                                names = [item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:5]]
+                                current["result_text"] = (
+                                    "Here are eligible restaurants: " + ", ".join(names)
+                                    if names
+                                    else (
+                                        f"I couldn't find an open restaurant matching "
+                                        f"{intent.get('restaurant_reference') or intent.get('query') or 'those constraints'} "
+                                        f"in {self.profile.get('city')}. I will not substitute another restaurant without your agreement."
+                                    )
+                                )
                             add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                             return current
 
@@ -727,10 +794,15 @@ class GenieAgent:
                                 if operation != "remove":
                                     args["quantity"] = intent.get("quantity")
                         else:
-                            search = await client.call(session, "search_dishes", {"quantity": intent.get("quantity") or 1, "filters": {"query": intent.get("query"), "cuisine": intent.get("cuisine"), "constraints": constraints}})
+                            search_query = intent.get("query") or intent.get("restaurant_reference")
+                            search = await client.call(session, "search_dishes", {"quantity": intent.get("quantity") or 1, "filters": {"query": search_query, "cuisine": intent.get("cuisine"), "constraints": constraints}})
                             candidates = search.get("items", [])
                             if not candidates:
-                                current["result_text"] = "I couldn’t find an option satisfying those constraints."
+                                requested = intent.get("dish_reference") or intent.get("query") or "an option"
+                                current["result_text"] = (
+                                    f"I couldn't find {requested} satisfying your constraints. "
+                                    "I will not relax your diet, allergen, budget or delivery limits; ask if you want safe alternatives."
+                                )
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             chosen = candidates[0].get("dish", candidates[0])

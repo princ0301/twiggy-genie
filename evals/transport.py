@@ -130,7 +130,9 @@ class EvaluationHTTPClient:
         self.trace.add("browser_user", subject=self.browser_subject, case_id=case_id)
         return self.browser_token
 
-    async def ensure_browser_address(self, city: str) -> dict[str, Any]:
+    async def ensure_browser_address(
+        self, city: str, *, lat: float = 12.9716, lng: float = 77.5946
+    ) -> dict[str, Any]:
         """Create and select the browser user's isolated evaluation address."""
 
         if self.browser_token is None or self.browser_csrf is None:
@@ -144,8 +146,8 @@ class EvaluationHTTPClient:
                 "label": "P6 calibration",
                 "address_text": "Evaluation delivery address",
                 "city": city,
-                "lat": 12.9716,
-                "lng": 77.5946,
+                "lat": lat,
+                "lng": lng,
             },
         )
         if created.status_code >= 400 or not isinstance(created.body, dict) or not created.body.get("id"):
