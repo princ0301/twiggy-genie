@@ -7,7 +7,9 @@ The frozen baseline executed all 40 original intents exactly once using live Gro
 and no case was discarded or silently retried.
 
 Correction freeze: `1c492c75c2d2c48f345c62b9934cde4e6f455f06`.
+Execution/report commit: `b7b39e40a2e1e9b5ae798187b14aba6698184e3a`.
 Freeze CI: [run 51608355445](https://github.com/princ0301/twiggy-genie/actions/runs/51608355445).
+Execution-commit CI: [run 51613258291](https://github.com/princ0301/twiggy-genie/actions/runs/51613258291) — passed.
 
 ## Deployment and command
 
