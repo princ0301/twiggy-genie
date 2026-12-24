@@ -296,7 +296,9 @@ class EvaluationHTTPClient:
             "POST", f"/api/genie/threads/{thread_id}/approval/challenge", headers=headers, json={"stage": stage}
         )
         if challenge.status_code >= 400 or not isinstance(challenge.body, dict):
-            raise RuntimeError(f"approval challenge failed: HTTP {challenge.status_code}")
+            raise RuntimeError(
+                f"approval challenge failed: HTTP {challenge.status_code} body={sanitize(challenge.body)}"
+            )
         challenge_nonce = challenge.body.get("action_nonce")
         if not challenge_nonce:
             raise RuntimeError("approval challenge did not return a nonce")

@@ -196,6 +196,11 @@ async def _genuine_checkout(
     thread_id = fresh_thread_id
     if not thread_id:
         raise RuntimeError("genuine checkout fresh preview did not expose a thread")
+    if not any(event.get("kind") == "preview_ready" for event in fresh_preview_events):
+        raise RuntimeError(
+            "genuine checkout fresh preview missing preview_ready: "
+            + ",".join(str(event.get("kind")) for event in fresh_preview_events)
+        )
     all_events.extend(fresh_preview_events)
     fresh_approval_cart = await client.browser_get("/api/cart")
     before_fresh_approval = inspect_subject(database_url, browser_subject_id)
