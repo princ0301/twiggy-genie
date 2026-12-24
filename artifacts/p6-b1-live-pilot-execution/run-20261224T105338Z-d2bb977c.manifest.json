@@ -1,0 +1,27 @@
+{
+  "address_fixture": "median-seed-coordinate",
+  "base_url": "http://127.0.0.1:8000",
+  "base_url_remote": false,
+  "clock": "server",
+  "commit": "d2bb977ce3030d59e4d9c91c20ac8889c30f7f29",
+  "concurrency": 1,
+  "created_at": "2026-12-24T10:53:09.020458+00:00",
+  "dataset_sha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+  "intent_ids": [
+    1,
+    3,
+    4,
+    5,
+    6,
+    11
+  ],
+  "model": "openai/gpt-oss-120b",
+  "prompt_sha256": null,
+  "provider": "live",
+  "provider_usage_is_measured": true,
+  "sampling": {
+    "seed": 42
+  },
+  "schema_version": 1,
+  "timeout_seconds": 45.0
+}

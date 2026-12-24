@@ -80,28 +80,35 @@ pilot. No Supabase connection was used.
 The exact six original records were executed once each, without silent retries:
 
 ```text
-run: artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.jsonl
+.venv\Scripts\python.exe -m evals.run \
+  --base-url http://127.0.0.1:8000 \
+  --database-url postgresql+psycopg://twiggy_test:[REDACTED]@127.0.0.1:55432/twiggy_test \
+  --intent-ids 1 3 4 5 6 11 \
+  --browser --output-dir artifacts/p6-b1-live-pilot-execution \
+  --model openai/gpt-oss-120b
+
+run: artifacts/p6-b1-live-pilot-execution/run-20261224T105338Z-d2bb977c.jsonl
 scheduled/attempted: 6/6
 passed: 1 (intent 3)
 failed: 5 (intents 1, 4, 5, 6, 11)
 failure categories: agent=4, dataset_infeasibility=1
 raw and feasibility-aware success: 1/6 (16.67%)
-mean/p50/p95 latency: 4831.98 / 4239.37 / 11204.35 ms
-mean agent tool calls: 2.0; mean external MCP calls: 2.0
+mean/p50/p95 latency: 4818.89 / 4253.19 / 10790.98 ms
+mean agent tool calls: 2.17; mean external MCP calls: 2.0
 token usage: recorded for all six (aggregate cost unknown; no price was supplied)
 ```
 
 The runner asserted the inspected browser subject, isolated database name,
 provider/model identity, sanitized traces and persisted cart/order snapshots.
 The five failures are reported as observed; they are not converted to passes.
-The run's manifest records commit `12ce462e83b5f731e82de6f43175a039f53c2c80`,
+The run's manifest records commit `d2bb977ce3030d59e4d9c91c20ac8889c30f7f29`,
 the source commit from which this execution was launched.
 
 Evidence from the execution:
 
-- [JSONL case evidence](../artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.jsonl)
-- [Run manifest](../artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.manifest.json)
-- [Aggregate summary](../artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.summary.json)
+- [JSONL case evidence](../artifacts/p6-b1-live-pilot-execution/run-20261224T105338Z-d2bb977c.jsonl)
+- [Run manifest](../artifacts/p6-b1-live-pilot-execution/run-20261224T105338Z-d2bb977c.manifest.json)
+- [Aggregate summary](../artifacts/p6-b1-live-pilot-execution/run-20261224T105338Z-d2bb977c.summary.json)
 
 The approval trigger was corrected before this run: after a decline, browser
 approval is attempted only when the same conversation emits a fresh valid
