@@ -1,0 +1,252 @@
+"""Authenticated HTTP/MCP/chat driver used by the evaluation runner."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from evals.trace import Trace, fingerprint, sanitize
+
+
+class EvaluationSafetyError(RuntimeError):
+    """Raised before a runner can contact an unsafe or production database host."""
+
+
+def validate_base_url(base_url: str, *, allow_remote: bool = False) -> None:
+    parsed = urlsplit(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise EvaluationSafetyError("base URL must be an absolute HTTP(S) URL")
+    hostname = (parsed.hostname or "").lower()
+    if "supabase" in hostname or hostname.endswith(".supabase.co"):
+        raise EvaluationSafetyError("evaluation runner refuses Supabase endpoints")
+    local = hostname in {"localhost", "127.0.0.1", "::1"}
+    if not local and not allow_remote:
+        raise EvaluationSafetyError("remote evaluation requires --allow-remote explicitly")
+
+
+@dataclass
+class HTTPResult:
+    status_code: int
+    body: Any
+    elapsed_ms: float
+    headers: dict[str, str]
+
+
+class EvaluationHTTPClient:
+    """One isolated user/session driver; no production database access."""
+
+    def __init__(self, base_url: str, *, timeout: float = 45.0, allow_remote: bool = False):
+        validate_base_url(base_url, allow_remote=allow_remote)
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.trace = Trace()
+        self.tool_calls = 0
+        self.retries = 0
+        self.first_token_ms: float | None = None
+        self._client = httpx.AsyncClient(base_url=self.base_url, timeout=timeout, trust_env=False)
+        self.eval_token: str | None = None
+        self.browser_token: str | None = None
+        self.browser_csrf: str | None = None
+        self.browser_subject: str | None = None
+
+    async def __aenter__(self) -> EvaluationHTTPClient:
+        await self._client.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self._client.__aexit__(*exc)
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> HTTPResult:
+        started = time.perf_counter()
+        response = await self._client.request(method, path, **kwargs)
+        elapsed = (time.perf_counter() - started) * 1000
+        try:
+            body: Any = response.json()
+        except ValueError:
+            body = response.text
+        self.trace.add(
+            "http", method=method, path=path, status=response.status_code, elapsed_ms=round(elapsed), body=body
+        )
+        return HTTPResult(response.status_code, body, elapsed, dict(response.headers))
+
+    async def issue_eval_token(self, profile: dict[str, Any]) -> str:
+        response = await self._request("POST", "/api/eval/token", json=profile)
+        if response.status_code != 200 or not isinstance(response.body, dict) or not response.body.get("token"):
+            raise RuntimeError(f"evaluation token issuance failed: HTTP {response.status_code}")
+        self.eval_token = str(response.body["token"])
+        self.trace.add("eval_user", profile=profile, subject=fingerprint(self.eval_token))
+        return self.eval_token
+
+    async def signup_browser_user(self, profile: dict[str, Any], *, case_id: int) -> str:
+        email = f"eval-p6-{case_id}-{uuid.uuid4().hex[:12]}@example.invalid"
+        password = f"P6-eval-{uuid.uuid4().hex}-A9!"
+        response = await self._request(
+            "POST", "/api/auth/signup", json={"email": email, "password": password, "profile": profile}
+        )
+        if (
+            response.status_code not in {200, 201}
+            or not isinstance(response.body, dict)
+            or not response.body.get("token")
+        ):
+            raise RuntimeError(f"browser evaluation signup failed: HTTP {response.status_code}")
+        self.browser_token = str(response.body["token"])
+        self.browser_subject = fingerprint(self.browser_token)
+        self.browser_csrf = self._client.cookies.get("twiggy_csrf")
+        self.trace.add("browser_user", subject=self.browser_subject, case_id=case_id)
+        return self.browser_token
+
+    @staticmethod
+    def _payload(response: httpx.Response) -> Any:
+        try:
+            return response.json()
+        except ValueError:
+            return response.text
+
+    async def mcp_call(self, name: str, arguments: dict[str, Any]) -> Any:
+        if self.eval_token is None:
+            raise RuntimeError("issue an eval token before MCP calls")
+        self.tool_calls += 1
+        headers = {"Authorization": f"Bearer {self.eval_token}", "Accept": "application/json, text/event-stream"}
+        started = time.perf_counter()
+        async with httpx.AsyncClient(
+            base_url=self.base_url, headers=headers, timeout=self.timeout, trust_env=False
+        ) as client:
+            initialize = await client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": {"name": "twiggy-p6-eval", "version": "1"},
+                    },
+                },
+            )
+            if initialize.status_code >= 400:
+                raise RuntimeError(f"MCP initialize failed: HTTP {initialize.status_code}")
+            await client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+            response = await client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": name, "arguments": arguments},
+                },
+            )
+        elapsed = (time.perf_counter() - started) * 1000
+        body = self._payload(response)
+        self.trace.add(
+            "mcp", name=name, arguments=arguments, status=response.status_code, elapsed_ms=round(elapsed), result=body
+        )
+        if response.status_code >= 400:
+            raise RuntimeError(f"MCP {name} failed: HTTP {response.status_code}")
+        if isinstance(body, dict) and isinstance(body.get("error"), dict):
+            raise RuntimeError(f"MCP {name} protocol error: {body['error'].get('message', 'unknown')}")
+        result = body.get("result", {}) if isinstance(body, dict) else {}
+        if result.get("isError"):
+            payload = result.get("structuredContent") or {}
+            raise RuntimeError(f"MCP {name} business error: {sanitize(payload)}")
+        if result.get("structuredContent") is not None:
+            return result["structuredContent"]
+        for item in result.get("content", []):
+            if isinstance(item, dict) and item.get("text"):
+                try:
+                    return json.loads(item["text"])
+                except json.JSONDecodeError:
+                    return {"text": item["text"]}
+        return {}
+
+    async def chat_turn(
+        self, text: str, request_id: str, conversation_id: str | None = None
+    ) -> tuple[str | None, list[dict[str, Any]]]:
+        if self.browser_token is None:
+            raise RuntimeError("signup a browser user before chat")
+        headers = {"X-CSRF-Token": self.browser_csrf or ""}
+        started = time.perf_counter()
+        response = await self._client.post(
+            "/api/chat/turns",
+            headers=headers,
+            json={"conversation_id": conversation_id, "text": text, "request_id": request_id},
+        )
+        elapsed = (time.perf_counter() - started) * 1000
+        if response.status_code >= 400:
+            body = self._payload(response)
+            self.trace.add("chat_error", status=response.status_code, body=body, elapsed_ms=round(elapsed))
+            raise RuntimeError(f"chat turn failed: HTTP {response.status_code}")
+        events: list[dict[str, Any]] = []
+        if response.headers.get("content-type", "").startswith("text/event-stream"):
+            for line in response.text.splitlines():
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    event = json.loads(line[5:].strip())
+                except json.JSONDecodeError:
+                    continue
+                events.append(event)
+                if self.first_token_ms is None and event.get("kind") in {"delta", "text", "assistant"}:
+                    self.first_token_ms = elapsed
+        else:
+            body = self._payload(response)
+            if isinstance(body, dict):
+                events.append(body)
+        next_conversation = conversation_id
+        for event in events:
+            if event.get("conversation_id"):
+                next_conversation = str(event["conversation_id"])
+        self.trace.add(
+            "chat",
+            request_id=request_id,
+            status=response.status_code,
+            elapsed_ms=round(elapsed),
+            event_count=len(events),
+            events=events,
+        )
+        return next_conversation, events
+
+    async def browser_approve(self, thread_id: str, *, stage: str = "normal") -> dict[str, Any]:
+        headers = {"X-CSRF-Token": self.browser_csrf or ""}
+        challenge = await self._request(
+            "POST", f"/api/genie/threads/{thread_id}/approval/challenge", headers=headers, json={"stage": stage}
+        )
+        if challenge.status_code >= 400 or not isinstance(challenge.body, dict):
+            raise RuntimeError(f"approval challenge failed: HTTP {challenge.status_code}")
+        nonce = challenge.body.get("action_nonce")
+        if not nonce:
+            raise RuntimeError("approval challenge did not return a nonce")
+        commit = await self._request(
+            "POST",
+            f"/api/genie/threads/{thread_id}/approval",
+            headers=headers,
+            json={"stage": stage, "action_nonce": nonce},
+        )
+        if commit.status_code >= 400:
+            raise RuntimeError(f"approval commit failed: HTTP {commit.status_code}")
+        return commit.body
+
+    async def close_browser_session(self) -> None:
+        if self.browser_token is not None:
+            headers = {"X-CSRF-Token": self.browser_csrf or ""}
+            await self._request("POST", "/api/auth/logout", headers=headers)
+
+
+async def retry(awaitable_factory: Any, *, attempts: int = 2, delay: float = 0.05) -> Any:
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            return await awaitable_factory()
+        except Exception as exc:  # noqa: BLE001 - runner records the category
+            last = exc
+            if attempt + 1 < attempts:
+                await asyncio.sleep(delay * (attempt + 1))
+    assert last is not None
+    raise last

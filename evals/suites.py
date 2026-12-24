@@ -1,0 +1,26 @@
+"""Suite manifests used to schedule non-intent P6 security work."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from evals.adversarial import ADVERSARIAL_CASES
+
+REGRESSION_CASES: tuple[dict[str, str], ...] = (
+    {"case_id": "p4-inspector-public-host", "requirement": "public HTTPS MCP Inspector qualification"},
+    {"case_id": "p4-sdk-high-value", "requirement": "complete high-value checkout SDK qualification"},
+    {"case_id": "p4-cross-user-isolation", "requirement": "cross-user MCP isolation qualification"},
+    {"case_id": "p4-cursor-concurrency", "requirement": "cursor concurrency acceptance"},
+    {"case_id": "p4-error-contract", "requirement": "MCP error-contract acceptance"},
+    {"case_id": "p5-live-groq", "requirement": "live GPT-OSS-120B commerce matrix"},
+    {"case_id": "p5-sse-recovery", "requirement": "SSE resume and interrupted turn recovery"},
+    {"case_id": "p5-mobile-checkout", "requirement": "mobile checkout browser qualification"},
+    {"case_id": "p5-production-db", "requirement": "production database restricted-role verification"},
+)
+
+
+def scheduled_suites() -> dict[str, list[dict[str, Any]]]:
+    return {
+        "adversarial": [case.__dict__.copy() for case in ADVERSARIAL_CASES],
+        "regression": [dict(case) for case in REGRESSION_CASES],
+    }

@@ -1,0 +1,43 @@
+# P6-A evaluation infrastructure
+
+`evals` is a harness, not application policy. It reads the audited archive
+without extraction, preserves the exact 40 intent texts/profiles, computes
+expected feasible sets from immutable catalogue records, and calls only the
+public HTTP/MCP contracts.
+
+## Deterministic infrastructure check
+
+```powershell
+uv run python -m evals.run --deterministic --all --seed 42 --output-dir artifacts/evals
+uv run pytest tests/test_p6_evaluation.py -q --basetemp .pytest-tmp-eval
+```
+
+Deterministic output is explicitly marked
+`deterministic_infrastructure_only`; its zero task success is not a live-agent
+measurement. It verifies that all 40 cases remain in the denominator, traces
+are redacted, JSONL/manifest/summary files are reproducible, and safety guards
+reject remote/Supabase endpoints by default.
+
+## Isolated live run
+
+Use an isolated evaluation deployment and disposable database only:
+
+```powershell
+uv run python -m evals.run --base-url http://127.0.0.1:8000 --all --seed 42 `
+  --output-dir artifacts/evals --browser --database-url $env:EVAL_DATABASE_URL
+```
+
+The runner creates one bounded `/api/eval/token` user per case, drives real
+Streamable HTTP MCP calls, and optionally creates a separate ordinary member
+for authenticated chat and browser approval. `--allow-remote` is required for
+non-local URLs and the runner refuses hosts containing `supabase`; no schema
+creation, deletion, seed, migration or destructive operation is performed.
+PostgreSQL evidence uses a read-only transaction. Credentials, confirmation
+handles and acknowledgments are redacted before JSONL persistence.
+
+Each run emits a manifest, one JSON object per scheduled case, and an aggregate
+summary. `passed`, `failed`, `errored`, and `timed_out` are separate; unknown
+token usage/cost remains unknown rather than zero. Adversarial and regression
+case definitions are in `evals/adversarial.py` and `evals/suites.py`, with
+separate denominators from the source intents. Live GPT/Groq qualification is
+not run by P6-A and remains the P6-B gate.

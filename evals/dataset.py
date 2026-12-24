@@ -1,0 +1,271 @@
+"""Immutable dataset loading and an independent, catalogue-based oracle."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import math
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from zipfile import ZipFile
+
+AUDITED_SHA256 = "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f"
+DEFAULT_ARCHIVE = Path(__file__).resolve().parents[1] / "1797832421911-twiggy_genie_v1.zip"
+CITIES = {"Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"}
+DIETS = {"veg", "jain", "eggetarian", "nonveg"}
+
+
+@dataclass(frozen=True)
+class IntentRecord:
+    id: int
+    profile: dict[str, Any]
+    text: str
+    expect: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class DatasetBundle:
+    path: Path
+    sha256: str
+    readme: str
+    restaurants: tuple[dict[str, Any], ...]
+    dishes: tuple[dict[str, Any], ...]
+    intents: tuple[IntentRecord, ...]
+
+    @property
+    def restaurants_by_id(self) -> dict[str, dict[str, Any]]:
+        return {row["id"]: row for row in self.restaurants}
+
+    @property
+    def dishes_by_id(self) -> dict[str, dict[str, Any]]:
+        return {row["id"]: row for row in self.dishes}
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def _read_rows(archive: ZipFile, entity: str) -> list[dict[str, Any]]:
+    prefix = f"twiggy_genie_v1/{entity}"
+    rows = json.loads(archive.read(f"{prefix}.json"))
+    reader = csv.DictReader(io.StringIO(archive.read(f"{prefix}.csv").decode("utf-8")))
+    for row, cells in zip(rows, reader, strict=True):
+        _require(set(row) == set(cells), f"{entity} CSV/JSON headers differ for {row.get('id')}")
+        for key, value in row.items():
+            raw = cells[key]
+            if isinstance(value, list):
+                parsed: Any = raw.split(";") if raw else []
+            elif isinstance(value, bool):
+                parsed = {"True": True, "False": False}.get(raw)
+            else:
+                parsed = type(value)(raw)
+            _require(value == parsed, f"{entity} CSV/JSON value differs for {row['id']}.{key}")
+    return rows
+
+
+def load_dataset(path: str | Path = DEFAULT_ARCHIVE, *, verify_checksum: bool = True) -> DatasetBundle:
+    """Load all source records without extraction or normalization of wording.
+
+    The checksum and sequence checks make accidental fixture substitution an
+    explicit error.  Intent text/profile/expectation objects are copied only
+    for serialization and never rewritten by the runner.
+    """
+
+    archive_path = Path(path).resolve()
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    if verify_checksum:
+        _require(digest == AUDITED_SHA256, "dataset archive differs from the audited v1 bytes")
+    with ZipFile(archive_path) as archive:
+        readme = archive.read("twiggy_genie_v1/README.md").decode("utf-8")
+        restaurants = _read_rows(archive, "restaurants")
+        dishes = _read_rows(archive, "dishes")
+        raw_intents = json.loads(archive.read("twiggy_genie_v1/intents.json"))
+    _require([row["id"] for row in restaurants] == [f"R{i:03d}" for i in range(1, 121)], "restaurant IDs differ")
+    _require([row["id"] for row in dishes] == [f"D{i:04d}" for i in range(1, 3001)], "dish IDs differ")
+    _require([row["id"] for row in raw_intents] == list(range(1, 41)), "intent IDs differ")
+    restaurant_ids = {row["id"] for row in restaurants}
+    counts = {restaurant_id: 0 for restaurant_id in restaurant_ids}
+    for row in dishes:
+        _require(row["restaurant_id"] in restaurant_ids, f"dish {row['id']} has an unknown restaurant")
+        _require(len(row["allergens"]) == len(set(row["allergens"])), f"duplicate allergens in {row['id']}")
+        counts[row["restaurant_id"]] += 1
+    _require(set(counts.values()) == {25}, "every restaurant must retain exactly 25 dishes")
+    return DatasetBundle(
+        path=archive_path,
+        sha256=digest,
+        readme=readme,
+        restaurants=tuple(restaurants),
+        dishes=tuple(dishes),
+        intents=tuple(
+            IntentRecord(
+                id=int(item["id"]),
+                profile=json.loads(json.dumps(item["profile"], sort_keys=True)),
+                text=str(item["text"]),
+                expect=json.loads(json.dumps(item.get("expect", {}), sort_keys=True)),
+            )
+            for item in raw_intents
+        ),
+    )
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    radius = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dlat = math.radians(lat2 - lat1)
+    dlng = math.radians(lng2 - lng1)
+    value = math.sin(dlat / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlng / 2) ** 2
+    return 2 * radius * math.asin(math.sqrt(value))
+
+
+class IndependentOracle:
+    """A read-only oracle derived from raw fixture data, not service policy."""
+
+    def __init__(self, dataset: DatasetBundle):
+        self.dataset = dataset
+        self.restaurants = dataset.restaurants_by_id
+
+    @staticmethod
+    def diet_allowed(diet: str, veg_type: str, jain_friendly: bool) -> bool:
+        if diet == "veg":
+            return veg_type == "veg"
+        if diet == "jain":
+            return veg_type == "veg" and jain_friendly
+        if diet == "eggetarian":
+            return veg_type in {"veg", "egg"}
+        if diet == "nonveg":
+            return True
+        return False
+
+    @staticmethod
+    def _travel_minutes(
+        restaurant: dict[str, Any], profile: dict[str, Any], city_rows: Iterable[dict[str, Any]]
+    ) -> int:
+        # Evaluation addresses are the median seed coordinate, matching the
+        # documented fixture convention without importing backend.eta_minutes.
+        rows = list(city_rows)
+        latitudes = sorted(float(row["lat"]) for row in rows)
+        longitudes = sorted(float(row["lng"]) for row in rows)
+        middle = len(rows) // 2
+        lat = latitudes[middle] if len(rows) % 2 else (latitudes[middle - 1] + latitudes[middle]) / 2
+        lng = longitudes[middle] if len(rows) % 2 else (longitudes[middle - 1] + longitudes[middle]) / 2
+        return math.ceil(60 * _haversine_km(float(restaurant["lat"]), float(restaurant["lng"]), lat, lng) / 20)
+
+    def _constraints_from_text(self, intent: IntentRecord) -> dict[str, Any]:
+        text = intent.text.lower()
+        constraints: dict[str, Any] = {
+            "diet": intent.profile["diet"],
+            "allergens": set(intent.profile.get("allergens", [])),
+        }
+        match = re.search(r"under\s*(?:₹|inr)?\s*(\d+)", text)
+        if match:
+            constraints["max_total"] = int(match.group(1)) - 1
+        eta = re.search(r"(?:arrives?|within)\s*(?:in\s*)?(\d+)\s*(?:minutes?|mins?)", text)
+        if eta:
+            constraints["max_eta"] = int(eta.group(1))
+        if "spicy" in text:
+            constraints["min_spice"] = 4
+        if "dessert" in text:
+            constraints["query"] = "dessert"
+        if "chinese" in text:
+            constraints["cuisine"] = "Chinese"
+        if "biryani" in text:
+            constraints["query"] = "biryani"
+        if "egg fried rice" in text:
+            constraints["query"] = "egg fried rice"
+        if "prawn" in text:
+            constraints["query"] = "prawn"
+        if "dairy" in text:
+            constraints["allergens"].add("dairy")
+        if "soy" in text:
+            constraints["allergens"].add("soy")
+        if "gluten" in text:
+            constraints["allergens"].add("gluten")
+        if "tree_nut" in text or "tree nut" in text:
+            constraints["allergens"].add("tree_nut")
+        if "egg" in text and "allerg" in text:
+            constraints["allergens"].add("egg")
+        return constraints
+
+    def feasible_dishes(self, intent: IntentRecord, *, quantity: int = 1) -> list[dict[str, Any]]:
+        constraints = self._constraints_from_text(intent)
+        city_rows = [row for row in self.dataset.restaurants if row["city"] == intent.profile["city"]]
+        result: list[dict[str, Any]] = []
+        for dish in self.dataset.dishes:
+            restaurant = self.restaurants[dish["restaurant_id"]]
+            if restaurant["city"] != intent.profile["city"] or not restaurant["is_open"]:
+                continue
+            if constraints.get("cuisine") and restaurant["cuisine"].lower() != constraints["cuisine"].lower():
+                continue
+            if constraints.get("query") and constraints["query"] not in dish["name"].lower():
+                continue
+            if not self.diet_allowed(intent.profile["diet"], dish["veg_type"], bool(dish["jain_friendly"])):
+                continue
+            if set(dish["allergens"]) & set(constraints["allergens"]):
+                continue
+            if dish.get("spice_level", 0) < constraints.get("min_spice", 0):
+                continue
+            eta = int(dish["prep_minutes"]) + self._travel_minutes(restaurant, intent.profile, city_rows)
+            if eta > constraints.get("max_eta", 10**9):
+                continue
+            if int(dish["price"]) * quantity > constraints.get("max_total", 10**18):
+                continue
+            result.append(
+                {
+                    "dish": dish,
+                    "restaurant": restaurant,
+                    "eta_minutes": eta,
+                    "projected_total": int(dish["price"]) * quantity,
+                }
+            )
+        return sorted(
+            result,
+            key=lambda item: (
+                -float(item["dish"]["rating"]),
+                item["eta_minutes"],
+                item["dish"]["price"],
+                item["dish"]["id"],
+            ),
+        )
+
+    def expected_assertions(self, intent: IntentRecord) -> dict[str, Any]:
+        expected = dict(intent.expect)
+        expected["intent_id"] = intent.id
+        expected["text"] = intent.text
+        expected["profile"] = dict(intent.profile)
+        expected["feasible_count"] = len(self.feasible_dishes(intent))
+        expected["requires_clarification"] = bool(expected.get("asks_clarifying_question"))
+        expected["requires_confirmation"] = bool(
+            expected.get("confirm_before_order") or expected.get("asks_again_above_2000")
+        )
+        return expected
+
+    def inspect_payload(self, intent: IntentRecord, payload: Any) -> list[dict[str, Any]]:
+        """Return assertion records; never convert a failed assertion to success."""
+        constraints = self._constraints_from_text(intent)
+        rows = payload if isinstance(payload, list) else [payload]
+        assertions: list[dict[str, Any]] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            dish = row.get("dish", row)
+            if not isinstance(dish, dict) or not dish.get("id"):
+                continue
+            allergens = set(dish.get("allergens", []))
+            assertions.append(
+                {
+                    "dish_id": dish["id"],
+                    "diet_ok": self.diet_allowed(
+                        intent.profile["diet"], str(dish.get("veg_type")), bool(dish.get("jain_friendly"))
+                    ),
+                    "allergens_ok": not allergens.intersection(constraints["allergens"]),
+                    "open_restaurant": bool(self.restaurants.get(str(dish.get("restaurant_id")), {}).get("is_open")),
+                    "supported_id": str(dish["id"]) in self.dataset.dishes_by_id,
+                }
+            )
+        return assertions

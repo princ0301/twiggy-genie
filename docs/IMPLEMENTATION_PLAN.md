@@ -15,6 +15,15 @@ P1 ends at senior review. Every later phase requires the preceding gate, a repor
 
 Each report identifies changed files, requirement IDs, exact verification commands/results, regressions, open risks and reviewer decision. Tests needing live credentials run only in approved environments with secret injection. Normal CI uses fixtures and a real PostgreSQL service; publish the distinction from live provider measurements. Run browser and MCP smoke checks after deployment. For a rejected gate, record findings and repeat that phase. No feature work is authorized during P1.
 
+### P6-A evaluation infrastructure status
+
+The `p6-evaluation-hardening` branch adds the reproducible runner, independent
+catalogue oracle, sanitized JSONL/manifest output, read-only persisted-state
+inspection and separate adversarial/regression suite manifests under `evals/`.
+The deterministic provider check is infrastructure evidence only. P6-B live
+model evaluation, agent optimization and release qualification remain
+explicitly deferred until senior approval.
+
 ## Revised acceptance gates
 
 - **P1.1 (current):** Review C01–C09 and the reproducible source audit; explicit senior approval unlocks P2.
