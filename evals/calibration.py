@@ -172,7 +172,11 @@ async def _genuine_checkout(
     cart_before = await client.browser_get("/api/cart")
     thread_id, add_events = await client.chat_turn(intent.text, "calibration-genuine-add")
     if not thread_id:
-        raise RuntimeError("genuine checkout did not return a conversation thread")
+        threads = await client.browser_get("/api/genie/threads")
+        rows = threads.get("items", []) if isinstance(threads, dict) else []
+        thread_id = str(rows[-1]["thread_id"]) if rows and rows[-1].get("thread_id") else None
+    if not thread_id:
+        raise RuntimeError("genuine checkout did not expose a conversation thread")
     thread_id, preview_events = await client.chat_turn("checkout", "calibration-genuine-preview", thread_id)
     if not thread_id:
         raise RuntimeError("genuine checkout preview did not retain the conversation thread")
