@@ -19,7 +19,7 @@
     "p50": null,
     "p95": null
   },
-  "manifest_commit": "acd93395f0dac88388a79dd5e4969c7e5d89de67",
+  "manifest_commit": "7bc3be73a27858fa6cdcaa32e7c4a01c34b898cd",
   "mean_agent_tool_calls": 0.0,
   "mean_external_tool_calls": 0.0,
   "mean_tool_calls": 0.0,

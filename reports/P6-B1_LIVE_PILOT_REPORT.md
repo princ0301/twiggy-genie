@@ -54,9 +54,9 @@ agent-quality conclusion is reported.
 
 ## Evidence
 
-- [JSONL case evidence](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102119Z-acd93395.jsonl)
-- [Run manifest](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102119Z-acd93395.manifest.json)
-- [Aggregate summary](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102119Z-acd93395.summary.json)
+- [JSONL case evidence](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.jsonl)
+- [Run manifest](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.manifest.json)
+- [Aggregate summary](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.summary.json)
 
 Each row preserves the exact intent ID, wording and profile and is marked
 `status=errored`, `failure_category=infrastructure`, with a
