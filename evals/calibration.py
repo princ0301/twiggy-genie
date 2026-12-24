@@ -202,18 +202,9 @@ async def _genuine_checkout(
     if not cart_after_decline.get("items"):
         raise RuntimeError("genuine checkout decline unexpectedly emptied the cart")
 
-    # The declined handle cannot be reused. A fresh checkout turn must produce
-    # the new preview that is subsequently approved in the browser.
-    fresh_thread_id, fresh_events = await client.chat_turn("order dosa", "calibration-genuine-fresh-add")
-    if not fresh_thread_id:
-        threads = await client.browser_get("/api/genie/threads")
-        rows = threads.get("items", []) if isinstance(threads, dict) else []
-        fresh_thread_id = str(rows[-1]["thread_id"]) if rows and rows[-1].get("thread_id") else None
-    thread_id = fresh_thread_id
-    if not thread_id:
-        raise RuntimeError("genuine checkout fresh preview did not expose a thread")
+    # The declined handle cannot be reused. A fresh checkout turn must create
+    # a new preview from the preserved cart; it must not add the dish again.
     _, fresh_preview_events = await client.chat_turn("checkout", "calibration-genuine-fresh-preview", thread_id)
-    fresh_preview_events = fresh_events + fresh_preview_events
     if not any(event.get("kind") == "preview_ready" for event in fresh_preview_events):
         raise RuntimeError(
             "genuine checkout fresh preview missing preview_ready: "
