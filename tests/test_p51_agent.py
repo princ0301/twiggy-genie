@@ -1,11 +1,14 @@
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
+from backend.config import Settings
 from backend.genie_agent import (
     DeterministicProvider,
     ExecutionFenceError,
+    GenieAgent,
     MCPToolClient,
     _normalize_intent,
     mutation_request_id,
@@ -55,6 +58,145 @@ def test_provider_aliases_are_normalized_at_trusted_boundary() -> None:
     assert normalized.query == "paneer"
     assert normalized.budget == 399
     assert normalized.allergens == ["peanut"]
+
+
+def test_normalization_preserves_user_references_and_hard_constraints() -> None:
+    intent = _normalize_intent(
+        {"operation": "add", "query": "biryani", "quantity": 1, "allergens": []},
+        "Please get paneer tikka from Spice House 7 for two, under ₹400, no peanuts, within 30 minutes",
+    )
+    assert intent.query == "paneer tikka"
+    assert intent.dish_reference == "paneer tikka"
+    assert intent.restaurant_reference == "Spice House 7"
+    assert intent.quantity == 2
+    assert intent.budget == 399
+    assert intent.max_eta_minutes == 30
+    assert intent.allergens == ["peanut"]
+
+
+def test_normalization_keeps_cuisine_discovery_distinct_from_dish_search() -> None:
+    intent = _normalize_intent(
+        {"operation": "search", "query": None, "dish_reference": None, "allergens": []},
+        "show me Chinese restaurants",
+    )
+    assert intent.cuisine == "chinese"
+    assert intent.query is None
+    assert intent.dish_reference is None
+
+
+def test_profile_conflict_is_explained_without_mcp_mutation() -> None:
+    settings = Settings(app_env="test", genie_provider="deterministic")
+    agent = GenieAgent(
+        settings,
+        token="not-used-for-conflict",
+        profile={"user_id": "user-1", "diet": "veg", "allergens": [], "city": "Bengaluru"},
+        checkpoint={"phase": "discovering"},
+        emit=lambda *_: None,
+    )
+    result = asyncio.run(
+        agent.run(
+            thread_id="thread-conflict",
+            turn_sequence=1,
+            text="order chicken from a restaurant",
+            request_id="request-conflict",
+            history=[],
+        )
+    )
+    events = result["events"]
+    assert not any(event["kind"] == "tool_call_start" for event in events)
+    text = " ".join(event["data"]["text"] for event in events if event["kind"] == "assistant_text_delta")
+    assert "chicken" in text and "vegetarian" in text
+
+
+def test_profile_allergen_exclusion_is_not_misclassified_as_a_conflict() -> None:
+    safe = _normalize_intent(
+        {"operation": "add", "query": None, "allergens": []},
+        "order something with no peanuts",
+        {"diet": "veg", "allergens": ["peanut"]},
+    )
+    assert safe.allergens == ["peanut"]
+
+
+def test_named_restaurant_routes_through_restaurant_and_menu_mcp_calls(monkeypatch) -> None:
+    calls: list[tuple[str, dict]] = []
+
+    class FakeStream:
+        async def __aenter__(self):
+            return None, None, None
+
+        async def __aexit__(self, *_args):
+            return None
+
+    class FakeSession:
+        def __init__(self, *_args):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def initialize(self):
+            return None
+
+        async def list_tools(self):
+            names = {
+                "search_restaurants", "get_menu", "search_dishes", "add_to_cart", "view_cart",
+                "preview_order", "place_order", "track_order", "cancel_order",
+                "update_cart_budget", "revise_cart_constraints",
+            }
+            return SimpleNamespace(tools=[SimpleNamespace(name=name) for name in names])
+
+        async def call_tool(self, name, arguments):
+            calls.append((name, arguments))
+            if name == "search_restaurants":
+                return SimpleNamespace(
+                    structuredContent={"items": [{"id": "R7", "name": "Spice House 7"}]}, isError=False
+                )
+            if name == "get_menu":
+                return SimpleNamespace(
+                    structuredContent={
+                        "items": [{"id": "D7", "name": "Paneer Tikka", "price": 250}],
+                        "cart_version": 1,
+                    },
+                    isError=False,
+                )
+            if name == "add_to_cart":
+                return SimpleNamespace(
+                    structuredContent={
+                        "version": 2,
+                        "items": [{"dish_id": "D7", "quantity": 1, "name": "Paneer Tikka"}],
+                    },
+                    isError=False,
+                )
+            if name == "view_cart":
+                return SimpleNamespace(structuredContent={"version": 1, "items": []}, isError=False)
+            return SimpleNamespace(structuredContent={}, isError=False)
+
+    monkeypatch.setattr("backend.genie_agent.streamable_http_client", lambda *_args, **_kwargs: FakeStream())
+    monkeypatch.setattr("backend.genie_agent.ClientSession", FakeSession)
+    settings = Settings(app_env="test", genie_provider="deterministic")
+    agent = GenieAgent(
+        settings,
+        token="mcp-test-token",
+        profile={"user_id": "user-1", "diet": "veg", "allergens": [], "city": "Bengaluru"},
+        checkpoint={"phase": "discovering"},
+        emit=lambda *_: None,
+    )
+    result = asyncio.run(
+        agent.run(
+            thread_id="thread-restaurant",
+            turn_sequence=1,
+            text="order paneer tikka from Spice House 7",
+            request_id="request-restaurant",
+            history=[],
+        )
+    )
+    names = [name for name, _ in calls]
+    assert names[:3] == ["search_restaurants", "get_menu", "add_to_cart"]
+    assert calls[1][1]["query"] == "paneer tikka"
+    assert any(event["kind"] == "assistant_recommendation" for event in result["events"])
 
 
 def test_cart_mutation_key_is_stable_across_interrupted_turn_retries() -> None:
