@@ -126,6 +126,7 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                     event.get("kind") in {"preview", "cart_preview", "preview_ready", "confirmation"}
                     for event in chat_events
                 )
+                approval_preview_seen = preview_seen
                 # The model is not allowed to infer checkout from an add/edit
                 # turn.  Explicitly ask for checkout when the oracle requires
                 # confirmation and the first turn did not emit a preview.
@@ -154,16 +155,16 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                         "checkout", f"p6-case-{intent.id}-fresh-checkout", conversation_id
                     )
                     chat_events.extend(fresh_events)
+                    approval_preview_seen = any(
+                        event.get("kind") in {"preview", "cart_preview", "preview_ready", "confirmation"}
+                        for event in fresh_events
+                    )
                     if browser_subject_id:
                         persisted_stages["before_approval"] = inspect_subject(args.database_url, browser_subject_id)
                     approval_cart = await client.browser_get("/api/cart")
                 if conversation_id:
                     result.persisted_state["conversation_id"] = fingerprint(conversation_id)
-                    preview_seen = any(
-                        event.get("kind") in {"preview", "cart_preview", "preview_ready", "confirmation"}
-                        for event in chat_events
-                    )
-                    if preview_seen and expected.get("requires_confirmation"):
+                    if approval_preview_seen and expected.get("requires_confirmation"):
                         approval = await client.browser_approve(conversation_id, stage="normal")
                         approval_evidence = approval.pop("_approval_evidence", {}) if isinstance(approval, dict) else {}
                         approval_sequence.append({"subject": browser_subject, **approval_evidence})

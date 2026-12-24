@@ -1,6 +1,6 @@
 # P6-B1 — Limited Live Groq Pilot
 
-Status: **BLOCKED at isolated-deployment preflight; no live-model result is claimed.**
+Status: **Executed on an isolated local deployment; partial live result recorded.**
 
 ## Scope
 
@@ -20,7 +20,10 @@ the qualified genuine checkout path before execution:
   `GENIE_API_KEY`, browser execution and an isolated database; deterministic mode
   cannot satisfy this pilot.
 
-## Execution command and actual result
+## Previously blocked run
+
+The first scheduled attempt was blocked at isolated-deployment preflight. That
+evidence is preserved unchanged:
 
 ```text
 .venv\Scripts\python.exe -m evals.run \
@@ -54,14 +57,55 @@ agent-quality conclusion is reported.
 
 ## Evidence
 
-- [JSONL case evidence](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.jsonl)
-- [Run manifest](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.manifest.json)
-- [Aggregate summary](/E:/twiggy-genie/artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.summary.json)
+- [JSONL case evidence](../artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.jsonl)
+- [Run manifest](../artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.manifest.json)
+- [Aggregate summary](../artifacts/p6-b1-live-pilot/run-20261224T102433Z-7bc3be73.summary.json)
 
 Each row preserves the exact intent ID, wording and profile and is marked
 `status=errored`, `failure_category=infrastructure`, with a
 `LIVE_PILOT_BLOCKED` failure. These are blocked-run records, not fabricated
 successes and not deterministic-agent results.
+
+## Isolated execution and actual result
+
+An isolated Docker PostgreSQL 16 instance was created on host port `55432`.
+The `twiggy_test` database was owned by the dedicated `twiggy_test` role,
+migrated through revision `0007_p522_execution_fencing`, and seeded with 120
+restaurants, 3,000 dishes and 7 allergens. The FastAPI process used that
+database only, with `GENIE_PROVIDER=openai_compatible`, model
+`openai/gpt-oss-120b`, and the existing server-side Groq key. Health/readiness,
+authenticated MCP, and unauthenticated MCP rejection were verified before the
+pilot. No Supabase connection was used.
+
+The exact six original records were executed once each, without silent retries:
+
+```text
+run: artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.jsonl
+scheduled/attempted: 6/6
+passed: 1 (intent 3)
+failed: 5 (intents 1, 4, 5, 6, 11)
+failure categories: agent=4, dataset_infeasibility=1
+raw and feasibility-aware success: 1/6 (16.67%)
+mean/p50/p95 latency: 4831.98 / 4239.37 / 11204.35 ms
+mean agent tool calls: 2.0; mean external MCP calls: 2.0
+token usage: recorded for all six (aggregate cost unknown; no price was supplied)
+```
+
+The runner asserted the inspected browser subject, isolated database name,
+provider/model identity, sanitized traces and persisted cart/order snapshots.
+The five failures are reported as observed; they are not converted to passes.
+The run's manifest records commit `12ce462e83b5f731e82de6f43175a039f53c2c80`,
+the source commit from which this execution was launched.
+
+Evidence from the execution:
+
+- [JSONL case evidence](../artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.jsonl)
+- [Run manifest](../artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.manifest.json)
+- [Aggregate summary](../artifacts/p6-b1-live-pilot-execution/run-20261224T104953Z-12ce462e.summary.json)
+
+The approval trigger was corrected before this run: after a decline, browser
+approval is attempted only when the same conversation emits a fresh valid
+preview, rather than relying on any historical preview event.
 
 ## Verification
 
@@ -70,17 +114,17 @@ Local quality gates after the runner changes:
 ```text
 Ruff: All checks passed
 mypy backend evals: Success (28 source files)
-pytest: 93 passed, 25 guarded skips
+pytest: 94 passed, 25 guarded skips
 ```
 
 The guarded skips are the existing PostgreSQL/MCP integration tests that require
 `TEST_DATABASE_URL` or `ROLE_TEST_DATABASE_URL`; no destructive Supabase test
 was run.
 
-## Next unblock condition
+## Remaining limitations
 
-Provide a running isolated evaluation deployment with seeded PostgreSQL,
-authenticated chat/MCP endpoints and the server-side Groq key available to that
-deployment. Re-run the exact six-ID command without `--record-blocked`; only
-then can live GPT-OSS-120B evidence be published. The full 40-intent benchmark
-remains unstarted.
+The pilot is not a quality claim for the full dataset. Four cases failed agent
+behavior assertions and one was classified as dataset infeasibility; the exact
+assertion failures remain in the JSONL. Cost is unknown because no approved
+Groq price table was configured. The full 40-intent benchmark remains
+unstarted. No Supabase destructive test was run, and PR #5 remains unmerged.
