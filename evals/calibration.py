@@ -181,10 +181,21 @@ async def _genuine_checkout(
     if not thread_id:
         raise RuntimeError("genuine checkout preview did not retain the conversation thread")
     all_events = add_events + preview_events
+    initial_cart = await client.browser_get("/api/cart")
+    if not any(event.get("kind") == "preview_ready" for event in preview_events):
+        raise RuntimeError(
+            "genuine checkout initial preview missing preview_ready: "
+            + json.dumps(preview_events, sort_keys=True, default=str)
+        )
+    if not initial_cart.get("items"):
+        raise RuntimeError("genuine checkout initial preview had an empty cart")
     browser_subject_id = client.browser_subject_id
     declined = await client.browser_decline(thread_id)
     after_decline = inspect_subject(database_url, browser_subject_id)
     after_decline["decline_response"] = declined
+    cart_after_decline = await client.browser_get("/api/cart")
+    if not cart_after_decline.get("items"):
+        raise RuntimeError("genuine checkout decline unexpectedly emptied the cart")
 
     # The declined handle cannot be reused. A fresh checkout turn must produce
     # the new preview that is subsequently approved in the browser.
