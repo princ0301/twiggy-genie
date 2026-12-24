@@ -185,7 +185,11 @@ async def _genuine_checkout(
     if not any(event.get("kind") == "preview_ready" for event in preview_events):
         raise RuntimeError(
             "genuine checkout initial preview missing preview_ready: "
-            + json.dumps(preview_events, sort_keys=True, default=str)
+            + json.dumps(
+                {"add_events": add_events, "preview_events": preview_events},
+                sort_keys=True,
+                default=str,
+            )
         )
     if not initial_cart.get("items"):
         raise RuntimeError("genuine checkout initial preview had an empty cart")
