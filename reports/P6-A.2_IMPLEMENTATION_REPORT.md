@@ -2,6 +2,9 @@
 
 Status: implementation complete; PR #5 remains open and unmerged.
 
+Final implementation commit before this evidence update: `f47d2ee8b86b607a28d26758ea50463df130c452`.
+Hosted CI: [run 51541906661](https://github.com/princ0301/twiggy-genie/actions/runs/51541906661) — passed.
+
 ## Corrections
 
 1. External MCP calls are tagged as `channel=external` and are never used as
@@ -65,4 +68,15 @@ performed.
 - Cases that cannot be driven through the required path are reported BLOCKED,
   never converted to PASS by health or catalogue availability.
 
-Hosted CI URL and final commit SHA are appended after push.
+## Hosted deterministic evidence
+
+Run 51541906661 scheduled and attempted all 40 source intents with 0 errors
+and 0 timeouts through actual HTTP, Streamable HTTP MCP, browser chat/approval
+and read-only PostgreSQL inspection. It reported 40 failed-closed cases: 19
+`oracle_assertion` and 21 `provider_identity_unobservable`; raw and
+feasibility-aware success were both 0.0. This is intentional evidence that
+missing provider identity or behavioral assertions cannot pass. Mean agent
+tool attempts were 0.65 per scheduled case, mean external baseline calls were
+3.0, and mean wall latency was 786.3 ms (p95 1,117.0 ms). Usage/cost were
+unknown for all cases because the deterministic provider did not emit billable
+usage fields; they were not reported as zero.
