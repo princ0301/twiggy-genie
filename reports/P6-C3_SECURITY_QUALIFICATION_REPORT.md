@@ -93,5 +93,6 @@ provider results above qualify the evaluator and local safety paths only; they
 are not live-model task-success metrics. The all-40 live benchmark and P6-C3
 external interoperability qualification were not executed.
 
-Commit SHA and hosted CI URL are recorded after the implementation commit and
-the hosted run completes.
+Implementation commit: `1ca9001bc3af35fc79868bf8f019b351702e6b42`.
+
+Hosted GitHub Actions CI: [run 51653025256](https://github.com/princ0301/twiggy-genie/actions/runs/51653025256) — **success**.
