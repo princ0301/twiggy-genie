@@ -186,6 +186,38 @@ jobs:
           for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8000/health/live && exit 0 || sleep 1; done
           cat /tmp/twiggy-backend.log
           exit 1
+      - name: verify P6-A.1 evaluator through HTTP MCP and PostgreSQL
+        shell: bash
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          EVAL_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/p6-a1-evals
+          uv run python -m evals.run \
+            --base-url http://127.0.0.1:8000 --all --seed 42 \
+            --deterministic-http --database-url "$EVAL_DATABASE_URL" \
+            --output-dir /tmp/p6-a1-evals
+          summary=$(find /tmp/p6-a1-evals -name '*.summary.json' -print -quit)
+          test -n "$summary"
+          python - "$summary" <<'PY'
+          import json, sys
+          summary = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert summary["scheduled"] == 40
+          assert summary["attempted"] == 40
+          assert summary["errored"] == 0
+          assert summary["passed"] == 0
+          assert summary["failure_categories"].get("no_agent_execution") == 40
+          PY
+      - name: upload P6-A.1 evaluator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p6-a1-evaluator-evidence
+          path: /tmp/p6-a1-evals
+          if-no-files-found: ignore
       - name: install frontend and Playwright
         working-directory: apps/web
         run: |

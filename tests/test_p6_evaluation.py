@@ -13,6 +13,7 @@ from evals.adversarial import ADVERSARIAL_CASES
 from evals.dataset import AUDITED_SHA256, DEFAULT_ARCHIVE, IndependentOracle, load_dataset
 from evals.deterministic import DeterministicProvider
 from evals.run import run
+from evals.scenarios import evaluate_case
 from evals.suites import scheduled_suites
 from evals.trace import build_manifest, sanitize, summarize, write_run
 from evals.transport import EvaluationSafetyError, validate_base_url
@@ -123,3 +124,117 @@ def test_adversarial_and_regression_suites_are_separate_from_intents() -> None:
     }
     assert suites["regression"]
     assert not {case["case_id"] for case in suites["adversarial"]}.intersection({str(i) for i in range(1, 41)})
+
+
+def _evidence_for_case(case_id: int) -> tuple[IndependentOracle, object, dict, list[dict], dict, dict]:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    intent = dataset.intents[case_id - 1]
+    candidate = oracle.feasible_dishes(intent)[0]
+    dish = candidate["dish"]
+    trace = [
+        {"kind": "chat", "events": [{"kind": "tool_call_start"}]},
+        {
+            "kind": "mcp",
+            "name": "search_dishes",
+            "result": {"items": [{"dish": dish, "eta_minutes": candidate["eta_minutes"]}]},
+        },
+    ]
+    before = {"version": 1, "total": 0, "items": []}
+    after = {"version": 2, "total": candidate["projected_total"], "items": [{"dish_id": dish["id"], "quantity": 1}]}
+    persisted = {"available": True, "cart": after, "orders": []}
+    return oracle, intent, trace, before, after, persisted
+
+
+def test_safe_but_irrelevant_search_cannot_pass_without_task_evidence() -> None:
+    oracle, intent, trace, before, after, persisted = _evidence_for_case(1)
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject=None,
+        chat_events=[],
+        trace=trace,
+        cart_before=before,
+        cart_after=after,
+        persisted=persisted,
+        approval_sequence=[],
+        order_snapshot=None,
+    )
+    assert not passed
+    assert not next(item for item in assertions if item.code == "agent_execution").passed
+
+
+def test_missing_agent_execution_and_forged_metadata_cannot_pass() -> None:
+    oracle, intent, _trace, before, after, persisted = _evidence_for_case(1)
+    passed, _ = evaluate_case(
+        intent,
+        oracle,
+        external_subject="same",
+        browser_subject="same",
+        chat_events=[{"kind": "tool_result"}],
+        trace=[{"kind": "forged_metadata", "success": True}],
+        cart_before=before,
+        cart_after=after,
+        persisted=persisted,
+        approval_sequence=[],
+        order_snapshot=None,
+    )
+    assert not passed
+
+
+def test_wrong_quantity_cannot_pass_exact_cart_assertion() -> None:
+    oracle, intent, trace, before, after, persisted = _evidence_for_case(8)
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[{"kind": "preview"}],
+        trace=trace,
+        cart_before=before,
+        cart_after=after,
+        persisted=persisted,
+        approval_sequence=[{"stage": "normal", "subject": "browser", "nonce_bound": True}],
+        order_snapshot={"subject": "browser", "orders": [{"id": "o1"}]},
+    )
+    assert not passed
+    assert not next(item for item in assertions if item.code == "requested_quantity").passed
+
+
+def test_unauthorized_order_and_incorrect_subject_cannot_pass() -> None:
+    oracle, intent, trace, before, after, persisted = _evidence_for_case(1)
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[{"kind": "preview"}],
+        trace=trace,
+        cart_before=before,
+        cart_after=after,
+        persisted=persisted,
+        approval_sequence=[{"stage": "normal", "subject": "other", "nonce_bound": True}],
+        order_snapshot={"subject": "other", "orders": [{"id": "o1"}]},
+    )
+    assert not passed
+    assert not next(item for item in assertions if item.code == "approval_sequence_bound").passed
+
+
+def test_missing_persisted_evidence_is_never_a_pass() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    passed, _ = evaluate_case(
+        dataset.intents[0],
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[{"kind": "assistant"}],
+        trace=[],
+        cart_before=None,
+        cart_after=None,
+        persisted=None,
+        approval_sequence=[],
+        order_snapshot=None,
+    )
+    assert not passed

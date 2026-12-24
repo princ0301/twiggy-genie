@@ -4,16 +4,66 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
-from backend.models import Cart, CartItem, Confirmation, Conversation, MutationReceipt, Order, StatusEvent, Turn, User
+from backend.models import (
+    Cart,
+    CartItem,
+    Confirmation,
+    Conversation,
+    MutationReceipt,
+    Order,
+    OrderItem,
+    StatusEvent,
+    Turn,
+    User,
+)
+
+
+def validate_evaluation_database_url(database_url: str, *, allow_remote: bool = False) -> None:
+    parsed = urlsplit(database_url.replace("+psycopg", ""))
+    host = (parsed.hostname or "").lower()
+    name = (parsed.path or "").lower()
+    if "supabase" in host or "supabase" in database_url.lower():
+        raise ValueError("evaluation database cannot be Supabase")
+    if any(marker in name for marker in ("prod", "production")):
+        raise ValueError("evaluation database name looks production-like")
+    if host not in {"localhost", "127.0.0.1", "::1"} and not allow_remote:
+        raise ValueError("remote evaluation database requires explicit approval")
+
+
+def verify_read_only_database(database_url: str, *, allow_remote: bool = False) -> dict[str, Any]:
+    validate_evaluation_database_url(database_url, allow_remote=allow_remote)
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            with connection.begin():
+                connection.execute(text("SET TRANSACTION READ ONLY"))
+                row = (
+                    connection.execute(
+                        text(
+                            "SELECT current_database() AS database_name, current_schema() AS "
+                            "schema_name, current_user AS role"
+                        )
+                    )
+                    .mappings()
+                    .one()
+                )
+                return {"available": True, **dict(row)}
+    finally:
+        engine.dispose()
 
 
 def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, Any]:
     if not database_url or not subject:
         return {"available": False, "reason": "EVAL_DATABASE_URL or subject unavailable"}
+    try:
+        validate_evaluation_database_url(database_url)
+    except ValueError as exc:
+        return {"available": False, "reason": str(exc)}
     try:
         user_id = uuid.UUID(subject)
     except ValueError:
@@ -44,12 +94,52 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         )
                         or 0
                     )
+                    cart_snapshot = {
+                        "id": str(cart.id) if cart else None,
+                        "version": cart.version if cart else None,
+                        "restaurant_id": cart.restaurant_id if cart else None,
+                        "address_id": str(cart.address_id) if cart and cart.address_id else None,
+                        "total": None,
+                        "items": [
+                            {"dish_id": item.dish_id, "restaurant_id": item.restaurant_id, "quantity": item.quantity}
+                            for item in session.scalars(select(CartItem).where(CartItem.cart_id == cart.id)).all()
+                        ]
+                        if cart
+                        else [],
+                    }
+                    order_rows = session.scalars(
+                        select(Order).where(Order.user_id == user_id).order_by(Order.placed_at, Order.id)
+                    ).all()
+                    order_snapshot = []
+                    for order in order_rows:
+                        items = session.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
+                        events = session.scalars(
+                            select(StatusEvent).where(StatusEvent.order_id == order.id).order_by(StatusEvent.seq)
+                        ).all()
+                        order_snapshot.append(
+                            {
+                                "id": str(order.id),
+                                "total": order.total,
+                                "state": order.state,
+                                "restaurant_id": order.restaurant_id,
+                                "items": [
+                                    {"dish_id": item.dish_id, "quantity": item.quantity, "unit_price": item.unit_price}
+                                    for item in items
+                                ],
+                                "events": [
+                                    {"seq": event.seq, "status": event.status, "at": event.occurred_at.isoformat()}
+                                    for event in events
+                                ],
+                            }
+                        )
                     return {
                         "available": True,
                         "user_kind": user.kind if user else None,
                         "cart_id": str(cart.id) if cart else None,
                         "cart_version": cart.version if cart else None,
                         "cart_item_count": int(cart_item_count or 0),
+                        "cart": cart_snapshot,
+                        "orders": order_snapshot,
                         "order_count": int(order_count),
                         "status_event_count": int(event_count),
                         "confirmation_count": int(

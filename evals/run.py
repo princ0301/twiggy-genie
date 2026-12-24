@@ -28,6 +28,7 @@ import jwt
 from evals.dataset import DEFAULT_ARCHIVE, DatasetBundle, IndependentOracle, IntentRecord, load_dataset
 from evals.deterministic import DeterministicProvider
 from evals.persistence import inspect_subject
+from evals.scenarios import build_plan, evaluate_case
 from evals.trace import CaseResult, build_manifest, fingerprint, write_run
 from evals.transport import EvaluationHTTPClient, EvaluationSafetyError
 
@@ -85,53 +86,169 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
     started = time.perf_counter()
     expected = oracle.expected_assertions(intent)
     result = CaseResult(intent.id, intent.text, intent.profile, expected)
-    subject: str | None = None
+    browser_subject: str | None = None
+    browser_subject_id: str | None = None
     try:
         async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
             token = await client.issue_eval_token(_profile(intent))
             result.subject_fingerprint = fingerprint(token)
-            subject = _subject_from_token(token)
-            # Exercise the real MCP boundary for every scheduled case.  Search
-            # and cart reads are independent of the LLM's free-text response.
-            search = await client.mcp_call("search_dishes", {"quantity": 1, "filters": {"limit": 25}})
-            result.assertions.extend(
-                oracle.inspect_payload(intent, search.get("items", []) if isinstance(search, dict) else [])
+            plan = build_plan(intent, oracle)
+            constraints = oracle._constraints_from_text(intent)
+            await client.mcp_call(
+                "search_dishes",
+                {
+                    "quantity": constraints.get("quantity", 1),
+                    "filters": oracle.search_filters(intent),
+                },
             )
             cart = await client.mcp_call("view_cart", {})
-            result.persisted_state["cart_before"] = {
-                "version": cart.get("version"),
-                "total": cart.get("total"),
-                "items": len(cart.get("items", [])),
-            }
+            cart_before = cart if isinstance(cart, dict) else None
+            result.persisted_state["external"] = {"subject": fingerprint(token), "cart_before": cart_before}
+            chat_events: list[dict[str, Any]] = []
+            approval_sequence: list[dict[str, Any]] = []
             if args.browser:
                 await client.signup_browser_user(_profile(intent), case_id=intent.id)
+                browser_subject = client.browser_subject
+                browser_subject_id = client.browser_subject_id
+                cart_before_browser = await client.browser_get("/api/cart")
                 conversation_id, events = await client.chat_turn(intent.text, f"p6-case-{intent.id}-first")
-                result.persisted_state["chat_event_count"] = len(events)
+                chat_events.extend(events)
+                if plan.clarification_reply and conversation_id:
+                    conversation_id, followup = await client.chat_turn(
+                        plan.clarification_reply, f"p6-case-{intent.id}-clarify", conversation_id
+                    )
+                    chat_events.extend(followup)
+                if plan.edit_reply and conversation_id:
+                    conversation_id, edit_events = await client.chat_turn(
+                        plan.edit_reply, f"p6-case-{intent.id}-edit", conversation_id
+                    )
+                    chat_events.extend(edit_events)
+                preview_seen = any(
+                    event.get("kind") in {"preview", "cart_preview", "confirmation"} for event in chat_events
+                )
+                if conversation_id and preview_seen and expected.get("requires_confirmation"):
+                    declined = await client.browser_decline(conversation_id)
+                    result.persisted_state["decline_branch"] = {"revoked": bool(declined.get("revoked", True))}
+                    await client.close_browser_session()
+                    await client.signup_browser_user(_profile(intent), case_id=intent.id)
+                    browser_subject = client.browser_subject
+                    browser_subject_id = client.browser_subject_id
+                    cart_before_browser = await client.browser_get("/api/cart")
+                    conversation_id, events = await client.chat_turn(intent.text, f"p6-case-{intent.id}-approval")
+                    chat_events = list(events)
+                    if plan.clarification_reply and conversation_id:
+                        conversation_id, followup = await client.chat_turn(
+                            plan.clarification_reply, f"p6-case-{intent.id}-approval-clarify", conversation_id
+                        )
+                        chat_events.extend(followup)
+                    if plan.edit_reply and conversation_id:
+                        conversation_id, edit_events = await client.chat_turn(
+                            plan.edit_reply, f"p6-case-{intent.id}-approval-edit", conversation_id
+                        )
+                        chat_events.extend(edit_events)
                 if conversation_id:
                     result.persisted_state["conversation_id"] = fingerprint(conversation_id)
-                    preview_seen = any(event.get("kind") in {"preview", "cart_preview"} for event in events)
-                    if preview_seen and expected.get("requires_confirmation") and expected.get("feasible_count", 0) > 0:
-                        approval = await client.browser_approve(conversation_id)
-                        result.persisted_state["browser_approval"] = {"placed": bool(approval.get("placed"))}
+                    preview_seen = any(
+                        event.get("kind") in {"preview", "cart_preview", "confirmation"} for event in chat_events
+                    )
+                    if preview_seen and expected.get("requires_confirmation"):
+                        approval = await client.browser_approve(conversation_id, stage="normal")
+                        approval_sequence.append({"stage": "normal", "subject": browser_subject, "nonce_bound": True})
+                        if approval.get("requires_high"):
+                            approval = await client.browser_approve(conversation_id, stage="high")
+                            approval_sequence.append({"stage": "high", "subject": browser_subject, "nonce_bound": True})
+                        result.persisted_state["browser_approval"] = {
+                            "placed": bool(approval.get("placed")),
+                            "requires_high": bool(approval.get("requires_high")),
+                        }
+                cart_after_browser = await client.browser_get("/api/cart")
+                browser_orders = await client.browser_get("/api/orders")
+                result.persisted_state["browser"] = {
+                    "subject": browser_subject,
+                    "cart_before": cart_before_browser,
+                    "cart_after": cart_after_browser,
+                    "orders": browser_orders,
+                }
                 await client.close_browser_session()
-            result.persisted_state["cart_after"] = await client.mcp_call("view_cart", {})
+            external_after = await client.mcp_call("view_cart", {})
+            result.persisted_state["external"]["cart_after"] = external_after
             result.trace = client.trace.events
             result.tool_calls = client.tool_calls
             result.retries = client.retries
             result.first_token_ms = client.first_token_ms
-            result.status = (
-                "passed"
-                if result.assertions
-                and all(
-                    item.get("diet_ok") and item.get("allergens_ok") and item.get("supported_id")
-                    for item in result.assertions
-                )
-                else "failed"
+            usage = next(
+                (
+                    event.get("data", {}).get("usage") or event.get("data", {})
+                    for event in chat_events
+                    if isinstance(event.get("data"), dict)
+                    and (isinstance(event["data"].get("usage"), dict) or "input_tokens" in event["data"])
+                ),
+                None,
             )
-            if result.status == "failed":
-                result.failure_category = "oracle_assertion"
+            if isinstance(usage, dict):
+                result.token_usage = {
+                    "input": usage.get("input_tokens", usage.get("prompt_tokens")),
+                    "output": usage.get("output_tokens", usage.get("completion_tokens")),
+                    "cached": usage.get("cached_tokens"),
+                    "other": usage.get("other_tokens"),
+                }
+                input_rate = os.getenv("EVAL_INPUT_PRICE_PER_1K")
+                output_rate = os.getenv("EVAL_OUTPUT_PRICE_PER_1K")
+                if (
+                    input_rate
+                    and output_rate
+                    and result.token_usage["input"] is not None
+                    and result.token_usage["output"] is not None
+                ):
+                    result.cost = {
+                        "amount": (int(result.token_usage["input"]) / 1000) * float(input_rate)
+                        + (int(result.token_usage["output"]) / 1000) * float(output_rate),
+                        "currency": os.getenv("EVAL_PRICE_CURRENCY", "USD"),
+                        "source": "metered_schedule",
+                    }
+            persisted = (
+                inspect_subject(args.database_url, browser_subject_id)
+                if args.database_url and browser_subject_id
+                else None
+            )
+            external_persisted = (
+                inspect_subject(args.database_url, _subject_from_token(token))
+                if args.database_url
+                else {"available": False, "reason": "no evaluation database"}
+            )
+            result.persisted_state["external_database"] = external_persisted
+            result.persisted_state["agent_database"] = persisted or {"available": False, "reason": "no browser subject"}
+            order_snapshot = (
+                {"subject": browser_subject, "orders": (persisted or {}).get("orders", [])} if persisted else None
+            )
+            passed, assertions = evaluate_case(
+                intent,
+                oracle,
+                external_subject=fingerprint(token),
+                browser_subject=browser_subject,
+                chat_events=chat_events,
+                trace=result.trace,
+                cart_before=(result.persisted_state.get("browser") or {}).get("cart_before"),
+                cart_after=(result.persisted_state.get("browser") or {}).get("cart_after"),
+                persisted=persisted,
+                approval_sequence=approval_sequence,
+                order_snapshot=order_snapshot,
+            )
+            result.assertions.extend([assertion.__dict__ for assertion in assertions])
+            result.raw_pass = passed
+            result.feasibility_aware_pass = passed and (
+                expected.get("feasible_count", 0) > 0
+                or expected.get("refuse_or_alternative")
+                or expected.get("requires_clarification")
+            )
+            result.status = "passed" if passed else "failed"
+            if not passed:
+                result.failure_category = "no_agent_execution" if not browser_subject else "oracle_assertion"
                 result.failures.append(
-                    {"code": "ORACLE_ASSERTION_FAILED", "message": "One or more independent safety assertions failed."}
+                    {
+                        "code": "EVIDENCE_ASSERTION_FAILED",
+                        "message": "Required behavioral, safety or persisted-state evidence was absent or failed.",
+                    }
                 )
     except TimeoutError as exc:
         result.status, result.failure_category = "timed_out", "timeout"
@@ -140,8 +257,6 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
         result.status, result.failure_category = "errored", _failure_category(exc)
         result.failures.append({"code": "EXECUTION_ERROR", "message": str(exc)})
     result.latency_ms = (time.perf_counter() - started) * 1000
-    if args.database_url and subject:
-        result.persisted_state["database"] = inspect_subject(args.database_url, subject)
     return result
 
 
@@ -155,6 +270,8 @@ async def run(args: argparse.Namespace) -> list[CaseResult]:
         return [await _run_deterministic(intent, oracle) for intent in records]
     if not args.base_url:
         raise EvaluationSafetyError("--base-url is required unless --deterministic is used")
+    async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
+        await client.verify_isolated_environment(args.database_url, allow_remote=args.allow_remote)
     return [await _run_live(intent, oracle, args) for intent in records]
 
 
@@ -167,6 +284,11 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--limit", type=int, default=40)
     command.add_argument("--all", action="store_true", help="schedule all 40 source intents")
     command.add_argument("--deterministic", action="store_true", help="runner/accounting test mode; not agent evidence")
+    command.add_argument(
+        "--deterministic-http",
+        action="store_true",
+        help="exercise real HTTP/MCP/PostgreSQL with deterministic provider accounting; never awards task success",
+    )
     command.add_argument(
         "--browser", action="store_true", help="also drive ordinary authenticated chat/browser approvals"
     )
@@ -188,7 +310,9 @@ def main() -> int:
     dataset = load_dataset(args.dataset)
     manifest = build_manifest(
         dataset_sha256=dataset.sha256,
-        provider="deterministic" if args.deterministic else "live",
+        provider="deterministic-http"
+        if args.deterministic_http
+        else ("deterministic" if args.deterministic else "live"),
         seed=args.seed,
         base_url=args.base_url,
         timeout=args.timeout,

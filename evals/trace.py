@@ -11,7 +11,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-SENSITIVE_KEYS = {"authorization", "token", "password", "secret", "confirmation_id", "ack", "high_value_ack"}
+SENSITIVE_KEYS = {
+    "authorization",
+    "token",
+    "password",
+    "secret",
+    "confirmation_id",
+    "ack",
+    "high_value_ack",
+    "action_nonce",
+    "nonce",
+    "jti",
+    "session_id",
+    "email",
+    "csrf",
+    "cookie",
+}
 
 
 def sanitize(value: Any, *, key: str = "") -> Any:
@@ -64,6 +79,8 @@ class CaseResult:
     trace: list[dict[str, Any]] = field(default_factory=list)
     persisted_state: dict[str, Any] = field(default_factory=dict)
     subject_fingerprint: str | None = None
+    raw_pass: bool | None = None
+    feasibility_aware_pass: bool | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return sanitize(
@@ -85,6 +102,8 @@ class CaseResult:
                 "trace": self.trace,
                 "persisted_state": self.persisted_state,
                 "subject_fingerprint": self.subject_fingerprint,
+                "raw_pass": self.raw_pass,
+                "feasibility_aware_pass": self.feasibility_aware_pass,
             }
         )
 
@@ -132,6 +151,11 @@ def summarize(results: list[CaseResult], manifest: dict[str, Any]) -> dict[str, 
         "attempted": sum(result.status != "unattempted" for result in results),
         **statuses,
         "task_success_rate": statuses["passed"] / len(results) if results else 0.0,
+        "raw_success_rate": sum(result.raw_pass is True for result in results) / len(results) if results else 0.0,
+        "feasibility_aware_success_rate": sum(result.feasibility_aware_pass is True for result in results)
+        / len(results)
+        if results
+        else 0.0,
         "mean_tool_calls": total_calls / len(results) if results else 0.0,
         "latency_ms": {
             "mean": sum(latencies) / len(latencies) if latencies else None,

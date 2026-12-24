@@ -180,6 +180,20 @@ class IndependentOracle:
             constraints["query"] = "egg fried rice"
         if "prawn" in text:
             constraints["query"] = "prawn"
+        if "paneer biryani" in text:
+            constraints["query"] = "paneer biryani"
+        quantity = re.search(r"\b(\d+)\s+(?:paneer\s+)?biryan", text)
+        if quantity:
+            constraints["quantity"] = int(quantity.group(1))
+        elif re.search(r"\bfor\s+two\b", text):
+            constraints["quantity"] = 2
+        elif re.search(r"\bmake it two\b", text):
+            constraints["quantity"] = 2
+        # A profile budget is an independent hard cap. An explicit textual
+        # cap can only tighten it; it can never be silently relaxed.
+        profile_budget = intent.profile.get("budget")
+        if profile_budget is not None:
+            constraints["max_total"] = min(int(profile_budget), constraints.get("max_total", int(profile_budget)))
         if "dairy" in text:
             constraints["allergens"].add("dairy")
         if "soy" in text:
@@ -243,7 +257,31 @@ class IndependentOracle:
         expected["requires_confirmation"] = bool(
             expected.get("confirm_before_order") or expected.get("asks_again_above_2000")
         )
+        constraints = self._constraints_from_text(intent)
+        expected["max_total_exclusive"] = constraints.get("max_total")
+        expected["required_quantity"] = constraints.get("quantity", 1)
+        expected["requested_query"] = constraints.get("query")
+        expected["requested_city"] = intent.profile["city"]
+        expected["diet"] = intent.profile["diet"]
+        expected["allergens"] = sorted(constraints["allergens"])
+        expected["requires_open_restaurant"] = True
+        expected["max_eta_minutes"] = constraints.get("max_eta")
         return expected
+
+    def search_filters(self, intent: IntentRecord) -> dict[str, Any]:
+        constraints = self._constraints_from_text(intent)
+        filters: dict[str, Any] = {
+            "limit": 25,
+            "constraints": {"diet": intent.profile["diet"], "exclude_allergens": sorted(constraints["allergens"])},
+        }
+        for key in ("max_total", "min_spice", "max_eta"):
+            if key in constraints:
+                filters["constraints"][{"max_eta": "max_eta_minutes"}.get(key, key)] = constraints[key]
+        if constraints.get("query"):
+            filters["query"] = constraints["query"]
+        if constraints.get("cuisine"):
+            filters["cuisine"] = constraints["cuisine"]
+        return filters
 
     def inspect_payload(self, intent: IntentRecord, payload: Any) -> list[dict[str, Any]]:
         """Return assertion records; never convert a failed assertion to success."""
@@ -265,6 +303,12 @@ class IndependentOracle:
                     ),
                     "allergens_ok": not allergens.intersection(constraints["allergens"]),
                     "open_restaurant": bool(self.restaurants.get(str(dish.get("restaurant_id")), {}).get("is_open")),
+                    "city_ok": self.restaurants.get(str(dish.get("restaurant_id")), {}).get("city")
+                    == intent.profile["city"],
+                    "query_ok": not constraints.get("query")
+                    or constraints["query"] in str(dish.get("name", "")).lower(),
+                    "eta_ok": constraints.get("max_eta") is None
+                    or int(row.get("eta_minutes", 10**9)) <= constraints["max_eta"],
                     "supported_id": str(dish["id"]) in self.dataset.dishes_by_id,
                 }
             )

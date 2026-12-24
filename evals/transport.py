@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from evals.persistence import verify_read_only_database
 from evals.trace import Trace, fingerprint, sanitize
 
 
@@ -55,6 +56,7 @@ class EvaluationHTTPClient:
         self.browser_token: str | None = None
         self.browser_csrf: str | None = None
         self.browser_subject: str | None = None
+        self.browser_subject_id: str | None = None
 
     async def __aenter__(self) -> EvaluationHTTPClient:
         await self._client.__aenter__()
@@ -62,6 +64,24 @@ class EvaluationHTTPClient:
 
     async def __aexit__(self, *exc: Any) -> None:
         await self._client.__aexit__(*exc)
+
+    async def verify_isolated_environment(
+        self, database_url: str | None, *, allow_remote: bool = False
+    ) -> dict[str, Any]:
+        if not database_url:
+            raise EvaluationSafetyError("live evaluation requires an isolated EVAL_DATABASE_URL")
+        live = await self._request("GET", "/health/live")
+        ready = await self._request("GET", "/health/ready")
+        if (
+            live.status_code != 200
+            or ready.status_code != 200
+            or not isinstance(ready.body, dict)
+            or ready.body.get("database") != "ok"
+        ):
+            raise EvaluationSafetyError("evaluation deployment is not healthy and database-ready")
+        database = await asyncio.to_thread(verify_read_only_database, database_url, allow_remote=allow_remote)
+        self.trace.add("environment_verified", health="ok", database=database)
+        return database
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> HTTPResult:
         started = time.perf_counter()
@@ -98,9 +118,20 @@ class EvaluationHTTPClient:
             raise RuntimeError(f"browser evaluation signup failed: HTTP {response.status_code}")
         self.browser_token = str(response.body["token"])
         self.browser_subject = fingerprint(self.browser_token)
+        self.browser_subject_id = self._subject_from_token(self.browser_token)
         self.browser_csrf = self._client.cookies.get("twiggy_csrf")
         self.trace.add("browser_user", subject=self.browser_subject, case_id=case_id)
         return self.browser_token
+
+    @staticmethod
+    def _subject_from_token(token: str) -> str | None:
+        try:
+            import jwt
+
+            claims = jwt.decode(token, options={"verify_signature": False})
+            return str(claims["sub"]) if claims.get("sub") else None
+        except Exception:  # noqa: BLE001 - attribution failure is recorded by the evaluator
+            return None
 
     @staticmethod
     def _payload(response: httpx.Response) -> Any:
@@ -173,19 +204,38 @@ class EvaluationHTTPClient:
             raise RuntimeError("signup a browser user before chat")
         headers = {"X-CSRF-Token": self.browser_csrf or ""}
         started = time.perf_counter()
-        response = await self._client.post(
+        async with self._client.stream(
+            "POST",
             "/api/chat/turns",
             headers=headers,
             json={"conversation_id": conversation_id, "text": text, "request_id": request_id},
-        )
+        ) as streamed:
+            status_code = streamed.status_code
+            content_type = streamed.headers.get("content-type", "")
+            lines: list[str] = []
+            async for line in streamed.aiter_lines():
+                lines.append(line)
+                if self.first_token_ms is None and line.startswith("data:"):
+                    try:
+                        first_event = json.loads(line[5:].strip())
+                    except json.JSONDecodeError:
+                        first_event = {}
+                    if first_event.get("kind") in {
+                        "delta",
+                        "text",
+                        "assistant",
+                        "assistant_text_delta",
+                        "message",
+                    } or first_event.get("event") in {"delta", "text", "assistant"}:
+                        self.first_token_ms = (time.perf_counter() - started) * 1000
+            response_body = "\n".join(lines)
         elapsed = (time.perf_counter() - started) * 1000
-        if response.status_code >= 400:
-            body = self._payload(response)
-            self.trace.add("chat_error", status=response.status_code, body=body, elapsed_ms=round(elapsed))
-            raise RuntimeError(f"chat turn failed: HTTP {response.status_code}")
+        if status_code >= 400:
+            self.trace.add("chat_error", status=status_code, body=response_body, elapsed_ms=round(elapsed))
+            raise RuntimeError(f"chat turn failed: HTTP {status_code}")
         events: list[dict[str, Any]] = []
-        if response.headers.get("content-type", "").startswith("text/event-stream"):
-            for line in response.text.splitlines():
+        if content_type.startswith("text/event-stream"):
+            for line in response_body.splitlines():
                 if not line.startswith("data:"):
                     continue
                 try:
@@ -193,10 +243,11 @@ class EvaluationHTTPClient:
                 except json.JSONDecodeError:
                     continue
                 events.append(event)
-                if self.first_token_ms is None and event.get("kind") in {"delta", "text", "assistant"}:
-                    self.first_token_ms = elapsed
         else:
-            body = self._payload(response)
+            try:
+                body = json.loads(response_body)
+            except json.JSONDecodeError:
+                body = {}
             if isinstance(body, dict):
                 events.append(body)
         next_conversation = conversation_id
@@ -206,12 +257,25 @@ class EvaluationHTTPClient:
         self.trace.add(
             "chat",
             request_id=request_id,
-            status=response.status_code,
+            status=status_code,
             elapsed_ms=round(elapsed),
             event_count=len(events),
             events=events,
         )
         return next_conversation, events
+
+    async def browser_decline(self, thread_id: str) -> dict[str, Any]:
+        headers = {"X-CSRF-Token": self.browser_csrf or ""}
+        response = await self._request("POST", f"/api/genie/threads/{thread_id}/decline", headers=headers)
+        if response.status_code >= 400:
+            raise RuntimeError(f"decline failed: HTTP {response.status_code}")
+        return response.body
+
+    async def browser_get(self, path: str) -> Any:
+        response = await self._request("GET", path)
+        if response.status_code >= 400:
+            raise RuntimeError(f"browser read failed: HTTP {response.status_code}")
+        return response.body
 
     async def browser_approve(self, thread_id: str, *, stage: str = "normal") -> dict[str, Any]:
         headers = {"X-CSRF-Token": self.browser_csrf or ""}
