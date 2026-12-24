@@ -259,6 +259,8 @@ class AuthSession(Base):
         Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
     )
     parent_session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    execution_thread_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    execution_generation: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     jti_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     audience: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -409,11 +411,50 @@ class Conversation(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
+class GenieApproval(Base):
+    """Browser approval for a preview created by a delegated Genie session.
+
+    This is deliberately separate from ``ApprovalAction``: the latter is the
+    member checkout flow, while this table records the independent browser
+    gesture that authorizes a server-side delegated MCP placement.
+    """
+
+    __tablename__ = "genie_approvals"
+    __table_args__ = (
+        UniqueConstraint("confirmation_digest", "stage", name="uq_genie_approvals_confirmation_stage"),
+        ForeignKeyConstraint(
+            ["confirmation_digest", "user_id"],
+            [f"{SCHEMA}.confirmations.id_digest", f"{SCHEMA}.confirmations.user_id"],
+            name="fk_genie_approvals_confirmation_owner",
+        ),
+        CheckConstraint("stage in ('normal', 'high')", name="ck_genie_approvals_stage"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"), nullable=False
+    )
+    confirmation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    cart_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    cart_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    address_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    address_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    stage: Mapped[str] = mapped_column(String(16), nullable=False)
+    browser_session_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class Turn(Base):
     __tablename__ = "turns"
     __table_args__ = (
         UniqueConstraint("conversation_id", "sequence", name="uq_turns_sequence"),
+        UniqueConstraint("conversation_id", "request_id", name="uq_turns_request_id"),
         CheckConstraint("sequence >= 1", name="ck_turns_sequence"),
+        CheckConstraint(
+            "execution_status in ('in_progress', 'completed', 'failed', 'interrupted')",
+            name="ck_turns_execution_status",
+        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(
@@ -422,6 +463,15 @@ class Turn(Base):
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(String(24), nullable=False)
     sanitized_context: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    request_id: Mapped[str | None] = mapped_column(String(128))
+    request_digest: Mapped[str | None] = mapped_column(String(64))
+    execution_generation: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    execution_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="completed", server_default="completed"
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure_code: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

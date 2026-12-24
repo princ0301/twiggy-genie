@@ -128,3 +128,92 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+
+  browser-integration:
+    name: hosted browser commerce smoke
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: twiggy
+          POSTGRES_USER: twiggy
+          POSTGRES_DB: twiggy_dev
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U twiggy -d twiggy_dev"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.9.16"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: install backend
+        run: uv sync --frozen
+      - name: initialize isolated database
+        shell: bash
+        run: |
+          set -euo pipefail
+          PGPASSWORD=twiggy psql -h localhost -U twiggy -d twiggy_dev -v ON_ERROR_STOP=1 -c "CREATE ROLE twiggy_test LOGIN PASSWORD 'twiggy_test_only';"
+          PGPASSWORD=twiggy psql -h localhost -U twiggy -d twiggy_dev -v ON_ERROR_STOP=1 -c "CREATE DATABASE twiggy_test OWNER twiggy_test;"
+          export APP_ENV=test
+          export DATABASE_URL=postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_dev
+          export TEST_DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          export MIGRATION_DATABASE_URL="$TEST_DATABASE_URL"
+          export SEED_DATABASE_URL="$TEST_DATABASE_URL"
+          export JWT_SIGNING_KEY=test-only-signing-key-with-more-than-32-chars
+          uv run python -m scripts.verify_disposable_database
+          uv run alembic upgrade head
+          uv run python -m backend.seed
+      - name: start backend
+        shell: bash
+        run: |
+          export APP_ENV=test
+          export DATABASE_URL=postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          export TEST_DATABASE_URL="$DATABASE_URL"
+          export JWT_SIGNING_KEY=test-only-signing-key-with-more-than-32-chars
+          export ALLOWED_ORIGINS=http://127.0.0.1:3000
+          export GENIE_PROVIDER=deterministic
+          nohup uv run uvicorn main:app --host 0.0.0.0 --port 8000 > /tmp/twiggy-backend.log 2>&1 &
+          for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8000/health/live && exit 0 || sleep 1; done
+          cat /tmp/twiggy-backend.log
+          exit 1
+      - name: install frontend and Playwright
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm add --save-dev --ignore-scripts @playwright/test@1.66.1
+          pnpm exec playwright install chromium
+      - name: build and start frontend
+        working-directory: apps/web
+        run: |
+          NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 pnpm build
+          NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 nohup pnpm exec next start -p 3000 > /tmp/twiggy-frontend.log 2>&1 &
+          for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:3000 && exit 0 || sleep 1; done
+          cat /tmp/twiggy-frontend.log
+          exit 1
+      - name: run Playwright browser acceptance
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_WEB_URL: http://127.0.0.1:3000
+          PLAYWRIGHT_API_URL: http://127.0.0.1:8000
+        run: pnpm exec playwright test --reporter=line
+      - name: upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p5-browser-evidence
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+            /tmp/twiggy-backend.log
+            /tmp/twiggy-frontend.log
+          if-no-files-found: ignore

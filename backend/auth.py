@@ -65,6 +65,8 @@ def create_session_record(
     lifetime_minutes: int,
     parent_session_id: uuid.UUID | None = None,
     max_expires_at: datetime | None = None,
+    execution_thread_id: uuid.UUID | None = None,
+    execution_generation: uuid.UUID | None = None,
     settings: Settings | None = None,
 ) -> tuple[AuthSession, str]:
     settings = settings or get_settings()
@@ -78,6 +80,8 @@ def create_session_record(
     record = AuthSession(
         user_id=user.id,
         parent_session_id=parent_session_id,
+        execution_thread_id=execution_thread_id,
+        execution_generation=execution_generation,
         jti_digest=_digest(jti),
         channel=channel,
         audience=(settings.jwt_mcp_audience if channel in {"eval", "external", "genie"} else settings.jwt_audience),

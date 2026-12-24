@@ -45,6 +45,8 @@ The typed Cart, Line, Order, Event, Preview, Filters, Constraints, Restaurant, D
 | GET /orders/{id}; POST /orders/{id}/cancel | none; {} | Order; owner only. Cancel only in PLACED or ACCEPTED; repeating CANCELLED is idempotent. |
 | GET /orders/{id}/events | Last-Event-ID header optional | authenticated text/event-stream, event: status, id=seq, data=Event |
 | POST /chat/turns | {conversation_id?:string,text:string,request_id:string} | authenticated streamed events with conversation_id, turn_id, seq, kind (delta/tool_start/tool_end/cart/preview/question/done/error), data object per kind. tool events include call_id/name and sanitized input or result, cart wraps the typed cart and preview carries the display-safe subset specified below. No raw secrets in trace. |
+| POST /genie/threads; GET /genie/threads/{id}; POST /genie/threads/{id}/turn | create/read an owner-scoped LangGraph thread; turn body `{text,request_id}` | cookie-authenticated CSRF-protected SSE with versioned `turn_start`, `assistant_text_delta`, `tool_call_start`, `tool_result`, `cart_update`, `preview_ready`, `approval_required`, `high_value_approval_required`, `order_status`, `recoverable_error` and `turn_complete` events |
+| POST /genie/threads/{id}/approval/challenge; POST /genie/threads/{id}/approval; POST /genie/threads/{id}/decline | browser stage and one-use action nonce | authenticated browser-only approval/decline for the pending Genie preview; delegated MCP credentials cannot call these routes |
 | GET /preferences; DELETE /preferences | none | {items:[{dish_id:string,delivered_quantity:int}]} or 204; owner only |
 
 Cart replacement never truncates quantities. The projected target quantity must
@@ -99,3 +101,18 @@ Use UTF-8 event streams. For chat set event to kind, id to turn-local sequence a
 Preview SSE carries display fields only. Retrieve active confirmation IDs through the session-bound pending-actions route and mint an approval nonce with the explicit confirmation challenge route. POST /api/chat/turns/{turn_id}/cancel (owner, empty object) requests cooperative cancellation and returns {cancel_requested:true}. Reconcile any dispatched mutation before producing final state.
 
 Interactive pending-action reads are read-only. Recoverable browser confirmation and high-value handles are encrypted with the deployment confirmation key, stored alongside their owner-bound digest and expiry, and can be recovered after an API-worker restart without plaintext secret storage. Fetching a form nonce is never an approval.
+
+## P5.1 turn execution
+
+`POST /api/genie/threads/{thread_id}/turn` reserves `(thread_id, request_id)`
+with a payload digest before provider or MCP work. Identical completed requests
+replay their persisted event list; a different payload returns
+`REQUEST_ID_CONFLICT`, and an in-progress duplicate returns `TURN_IN_PROGRESS`.
+The response emits `turn_start` immediately and then publishes sanitized
+`tool_call_start`, `tool_result`, `cart_update`, `preview_ready`, approval,
+assistant and terminal events through a bounded queue. Provider credentials,
+confirmation handles and hidden reasoning never enter the event payload.
+
+`POST /api/genie/threads/{thread_id}/decline` is authoritative and idempotent:
+it revokes the active Genie confirmation, removes pending approval challenges
+and approvals, clears the checkpoint and leaves the cart editable.

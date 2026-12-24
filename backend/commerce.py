@@ -25,11 +25,14 @@ from backend.models import (
     ActionChallenge,
     Address,
     ApprovalAction,
+    AuthSession,
     Cart,
     CartItem,
     Confirmation,
+    Conversation,
     Dish,
     DishAllergen,
+    GenieApproval,
     MutationReceipt,
     Order,
     OrderItem,
@@ -37,6 +40,7 @@ from backend.models import (
     ProfileAllergen,
     Restaurant,
     StatusEvent,
+    Turn,
     utcnow,
 )
 from backend.schemas import (
@@ -387,6 +391,60 @@ def view_cart(db: Session, user_id: uuid.UUID) -> dict[str, Any]:
     return _cart_payload(db, profile, allergens, cart)
 
 
+def assert_atomic_execution_fence(
+    db: Session,
+    principal: Principal,
+    thread_id: uuid.UUID | str | None,
+    execution_generation: uuid.UUID | str | None,
+    *,
+    allow_browser_placement_exemption: bool = False,
+) -> None:
+    """Validate turn ownership while holding the conversation row lock.
+
+    This function must be called inside the same transaction as the mutation.
+    A newer attempt cannot supersede the reservation between this check and a
+    cart/confirmation write because both attempts lock the conversation first.
+    """
+
+    if principal.channel != "genie":
+        return
+    if thread_id is None or execution_generation is None:
+        session = db.get(AuthSession, principal.session_id)
+        thread_id = session.execution_thread_id if session else None
+        execution_generation = session.execution_generation if session else None
+    if thread_id is None or execution_generation is None:
+        if allow_browser_placement_exemption:
+            # Browser-approved placement receives a short-lived delegated
+            # Genie token outside a running turn. The caller must still pass
+            # the exact GenieApproval checks below in place_order.
+            return
+        raise DomainError("TURN_SUPERSEDED", "This Genie credential is not bound to an active turn.", 409)
+    try:
+        conversation_id = uuid.UUID(str(thread_id))
+        generation = uuid.UUID(str(execution_generation))
+    except (TypeError, ValueError) as exc:
+        raise DomainError("FORBIDDEN", "Invalid execution fence.", 403) from exc
+    conversation = db.scalar(
+        select(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.user_id == principal.user_id)
+        .with_for_update()
+    )
+    turn = db.scalar(
+        select(Turn)
+        .where(Turn.conversation_id == conversation_id, Turn.execution_generation == generation)
+        .with_for_update()
+    )
+    recovery = (conversation.graph_checkpoint or {}).get("recovery", {}) if conversation else {}
+    if (
+        conversation is None
+        or turn is None
+        or turn.execution_status != "in_progress"
+        or recovery.get("execution_generation") != str(generation)
+        or recovery.get("status") != "in_progress"
+    ):
+        raise DomainError("TURN_SUPERSEDED", "This turn no longer owns the conversation.", 409)
+
+
 def _validate_request_id(
     db: Session, user_id: uuid.UUID, operation: str, request_id: str | None, payload: Any
 ) -> dict[str, Any] | None:
@@ -440,8 +498,18 @@ def _save_receipt(db: Session, user_id: uuid.UUID, operation: str, request_id: s
             row.result_reference = str(cart.id)
 
 
-def mutate_cart(db: Session, user_id: uuid.UUID, payload: CartItemInput) -> dict[str, Any]:
+def mutate_cart(
+    db: Session,
+    user_id: uuid.UUID,
+    payload: CartItemInput,
+    *,
+    principal: Principal | None = None,
+    thread_id: uuid.UUID | str | None = None,
+    execution_generation: uuid.UUID | str | None = None,
+) -> dict[str, Any]:
     with db.begin():
+        if principal is not None:
+            assert_atomic_execution_fence(db, principal, thread_id, execution_generation)
         profile, allergens, cart = _profile_context(db, user_id, lock=True)
         replay = _validate_request_id(db, user_id, "cart", payload.request_id, payload.model_dump())
         if replay:
@@ -579,15 +647,26 @@ def create_constraint_challenge(
     patch: Constraints,
     *,
     purpose: str = "constraint_revision",
+    thread_id: uuid.UUID | str | None = None,
+    execution_generation: uuid.UUID | str | None = None,
 ) -> dict[str, Any]:
     if patch.diet is not None or patch.exclude_allergens:
         raise DomainError("FORBIDDEN", "Diet and allergen restrictions cannot be revised.", 403)
     with db.begin():
+        assert_atomic_execution_fence(db, principal, thread_id, execution_generation)
         _, _, cart = _profile_context(db, principal.user_id, lock=True)
         if cart.version != expected_version:
             raise DomainError("CART_CHANGED", "Cart changed. Reload and retry.", 409)
         token, digest = _challenge_token()
         expires = datetime.now(UTC) + timedelta(minutes=PREVIEW_MINUTES)
+        challenge_channel = principal.channel
+        challenge_session = str(principal.session_id)
+        if principal.channel == "genie":
+            delegated = db.get(AuthSession, principal.session_id)
+            if delegated is None or delegated.parent_session_id is None:
+                raise DomainError("FORBIDDEN", "Genie approval has no active browser parent.", 403)
+            challenge_channel = "member"
+            challenge_session = str(delegated.parent_session_id)
         db.add(
             ActionChallenge(
                 nonce_digest=digest,
@@ -596,8 +675,8 @@ def create_constraint_challenge(
                 cart_version=cart.version,
                 confirmation_digest=None,
                 purpose=purpose,
-                channel=principal.channel,
-                session_binding=str(principal.session_id),
+                channel=challenge_channel,
+                session_binding=challenge_session,
                 proposal=_constraint_patch(patch),
                 proposed_limit=patch.max_total,
                 normalized_patch=_constraint_patch(patch),
@@ -631,18 +710,133 @@ def _consume_challenge(
     return challenge
 
 
+def issue_genie_approval_action(
+    db: Session, principal: Principal, confirmation_token: str, stage: str
+) -> dict[str, Any]:
+    """Create a one-use browser challenge for a delegated Genie preview."""
+    if principal.channel != "member" or not principal.has_scope("api"):
+        raise DomainError("FORBIDDEN", "Only the authenticated browser session can approve Genie.", 403)
+    if stage not in {"normal", "high"}:
+        raise DomainError("INVALID_INPUT", "Invalid approval stage.")
+    with db.begin():
+        _profile, _allergens, cart = _profile_context(db, principal.user_id, lock=True)
+        confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
+        if confirmation.channel != "genie" or confirmation.cart_id != cart.id:
+            raise DomainError("CONFIRMATION_INVALID", "This preview is not a Genie checkout.", 409)
+        if stage == "high":
+            if confirmation.summary.get("total", 0) <= 2000:
+                raise DomainError("INVALID_INPUT", "High-value approval is only required above INR 2,000.", 409)
+            normal = db.scalar(
+                select(GenieApproval).where(
+                    GenieApproval.confirmation_digest == confirmation.id_digest,
+                    GenieApproval.stage == "normal",
+                )
+            )
+            if normal is None or normal.browser_session_id != principal.session_id:
+                raise DomainError("APPROVAL_REQUIRED", "Normal browser approval is required first.", 409)
+        existing = db.scalar(
+            select(GenieApproval).where(
+                GenieApproval.confirmation_digest == confirmation.id_digest,
+                GenieApproval.stage == stage,
+            )
+        )
+        if existing is not None:
+            raise DomainError("ACK_INVALID", "This approval stage was already recorded.", 409)
+        token, _ = _confirmation_token()
+        db.add(
+            ActionChallenge(
+                nonce_digest=_digest(token),
+                user_id=principal.user_id,
+                cart_id=cart.id,
+                cart_version=confirmation.cart_version,
+                confirmation_digest=confirmation.id_digest,
+                purpose=f"genie_{stage}",
+                channel="member",
+                session_binding=str(principal.session_id),
+                proposal={"confirmation_digest": confirmation.id_digest, "stage": stage},
+                expires_at=min(confirmation.expires_at, datetime.now(UTC) + timedelta(minutes=5)),
+            )
+        )
+        return {"action_nonce": token, "expires_at": confirmation.expires_at.isoformat(), "stage": stage}
+
+
+def approve_genie_confirmation(
+    db: Session, principal: Principal, confirmation_token: str, stage: str, action_nonce: str
+) -> dict[str, Any]:
+    if principal.channel != "member" or not principal.has_scope("api"):
+        raise DomainError("FORBIDDEN", "Only the authenticated browser session can approve Genie.", 403)
+    with db.begin():
+        _profile, _allergens, cart = _profile_context(db, principal.user_id, lock=True)
+        confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
+        if confirmation.channel != "genie" or confirmation.cart_id != cart.id:
+            raise DomainError("CONFIRMATION_INVALID", "This preview is not a Genie checkout.", 409)
+        challenge = _consume_challenge(db, principal, action_nonce, f"genie_{stage}", cart)
+        if challenge.confirmation_digest != confirmation.id_digest:
+            raise DomainError("ACK_INVALID", "Approval does not match this preview.", 409)
+        existing = db.scalar(
+            select(GenieApproval).where(
+                GenieApproval.confirmation_digest == confirmation.id_digest,
+                GenieApproval.stage == stage,
+            )
+        )
+        if existing is None:
+            db.add(
+                GenieApproval(
+                    user_id=principal.user_id,
+                    confirmation_digest=confirmation.id_digest,
+                    cart_id=confirmation.cart_id,
+                    cart_version=confirmation.cart_version,
+                    profile_version=confirmation.profile_version,
+                    address_id=confirmation.address_id,
+                    address_version=confirmation.address_version,
+                    stage=stage,
+                    browser_session_id=principal.session_id,
+                )
+            )
+        return {"recorded": True, "stage": stage}
+
+
+def decline_genie_confirmation(db: Session, principal: Principal, confirmation_token: str) -> dict[str, Any]:
+    if principal.channel != "member" or not principal.has_scope("api"):
+        raise DomainError("FORBIDDEN", "Only the authenticated browser session can decline Genie.", 403)
+    with db.begin():
+        confirmation = db.scalar(
+            select(Confirmation)
+            .where(Confirmation.user_id == principal.user_id, Confirmation.id_digest == _digest(confirmation_token))
+            .with_for_update()
+        )
+        if confirmation is None:
+            raise DomainError("NOT_FOUND", "Confirmation not found.", 404)
+        if confirmation.channel != "genie":
+            raise DomainError("CONFIRMATION_INVALID", "This preview is not a Genie checkout.", 409)
+        if confirmation.revoked_at is not None:
+            return {"revoked": True, "already_revoked": True}
+        if confirmation.consumed_at is not None:
+            raise DomainError("CONFIRMATION_INVALID", "Confirmation is no longer editable.", 409)
+        confirmation.revoked_at = utcnow()
+        # Revocation is authoritative: pending browser challenges and already
+        # recorded Genie approvals can never survive the declined preview.
+        db.execute(delete(ActionChallenge).where(ActionChallenge.confirmation_digest == confirmation.id_digest))
+        db.execute(delete(GenieApproval).where(GenieApproval.confirmation_digest == confirmation.id_digest))
+        return {"revoked": True, "already_revoked": False}
+
+
 def apply_constraint_revision(
     db: Session,
     principal: Principal,
     expected_version: int,
     patch: Constraints,
     action_nonce: str,
+    *,
+    thread_id: uuid.UUID | str | None = None,
+    execution_generation: uuid.UUID | str | None = None,
 ) -> dict[str, Any]:
     if principal.channel == "genie":
         raise DomainError("FORBIDDEN", "Delegated Genie credentials cannot approve revisions.", 403)
     if patch.diet is not None or patch.exclude_allergens:
         raise DomainError("FORBIDDEN", "Diet and allergen restrictions cannot be revised.", 403)
     with db.begin():
+        assert_atomic_execution_fence(db, principal, thread_id, execution_generation)
         profile, allergens, cart = _profile_context(db, principal.user_id, lock=True)
         if cart.version != expected_version:
             raise DomainError("CART_CHANGED", "Cart changed. Reload and retry.", 409)
@@ -667,10 +861,14 @@ def apply_budget_override(
     expected_version: int,
     new_default_limit: int,
     action_nonce: str,
+    *,
+    thread_id: uuid.UUID | str | None = None,
+    execution_generation: uuid.UUID | str | None = None,
 ) -> dict[str, Any]:
     if principal.channel == "genie":
         raise DomainError("FORBIDDEN", "Delegated Genie credentials cannot approve overrides.", 403)
     with db.begin():
+        assert_atomic_execution_fence(db, principal, thread_id, execution_generation)
         profile, allergens, cart = _profile_context(db, principal.user_id, lock=True)
         if cart.version != expected_version:
             raise DomainError("CART_CHANGED", "Cart changed. Reload and retry.", 409)
@@ -809,8 +1007,7 @@ def pending_actions(db: Session, principal: Principal) -> dict[str, Any]:
             .join(Profile, Profile.user_id == Confirmation.user_id)
             .outerjoin(
                 ApprovalAction,
-                (ApprovalAction.confirmation_digest == Confirmation.id_digest)
-                & (ApprovalAction.kind == "normal"),
+                (ApprovalAction.confirmation_digest == Confirmation.id_digest) & (ApprovalAction.kind == "normal"),
             )
             .where(
                 Confirmation.user_id == principal.user_id,
@@ -1115,9 +1312,16 @@ def _confirmation_token() -> tuple[str, str]:
 
 
 def preview_order(
-    db: Session, principal: Principal, requested: Constraints | None = None, expected_version: int | None = None
+    db: Session,
+    principal: Principal,
+    requested: Constraints | None = None,
+    expected_version: int | None = None,
+    *,
+    thread_id: uuid.UUID | str | None = None,
+    execution_generation: uuid.UUID | str | None = None,
 ) -> dict[str, Any]:
     with db.begin():
+        assert_atomic_execution_fence(db, principal, thread_id, execution_generation)
         profile, allergens, cart = _profile_context(db, principal.user_id, lock=True)
         if expected_version is not None and cart.version != expected_version:
             raise DomainError("CART_CHANGED", "Cart changed. Reload and retry.", 409)
@@ -1237,13 +1441,30 @@ def place_order(
     confirmation_token: str,
     high_value_ack: str | None = None,
     request_id: str | None = None,
+    *,
+    thread_id: uuid.UUID | str | None = None,
+    execution_generation: uuid.UUID | str | None = None,
 ) -> dict[str, Any]:
-    if principal.channel == "genie":
-        raise DomainError("FORBIDDEN", "Delegated Genie credentials cannot place or approve orders.", 403)
     pending_high = False
     ack = None
     with db.begin():
         # Global lock order: profile -> cart -> receipt -> confirmation -> order.
+        assert_atomic_execution_fence(
+            db,
+            principal,
+            thread_id,
+            execution_generation,
+            allow_browser_placement_exemption=True,
+        )
+        if principal.channel == "genie":
+            delegated_preview = db.scalar(
+                select(Confirmation).where(
+                    Confirmation.user_id == principal.user_id,
+                    Confirmation.id_digest == _digest(confirmation_token),
+                )
+            )
+            if delegated_preview is None or delegated_preview.channel != "genie":
+                raise DomainError("FORBIDDEN", "Delegated Genie credentials cannot place this preview.", 403)
         profile, allergens, cart = _profile_context(db, principal.user_id, lock=True)
         if request_id:
             digest = _digest(
@@ -1303,8 +1524,16 @@ def place_order(
                     )
                 )
         confirmation = _load_confirmation(db, principal.user_id, confirmation_token)
-        if confirmation.channel != principal.channel or (
-            confirmation.session_binding and confirmation.session_binding != str(principal.session_id)
+        channel_mismatch = confirmation.channel != principal.channel and not (
+            principal.channel == "member" and confirmation.channel == "genie"
+        )
+        session_mismatch = confirmation.session_binding and confirmation.session_binding != str(principal.session_id)
+        if channel_mismatch or (
+            session_mismatch
+            and not (
+                confirmation.channel == "genie"
+                and principal.channel in {"member", "genie"}
+            )
         ):
             raise DomainError("CONFIRMATION_INVALID", "Confirmation is bound to another session.", 409)
         current_address_id = cart.address_id or profile.active_address_id
@@ -1341,25 +1570,80 @@ def place_order(
         restaurant = db.get(Restaurant, cart.restaurant_id)
         if restaurant is None or not restaurant.is_open:
             raise DomainError("CLOSED", "Restaurant is not accepting orders.", 409)
-        if principal.channel == "member":
-            normal_approval = db.scalar(
-                select(ApprovalAction).where(
-                    ApprovalAction.user_id == principal.user_id,
-                    ApprovalAction.confirmation_digest == confirmation.id_digest,
-                    ApprovalAction.kind == "normal",
+        if principal.channel == "genie":
+            delegated_session = db.get(AuthSession, principal.session_id)
+            browser_session_id = delegated_session.parent_session_id if delegated_session else None
+            genie_normal_approval = db.scalar(
+                select(GenieApproval).where(
+                    GenieApproval.user_id == principal.user_id,
+                    GenieApproval.confirmation_digest == confirmation.id_digest,
+                    GenieApproval.stage == "normal",
                 )
             )
-            if normal_approval is None:
-                raise DomainError("APPROVAL_REQUIRED", "Browser approval is required before placement.", 409)
+            if genie_normal_approval is None or genie_normal_approval.browser_session_id != browser_session_id:
+                # Preserve the historical denial code for unapproved delegated
+                # credentials while allowing the browser approval route to
+                # unlock this exact, version-bound confirmation.
+                raise DomainError("FORBIDDEN", "Browser approval is required before Genie placement.", 403)
             if payload["total"] > 2000:
-                high_approval = db.scalar(
+                genie_high_approval = db.scalar(
+                    select(GenieApproval).where(
+                        GenieApproval.user_id == principal.user_id,
+                        GenieApproval.confirmation_digest == confirmation.id_digest,
+                        GenieApproval.stage == "high",
+                    )
+                )
+                if genie_high_approval is None:
+                    raise DomainError("FORBIDDEN", "A second browser approval is required for this order.", 403)
+                if genie_high_approval.browser_session_id != browser_session_id:
+                    raise DomainError("FORBIDDEN", "This approval belongs to another browser session.", 403)
+        if principal.channel == "member":
+            if confirmation.channel == "genie":
+                normal_approval_genie = db.scalar(
+                    select(GenieApproval).where(
+                        GenieApproval.user_id == principal.user_id,
+                        GenieApproval.confirmation_digest == confirmation.id_digest,
+                        GenieApproval.stage == "normal",
+                        GenieApproval.browser_session_id == principal.session_id,
+                    )
+                )
+            else:
+                normal_approval_member = db.scalar(
                     select(ApprovalAction).where(
                         ApprovalAction.user_id == principal.user_id,
                         ApprovalAction.confirmation_digest == confirmation.id_digest,
-                        ApprovalAction.kind == "high",
+                        ApprovalAction.kind == "normal",
                     )
                 )
-                if high_approval is None:
+            if confirmation.channel == "genie":
+                normal_present = normal_approval_genie is not None
+            else:
+                normal_present = normal_approval_member is not None
+            if not normal_present:
+                raise DomainError("APPROVAL_REQUIRED", "Browser approval is required before placement.", 409)
+            if payload["total"] > 2000:
+                if confirmation.channel == "genie":
+                    high_approval_genie = db.scalar(
+                        select(GenieApproval).where(
+                            GenieApproval.user_id == principal.user_id,
+                            GenieApproval.confirmation_digest == confirmation.id_digest,
+                            GenieApproval.stage == "high",
+                            GenieApproval.browser_session_id == principal.session_id,
+                        )
+                    )
+                else:
+                    high_approval_member = db.scalar(
+                        select(ApprovalAction).where(
+                            ApprovalAction.user_id == principal.user_id,
+                            ApprovalAction.confirmation_digest == confirmation.id_digest,
+                            ApprovalAction.kind == "high",
+                        )
+                    )
+                if confirmation.channel == "genie":
+                    high_present = high_approval_genie is not None
+                else:
+                    high_present = high_approval_member is not None
+                if not high_present:
                     raise DomainError("HIGH_VALUE_CONFIRMATION_REQUIRED", "A second browser approval is required.", 409)
         if principal.channel != "member" and payload["total"] > 2000:
             if not confirmation.high_ack_digest:

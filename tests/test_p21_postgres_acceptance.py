@@ -16,7 +16,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.api import create_app
+from backend.api import (
+    assert_turn_execution_fence,
+    create_app,
+    mark_genie_turn_cancelled,
+    persist_genie_replay_events,
+)
 from backend.auth import Principal, decode_token
 from backend.commerce import (
     DomainError,
@@ -30,6 +35,7 @@ from backend.commerce import (
     preview_order,
 )
 from backend.config import Settings, get_settings
+from backend.genie_agent import ExecutionFenceError
 from backend.models import (
     SCHEMA,
     Address,
@@ -37,10 +43,12 @@ from backend.models import (
     Cart,
     CartItem,
     Confirmation,
+    Conversation,
     Dish,
     MutationReceipt,
     Order,
     StatusEvent,
+    Turn,
     User,
 )
 from backend.schemas import CartItemInput, Constraints
@@ -918,3 +926,340 @@ def test_p3_final_concurrent_workers_and_cancellation_have_one_terminal_path(cli
         ).all()
         assert [event.seq for event in final_events] == list(range(1, len(final_events) + 1))
         assert outcomes
+
+
+def test_p521_postgres_execution_fence_rejects_superseded_turn(client: TestClient) -> None:
+    token, _headers = _signup_api_user(client, budget=5000)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        principal = _principal_for(client, token, session)
+        conversation = Conversation(
+            user_id=principal.user_id,
+            graph_checkpoint={"recovery": {"request_id": "old-request", "status": "in_progress"}},
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "old-request"},
+                request_id="old-request",
+                request_digest="old-digest",
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        thread_id = conversation.id
+
+    # A newer reservation supersedes the old executor in an independent
+    # transaction before it reaches its next MCP mutation.
+    with factory() as session:
+        row = session.get(Conversation, thread_id)
+        assert row is not None
+        row.graph_checkpoint = {"recovery": {"request_id": "new-request", "status": "in_progress"}}
+        old_turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "old-request")
+        )
+        assert old_turn is not None
+        old_turn.execution_status = "interrupted"
+        session.commit()
+
+    with pytest.raises(ExecutionFenceError, match="no longer owns"):
+        assert_turn_execution_fence(factory, principal.user_id, thread_id, "old-request")
+
+
+def test_p521_postgres_revision_nonce_and_proposal_mismatch_is_rejected(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        principal = _principal_for(client, token, session)
+        cart = session.scalar(select(Cart).where(Cart.user_id == principal.user_id))
+        assert cart is not None
+        expected_version = cart.version
+        session.commit()
+        challenge = create_constraint_challenge(session, principal, expected_version, Constraints(max_total=300))
+    with factory() as session:
+        with pytest.raises(DomainError) as mismatch:
+            apply_constraint_revision(
+                session,
+                principal,
+                expected_version,
+                Constraints(max_total=301),
+                challenge["action_nonce"],
+            )
+        assert mismatch.value.code == "ACK_INVALID"
+        session.rollback()
+
+
+def test_p522_postgres_fence_lock_serializes_supersession_and_cart_mutation(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _, dish_id = _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    generation = uuid.uuid4()
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        cart = session.scalar(select(Cart).where(Cart.user_id == member.user_id))
+        assert cart is not None
+        conversation = Conversation(
+            user_id=member.user_id,
+            graph_checkpoint={
+                "recovery": {
+                    "request_id": "fence-request",
+                    "execution_generation": str(generation),
+                    "status": "in_progress",
+                }
+            },
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "fence-request"},
+                request_id="fence-request",
+                request_digest="fence-digest",
+                execution_generation=generation,
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        expected_version = cart.version
+        thread_id = conversation.id
+        genie = Principal(
+            user_id=member.user_id,
+            session_id=member.session_id,
+            jti="fence-genie",
+            channel="genie",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+
+    entered_mutation = Barrier(2)
+    from backend import commerce as commerce_module
+
+    original_profile_context = commerce_module._profile_context
+
+    def synchronized_profile_context(db, user_id, *, lock=False):
+        if lock:
+            entered_mutation.wait(timeout=5)
+        return original_profile_context(db, user_id, lock=lock)
+
+    def mutate_once() -> dict[str, object]:
+        with factory() as session:
+            result = mutate_cart(
+                session,
+                genie.user_id,
+                CartItemInput(
+                    dish_id=dish_id,
+                    quantity=1,
+                    expected_version=expected_version,
+                    request_id="genie:thread:fence-request:cart",
+                ),
+                principal=genie,
+                thread_id=thread_id,
+                execution_generation=generation,
+            )
+            session.commit()
+            return result
+
+    def supersede() -> None:
+        with factory() as session:
+            row = session.scalar(
+                select(Conversation).where(Conversation.id == thread_id).with_for_update()
+            )
+            assert row is not None
+            row.graph_checkpoint = {
+                "recovery": {
+                    "request_id": "new-fence-request",
+                    "execution_generation": str(uuid.uuid4()),
+                    "status": "in_progress",
+                }
+            }
+            old_turn = session.scalar(
+                select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "fence-request")
+            )
+            assert old_turn is not None
+            old_turn.execution_status = "interrupted"
+            session.commit()
+
+    with patch.object(commerce_module, "_profile_context", side_effect=synchronized_profile_context):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            mutation_future = pool.submit(mutate_once)
+            entered_mutation.wait(timeout=5)
+            supersede_future = pool.submit(supersede)
+            mutation = mutation_future.result(timeout=10)
+            supersede_future.result(timeout=10)
+
+    assert mutation["version"] == expected_version + 1
+    with factory() as session:
+        persisted = session.scalar(select(Cart).where(Cart.user_id == genie.user_id))
+        assert persisted is not None and persisted.version == expected_version + 1
+        assert session.scalar(select(CartItem).where(CartItem.cart_id == persisted.id, CartItem.dish_id == dish_id))
+
+
+def test_p522_postgres_unfenced_genie_cannot_mutate_agent_cart(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _, dish_id = _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        genie = Principal(
+            user_id=member.user_id,
+            session_id=member.session_id,
+            jti="unfenced-genie",
+            channel="genie",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        # _principal_for performs a read, which autobegins a transaction on
+        # this SQLAlchemy session.  End it before exercising mutate_cart's
+        # transaction-owned execution-fence check.
+        session.rollback()
+        with pytest.raises(DomainError, match="not bound to an active turn"):
+            mutate_cart(
+                session,
+                genie.user_id,
+                CartItemInput(dish_id=dish_id, quantity=1, expected_version=1, request_id="unfenced-cart"),
+                principal=genie,
+            )
+        session.rollback()
+
+
+def test_p522_postgres_stale_replay_events_cannot_overwrite_new_generation(client: TestClient) -> None:
+    token, _ = _signup_api_user(client, budget=5000)
+    factory = client.app.state.session_factory
+    old_generation = uuid.uuid4()
+    new_generation = uuid.uuid4()
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        conversation = Conversation(
+            user_id=member.user_id,
+            graph_checkpoint={
+                "recovery": {
+                    "request_id": "replay-request",
+                    "execution_generation": str(old_generation),
+                    "status": "in_progress",
+                }
+            },
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "replay-request", "events": [{"kind": "old"}]},
+                request_id="replay-request",
+                request_digest="replay-digest",
+                execution_generation=old_generation,
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        thread_id = conversation.id
+
+    with factory() as session:
+        row = session.scalar(select(Conversation).where(Conversation.id == thread_id).with_for_update())
+        assert row is not None
+        row.graph_checkpoint = {
+            "recovery": {
+                "request_id": "new-request",
+                "execution_generation": str(new_generation),
+                "status": "in_progress",
+            }
+        }
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "replay-request")
+        )
+        assert turn is not None
+        turn.execution_status = "interrupted"
+        turn.sanitized_context = {"request_id": "replay-request", "events": [{"kind": "new"}]}
+        session.commit()
+
+    assert not persist_genie_replay_events(
+        factory,
+        member.user_id,
+        thread_id,
+        "replay-request",
+        old_generation,
+        [{"kind": "stale"}],
+    )
+    with factory() as session:
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "replay-request")
+        )
+        assert turn is not None
+        assert turn.sanitized_context["events"] == [{"kind": "new"}]
+
+
+def test_p522_postgres_stale_cancellation_cannot_finalize_new_reservation(client: TestClient) -> None:
+    token, _ = _signup_api_user(client, budget=5000)
+    factory = client.app.state.session_factory
+    old_generation = uuid.uuid4()
+    new_generation = uuid.uuid4()
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        conversation = Conversation(
+            user_id=member.user_id,
+            graph_checkpoint={
+                "recovery": {
+                    "request_id": "cancel-request",
+                    "execution_generation": str(old_generation),
+                    "status": "in_progress",
+                }
+            },
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "cancel-request"},
+                request_id="cancel-request",
+                request_digest="cancel-digest",
+                execution_generation=old_generation,
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        thread_id = conversation.id
+        user_id = member.user_id
+
+    with factory() as session:
+        row = session.scalar(select(Conversation).where(Conversation.id == thread_id).with_for_update())
+        assert row is not None
+        row.graph_checkpoint = {
+            "recovery": {
+                "request_id": "new-request",
+                "execution_generation": str(new_generation),
+                "status": "in_progress",
+            }
+        }
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "cancel-request")
+        )
+        assert turn is not None
+        session.commit()
+
+    assert not mark_genie_turn_cancelled(factory, user_id, thread_id, "cancel-request", old_generation)
+    with factory() as session:
+        row = session.scalar(select(Conversation).where(Conversation.id == thread_id))
+        assert row is not None
+        assert row.graph_checkpoint["recovery"]["execution_generation"] == str(new_generation)
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "cancel-request")
+        )
+        assert turn is not None
+        assert turn.execution_status == "in_progress"

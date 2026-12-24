@@ -101,3 +101,25 @@ unexpected output/adapter failures.
 ### Production database boundary
 
 FastAPI owns identity, Argon2id password verification and JWT issuance. Supabase supplies PostgreSQL only. The browser and LLM have neither database credentials nor a table API. API requests, MCP calls, simulator transitions and tracking reads all enter the shared commerce service. Use separate SQLAlchemy engines for web, worker and release jobs. Place application objects in the non-exposed twiggy schema and disable the unused Data API. The environment-specific connection budget, migration path and recovery procedure are part of the [database runbook](docs/DATABASE_SCHEMA.md).
+
+### P5 native Genie boundary
+
+`backend/genie_agent.py` is a bounded LangGraph state machine. It uses the
+official Python Streamable HTTP MCP client for every catalogue, cart, preview,
+placement, tracking and cancellation operation; graph nodes never import the
+commerce mutation functions. `Conversation` and `Turn` persist owner-scoped
+checkpoint/history state. A delegated MCP child credential is minted only for
+the current authenticated member request and is never returned to the browser
+or provider. `GenieApproval` records a separate, CSRF-protected browser action
+for a version-bound Genie confirmation before delegated placement is allowed.
+
+### P5.1 hardening boundary
+
+P5.1 keeps the graph on the official Streamable HTTP MCP path and removes the
+local LangGraph fallback. Provider output is validated by `AgentIntent` before
+any tool call; Groq GPT-OSS-120B uses strict structured output when available,
+with one bounded JSON repair and application-side validation. Browser approval
+and decline remain trusted REST actions; the model cannot mint, redeem or
+revoke approval capabilities. Genie turns reserve a durable request row before
+model/MCP work and stream sanitized events through a bounded SSE queue. Cart,
+preview, approval and placement policy remains in `backend/commerce.py`.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, StrictInt, field_validator, model_validator
@@ -15,6 +15,78 @@ CITIES = {"Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"}
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class AgentIntent(StrictModel):
+    """Provider output accepted by the trusted Genie orchestration layer.
+
+    Optional values are explicit ``null``/empty values in the provider schema;
+    this prevents a model from smuggling an undocumented action or constraint.
+    """
+
+    operation: Literal[
+        "search",
+        "add",
+        "set_quantity",
+        "remove",
+        "replace",
+        "checkout",
+        "place",
+        "decline",
+        "track",
+        "cancel",
+        "clarify",
+        "budget_override",
+        "constraint_revision",
+        "order",
+    ] = "clarify"
+    quantity: StrictInt | None = Field(default=None, ge=1, le=99)
+    quantity_operation: Literal["set", "add", "remove"] | None = None
+    query: str | None = Field(default=None, max_length=160)
+    dish_reference: str | None = Field(default=None, max_length=160)
+    restaurant_reference: str | None = Field(default=None, max_length=160)
+    cuisine: str | None = Field(default=None, max_length=80)
+    diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
+    allergens: list[str] = Field(default_factory=list)
+    budget: StrictInt | None = Field(default=None, ge=0)
+    budget_inclusive: bool = False
+    max_eta_minutes: StrictInt | None = Field(default=None, ge=1)
+    min_spice: StrictInt | None = Field(default=None, ge=0, le=5)
+    max_spice: StrictInt | None = Field(default=None, ge=0, le=5)
+    spicy: bool = False
+    less_spicy: bool = False
+    explicit_constraint_revision: bool = False
+    soft_preferences: list[str] = Field(default_factory=list, max_length=8)
+    unresolved_fields: list[str] = Field(default_factory=list, max_length=8)
+    evidence: list[str] = Field(default_factory=list, max_length=16)
+    usual: bool = False
+    browse_only: bool = False
+
+    @field_validator("allergens")
+    @classmethod
+    def valid_agent_allergens(cls, value: list[str]) -> list[str]:
+        normalized = [item.lower().strip().replace(" ", "_").removesuffix("s") for item in value]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("allergen exclusions must not contain duplicates")
+        unknown = set(normalized) - ALLERGENS
+        if unknown:
+            raise ValueError(f"unsupported allergen: {sorted(unknown)[0]}")
+        return normalized
+
+    @model_validator(mode="after")
+    def consistent_agent_intent(self) -> AgentIntent:
+        if self.operation in {"set_quantity", "add", "remove", "replace"} and self.quantity_operation is None:
+            if self.operation == "set_quantity":
+                object.__setattr__(self, "quantity_operation", "set")
+            elif self.operation == "add":
+                object.__setattr__(self, "quantity_operation", "add")
+            elif self.operation == "remove":
+                object.__setattr__(self, "quantity_operation", "remove")
+        if self.min_spice is not None and self.max_spice is not None and self.min_spice > self.max_spice:
+            raise ValueError("minimum spice cannot exceed maximum spice")
+        if self.operation == "replace" and not (self.dish_reference or self.query):
+            raise ValueError("replacement needs a source or target reference")
+        return self
 
 
 class ProfileInput(StrictModel):
@@ -304,6 +376,30 @@ class PlaceOrderRequest(StrictModel):
     confirmation_id: str
     high_value_ack: str | None = None
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class ChatTurnRequest(StrictModel):
+    conversation_id: UUID | None = None
+    text: str = Field(min_length=1, max_length=4000)
+    request_id: str = Field(min_length=1, max_length=128)
+
+
+class GenieApprovalRequest(StrictModel):
+    stage: Literal["normal", "high"] = "normal"
+
+
+class GenieApprovalCommitRequest(StrictModel):
+    stage: Literal["normal", "high"] = "normal"
+    action_nonce: str = Field(min_length=16, max_length=256)
+
+
+class GenieRevisionCommitRequest(StrictModel):
+    """The browser must authorize the exact proposal it displayed."""
+
+    action_nonce: str = Field(min_length=16, max_length=256)
+    expected_version: StrictInt = Field(ge=1)
+    purpose: Literal["default_override", "constraint_revision"]
+    proposal: dict[str, Any]
 
 
 class SearchDishesRequest(StrictModel):

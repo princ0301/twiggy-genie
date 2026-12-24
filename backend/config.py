@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     confirmation_encryption_key: SecretStr = Field(
         default=SecretStr("development-only-confirmation-key-change-me"), alias="CONFIRMATION_ENCRYPTION_KEY"
     )
+    genie_mcp_url: str = Field(default="http://localhost:8000/mcp", alias="GENIE_MCP_URL")
+    genie_provider: str = Field(default="deterministic", alias="GENIE_PROVIDER")
+    genie_model: str = Field(default="deterministic-v1", alias="GENIE_MODEL")
+    genie_api_key: SecretStr | None = Field(default=None, alias="GENIE_API_KEY")
+    genie_api_base_url: str = Field(default="https://api.openai.com/v1", alias="GENIE_API_BASE_URL")
+    genie_request_timeout_seconds: float = Field(default=45.0, ge=1, le=120, alias="GENIE_REQUEST_TIMEOUT_SECONDS")
 
     @field_validator("allowed_origins", mode="before")
     @classmethod
