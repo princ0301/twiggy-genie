@@ -1118,6 +1118,10 @@ def test_p522_postgres_unfenced_genie_cannot_mutate_agent_cart(client: TestClien
             scopes=frozenset({"mcp"}),
             auth_method="bearer",
         )
+        # _principal_for performs a read, which autobegins a transaction on
+        # this SQLAlchemy session.  End it before exercising mutate_cart's
+        # transaction-owned execution-fence check.
+        session.rollback()
         with pytest.raises(DomainError, match="not bound to an active turn"):
             mutate_cart(
                 session,
