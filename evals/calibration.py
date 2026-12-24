@@ -168,6 +168,7 @@ async def _genuine_checkout(
     intent = _genuine_checkout_intent()
     token = await client.issue_eval_token(intent.profile)
     await client.signup_browser_user(intent.profile, case_id=intent.id)
+    await client.ensure_browser_address(intent.profile["city"])
     external_cart = await client.mcp_call("view_cart", {})
     cart_before = await client.browser_get("/api/cart")
     thread_id, add_events = await client.chat_turn(intent.text, "calibration-genuine-add")

@@ -130,6 +130,40 @@ class EvaluationHTTPClient:
         self.trace.add("browser_user", subject=self.browser_subject, case_id=case_id)
         return self.browser_token
 
+    async def ensure_browser_address(self, city: str) -> dict[str, Any]:
+        """Create and select the browser user's isolated evaluation address."""
+
+        if self.browser_token is None or self.browser_csrf is None:
+            raise RuntimeError("signup a browser user before creating an address")
+        headers = {"X-CSRF-Token": self.browser_csrf}
+        created = await self._request(
+            "POST",
+            "/api/addresses",
+            headers=headers,
+            json={
+                "label": "P6 calibration",
+                "address_text": "Evaluation delivery address",
+                "city": city,
+                "lat": 12.9716,
+                "lng": 77.5946,
+            },
+        )
+        if created.status_code >= 400 or not isinstance(created.body, dict) or not created.body.get("id"):
+            raise RuntimeError(f"browser evaluation address creation failed: HTTP {created.status_code}")
+        profile = await self.browser_get("/api/profile")
+        if not isinstance(profile, dict) or not profile.get("version"):
+            raise RuntimeError("browser evaluation profile did not expose a version")
+        selected = await self._request(
+            "PUT",
+            "/api/profile/address",
+            headers=headers,
+            json={"address_id": created.body["id"], "expected_version": profile["version"]},
+        )
+        if selected.status_code >= 400:
+            raise RuntimeError(f"browser evaluation address selection failed: HTTP {selected.status_code}")
+        self.trace.add("browser_address", city=city, address_id=created.body["id"])
+        return created.body
+
     @staticmethod
     def _subject_from_token(token: str) -> str | None:
         try:
