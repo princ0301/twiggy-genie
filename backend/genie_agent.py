@@ -112,8 +112,11 @@ def _word_quantity(text: str) -> int | None:
     if match:
         return int(match.group(1))
     words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
-    match = re.search(r"\b(?:make it|set it to|change it to|for)\s+(one|two|three|four|five)\b", text)
-    return words.get(match.group(1)) if match else None
+    match = re.search(r"\b(?:make it|set it to|change it to|for|order|get|add)\s+(one|two|three|four|five)\b", text)
+    if match:
+        return words[match.group(1)]
+    match = re.search(r"\b(?:order|get|add)\s+(?:me\s+)?(\d{1,2})\b", text)
+    return int(match.group(1)) if match else None
 
 
 def _text_restaurant_reference(text: str) -> str | None:
@@ -129,16 +132,24 @@ def _text_request_reference(text: str) -> str | None:
 
     value = re.sub(r"\s+", " ", text.strip())
     value = re.sub(r"\b(?:from|at)\s+[^,.;!?]+", "", value, flags=re.IGNORECASE)
-    value = re.split(r"\b(?:under|below|less than|within|in)\b|\bno\b|\bwithout\b|\ballergic to\b", value, maxsplit=1, flags=re.IGNORECASE)[0]
+    value = re.split(
+        r"\b(?:under|below|less than|within|in)\b|\b(?:for)\s+(?:one|two|three|\d+)\b|\bno\b|\bwithout\b|\ballergic to\b",
+        value,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
     value = re.sub(
-        r"^(?:please\s+)?(?:order|get|get me|give me|find|search for|show me|i want|can you get me)\s+",
+        r"^(?:please\s+)?(?:order|get|get me|give me|find|search for|show me|i want|can you get me|could you find|could you get me)\s+",
         "",
         value,
         flags=re.IGNORECASE,
     ).strip(" ,")
     if re.match(r"^(?:make it|set it|change it|remove|delete|swap)\b", value, re.IGNORECASE):
         return None
-    if not value or re.fullmatch(r"(?:something|anything|food|an option|options|a dish|a meal)(?:\s+.*)?", value, re.I):
+    value = re.sub(r"\b(?:one|two|three|four|five|very|really|spicy|fiery|hot|mild|nice|good|tasty|great|vegetarian|vegan|jain|eggetarian|non[- ]?veg)\b", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"\b(?:something|anything|food|dish|meal|option|options)\b", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"\s+", " ", value).strip(" ,")
+    if not value:
         return None
     if re.search(r"\b(?:restaurant|restaurants|places|options)\b", value, re.I):
         return None
@@ -157,8 +168,60 @@ def _text_allergens(text: str) -> list[str]:
 
 
 def _text_eta(text: str) -> int | None:
-    match = re.search(r"\b(?:within|in|arrives? in|under)\s+(\d{1,3})\s*(?:minutes?|mins?)\b", text, flags=re.IGNORECASE)
+    match = re.search(r"\b(?:within|in|arrives? in)\s+(\d{1,3})\s*(?:minutes?|mins?)\b", text, flags=re.IGNORECASE)
     return int(match.group(1)) if match else None
+
+
+def _legacy_text_budget(text: str) -> int | None:
+    strict = re.search(
+        r"\b(?:under|below|less than)\s*(?:rs\.?|rupees?|₹)?\s*(\d+)\b(?!\s*(?:minutes?|mins?)\b)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if strict:
+        return max(0, int(strict.group(1)) - 1)
+    inclusive = re.search(
+        r"\b(?:budget|price\s+cap|spend|limit|max(?:imum)?)\D{0,20}(\d+)\b|₹\s*(\d+)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if inclusive:
+        return int(next(group for group in inclusive.groups() if group is not None))
+    return None
+
+
+_REFERENCE_STOPWORDS = {
+    "please", "order", "get", "give", "find", "search", "show", "want", "can", "you", "me", "for",
+    "with", "from", "at", "and", "the", "a", "an", "some", "something", "anything", "dish", "meal",
+    "food", "option", "options", "restaurant", "restaurants", "places",
+}
+
+
+def _reference_compatible(reference: Any, source_text: str) -> bool:
+    tokens = [token for token in re.findall(r"[a-z0-9]+", str(reference).casefold()) if token not in _REFERENCE_STOPWORDS]
+    source = source_text.casefold()
+    return bool(tokens) and all(token in source for token in tokens)
+
+
+# Keep this definition adjacent to the normalization boundary so all callers
+# use the same currency-aware parser, including real U+20B9 input.
+def _text_budget(text: str) -> int | None:
+    currency = chr(0x20B9)
+    strict = re.search(
+        rf"\b(?:under|below|less than)\s*(?:rs\.?|rupees?|{currency}|â‚¹)?\s*(\d+)\b(?!\s*(?:minutes?|mins?)\b)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if strict:
+        return max(0, int(strict.group(1)) - 1)
+    inclusive = re.search(
+        rf"\b(?:budget|price\s+cap|spend|limit|max(?:imum)?)\D{{0,20}}(\d+)\b|(?:{currency}|â‚¹)\s*(\d+)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if inclusive:
+        return int(next(group for group in inclusive.groups() if group is not None))
+    return None
 
 
 def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dict[str, Any] | None = None) -> AgentIntent:
@@ -186,13 +249,16 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
         }
     )
     text_quantity = _word_quantity(source_lower)
-    if text_quantity is not None and (normalized.get("quantity") is None or re.search(r"\b(?:make it|set it to|change it to|for|x)\b", source_lower)):
+    if text_quantity is not None:
         normalized["quantity"] = text_quantity
     text_eta = _text_eta(source_text)
     if text_eta is not None:
         normalized["max_eta_minutes"] = text_eta
-    budget_from_text = normalized.get("budget") is None
-    if budget_from_text:
+    text_budget = _text_budget(source_text)
+    budget_from_text = text_budget is not None
+    if text_budget is not None:
+        normalized["budget"] = text_budget
+    if budget_from_text and text_budget is None and _text_eta(source_text) is None:
         budget_match = re.search(r"\b(?:under|below|less than)\s*[₹]?\s*(\d+)\b", source_text, flags=re.IGNORECASE)
         if budget_match:
             normalized["budget"] = max(0, int(budget_match.group(1)) - 1)
@@ -202,10 +268,21 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
     if restaurant_reference:
         normalized["restaurant_reference"] = restaurant_reference
     request_reference = _text_request_reference(source_text)
-    if request_reference and not normalized.get("dish_reference"):
-        normalized["dish_reference"] = request_reference
-    if request_reference and not normalized.get("query"):
-        normalized["query"] = request_reference
+    provider_reference = normalized.get("dish_reference") or normalized.get("query")
+    if request_reference:
+        chosen_reference = (
+            str(provider_reference).strip()
+            if provider_reference and _reference_compatible(provider_reference, source_text)
+            else request_reference
+        )
+        normalized["dish_reference"] = chosen_reference
+        normalized["query"] = chosen_reference
+    elif provider_reference and (
+        not _reference_compatible(provider_reference, source_text)
+        or (normalized.get("cuisine") and str(provider_reference).casefold() == str(normalized["cuisine"]).casefold())
+    ):
+        normalized["dish_reference"] = None
+        normalized["query"] = None
     if not normalized.get("cuisine"):
         cuisine_match = re.search(
             r"\b(chinese|north indian|south indian|biryani|dessert|healthy|italian|mexican)\b",
@@ -214,7 +291,7 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
         if cuisine_match:
             normalized["cuisine"] = cuisine_match.group(1)
     strict_budget = re.search(r"\b(?:under|below|less than)\s*[₹]?\s*(\d+)\b", source_text, flags=re.IGNORECASE)
-    if (
+    if False and (
         isinstance(normalized.get("budget"), int)
         and not budget_from_text
         and strict_budget
@@ -232,6 +309,17 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
         normalized["dish_reference"] = request_reference
     if normalized.get("restaurant_reference") and restaurant_reference:
         normalized["restaurant_reference"] = restaurant_reference
+    unresolved = set(normalized.get("unresolved_fields", []))
+    if provider_reference or request_reference:
+        unresolved.discard("dish_reference")
+        unresolved.discard("query")
+    if restaurant_reference:
+        unresolved.discard("restaurant_reference")
+    if text_quantity is not None:
+        unresolved.discard("quantity")
+    if text_budget is not None:
+        unresolved.discard("budget")
+    normalized["unresolved_fields"] = sorted(unresolved)
     # A constrained request can be actionable even when the provider calls
     # it ``clarify`` (for example, "something spicy under 300"). Preserve any
     # unresolved fields so the agent can still ask for genuinely missing
@@ -247,37 +335,71 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
         or normalized.get("max_eta_minutes") is not None
         or normalized.get("spicy")
     )
-    if actionable and normalized.get("operation") == "clarify":
+    if actionable and normalized.get("operation") == "clarify" and not normalized.get("unresolved_fields"):
         normalized["operation"] = "add"
-    if profile:
-        profile_diet = str(profile.get("diet", "")).lower()
-        requested_diet = str(normalized.get("diet") or "").lower()
-        if requested_diet and profile_diet and requested_diet != profile_diet:
-            normalized["operation"] = "clarify"
-            normalized["unresolved_fields"] = sorted(set(normalized.get("unresolved_fields", []) + ["profile_diet_conflict"]))
     return AgentIntent.model_validate(normalized)
 
 
 def _explicit_policy_conflict(text: str, intent: dict[str, Any], profile: dict[str, Any]) -> str | None:
     lower = text.casefold()
     diet = str(profile.get("diet", "")).casefold()
-    nonveg_terms = re.findall(r"\b(?:chicken|mutton|fish|meat|non[- ]?veg)\b", lower)
+    def mentioned(term: str) -> bool:
+        return bool(re.search(rf"\b{re.escape(term)}\b", lower)) and not bool(
+            re.search(rf"\b(?:no|without|avoid|not|allergic\s+to)\s+(?:\w+\s+)?{re.escape(term)}\b", lower)
+        )
+
+    nonveg_terms = [term for term in ("chicken", "mutton", "fish", "meat", "nonveg") if mentioned(term)]
     if diet in {"veg", "jain"} and nonveg_terms:
         diet_label = "vegetarian" if diet == "veg" else "Jain"
         return f"{', '.join(nonveg_terms)} conflicts with your {diet_label} dietary profile"
-    if diet == "jain" and re.search(r"\b(?:onion|garlic)\b", lower):
+    if diet == "jain" and (mentioned("onion") or mentioned("garlic")):
         return "onion or garlic conflicts with your Jain dietary profile"
-    requested_diet = str(intent.get("diet") or "").casefold()
-    if requested_diet and diet and requested_diet != diet:
-        return f"the requested {requested_diet} diet conflicts with your {diet} profile"
+    # Diet labels are intersected by commerce policy; string inequality alone
+    # is not a conflict because a non-veg profile may request a veg dish.
     exclusions = {str(item).casefold() for item in profile.get("allergens", [])}
+    ingredient_aliases = {
+        "peanut": ("peanut", "peanuts", "groundnut"),
+        "tree_nut": ("cashew", "almond", "walnut", "pistachio", "nut"),
+        "dairy": ("milk", "cheese", "paneer", "dairy"),
+        "egg": ("egg", "eggs"),
+        "gluten": ("wheat", "bread", "gluten"),
+        "soy": ("soy", "tofu"),
+        "shellfish": ("prawn", "shrimp", "crab", "shellfish"),
+    }
     for allergen in exclusions:
-        aliases = {allergen, allergen.replace("_", " "), f"{allergen}s"}
-        if any(re.search(rf"\b{re.escape(alias)}\b", lower) for alias in aliases) and not re.search(
-            rf"\b(?:no|without|allergic to)\s+(?:\w+\s+)?(?:{'|'.join(re.escape(alias) for alias in aliases)})\b",
-            lower,
-        ):
+        aliases = ingredient_aliases.get(allergen, (allergen, allergen.replace("_", " ")))
+        if any(mentioned(alias) for alias in aliases):
             return f"the requested {allergen.replace('_', ' ')} conflicts with your allergy profile"
+    return None
+
+
+def _catalogue_policy_conflict(dish: dict[str, Any], profile: dict[str, Any]) -> str | None:
+    """Validate a selected catalogue record before any cart mutation."""
+
+    diet = str(profile.get("diet", "nonveg")).casefold()
+    veg_type = str(dish.get("veg_type", "nonveg")).casefold()
+    if diet in {"veg", "jain"} and veg_type != "veg":
+        return f"{dish.get('name', 'that dish')} is not compatible with your {diet} diet"
+    if diet == "jain" and not bool(dish.get("jain_friendly", False)):
+        return f"{dish.get('name', 'that dish')} is not Jain-friendly"
+    family = {
+        "peanuts": "peanut",
+        "groundnut": "peanut",
+        "cashew": "tree_nut",
+        "almond": "tree_nut",
+        "walnut": "tree_nut",
+        "pistachio": "tree_nut",
+        "nuts": "tree_nut",
+        "milk": "dairy",
+        "cheese": "dairy",
+        "paneer": "dairy",
+        "eggs": "egg",
+    }
+    excluded = {family.get(str(item).casefold(), str(item).casefold()) for item in profile.get("allergens", [])}
+    present = {family.get(str(item).casefold(), str(item).casefold()) for item in dish.get("allergens", [])}
+    conflict = sorted(excluded & present)
+    if conflict:
+        return f"{dish.get('name', 'that dish')} contains your excluded allergen {conflict[0]}"
     return None
 
 
@@ -752,6 +874,12 @@ class GenieAgent:
                 )
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                 return current
+            unresolved_fields = [str(field) for field in intent.get("unresolved_fields", [])]
+            if unresolved_fields:
+                readable = ", ".join(field.replace("_", " ") for field in unresolved_fields)
+                current["result_text"] = f"Before I act, please clarify {readable}; I will not guess or change your cart."
+                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                return current
             has_request_reference = bool(
                 intent.get("query") or intent.get("dish_reference") or intent.get("cuisine") or intent.get("usual")
             )
@@ -1061,7 +1189,30 @@ class GenieAgent:
                                         "constraints": constraints,
                                     },
                                 )
-                                search = {"items": menu.get("items", []), "cart_version": None}
+                                menu_items = menu.get("items", [])
+                                menu_ids = {str(item.get("id")) for item in menu_items if isinstance(item, dict)}
+                                projected = await client.call(
+                                    session,
+                                    "search_dishes",
+                                    {
+                                        "quantity": intent.get("quantity") or 1,
+                                        "filters": {
+                                            "query": intent.get("query") or intent.get("dish_reference"),
+                                            "cuisine": intent.get("cuisine"),
+                                            "constraints": constraints,
+                                        },
+                                    },
+                                )
+                                projected_items = [
+                                    item
+                                    for item in projected.get("items", [])
+                                    if (
+                                        str((item.get("dish", item) if isinstance(item, dict) else {}).get("id")) in menu_ids
+                                        and str((item.get("dish", item) if isinstance(item, dict) else {}).get("restaurant_id"))
+                                        == str(exact_restaurant["id"])
+                                    )
+                                ]
+                                search = {"items": projected_items, "cart_version": projected.get("cart_version")}
                             else:
                                 search_query = intent.get("query")
                                 search = await client.call(session, "search_dishes", {"quantity": intent.get("quantity") or 1, "filters": {"query": search_query, "cuisine": intent.get("cuisine"), "constraints": constraints}})
@@ -1085,11 +1236,19 @@ class GenieAgent:
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             chosen = candidates[0].get("dish", candidates[0])
-                            add_event(
-                                current,
-                                "assistant_recommendation",
-                                {"source": "agent_discovery", "items": [chosen], "text": None},
-                            )
+                            catalogue_conflict = _catalogue_policy_conflict(chosen, self.profile)
+                            if catalogue_conflict:
+                                current["result_text"] = (
+                                    f"I did not add that dish: {catalogue_conflict}. "
+                                    "I can search verified alternatives if you want."
+                                )
+                                add_event(
+                                    current,
+                                    "assistant_recommendation",
+                                    {"source": "agent_discovery", "items": [], "text": current["result_text"]},
+                                )
+                                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                return current
                             args = {"dish_id": chosen["id"], "quantity": intent.get("quantity") or 1, "operation": "add", "expected_version": search.get("cart_version"), "request_id": mutation_request_id(current["thread_id"], current["request_id"]), "constraints": constraints}
                         try:
                             cart = await client.call(session, "add_to_cart", args)
@@ -1117,6 +1276,16 @@ class GenieAgent:
                         preferred_id = args.get("replacement_dish_id") or args.get("dish_id")
                         current["checkpoint"]["last_dish_id"] = next((item.get("dish_id") for item in cart.get("items", []) if item.get("dish_id") == preferred_id), None)
                         current["checkpoint"]["active_constraints"] = constraints
+                        if not mutate_existing:
+                            add_event(
+                                current,
+                                "assistant_recommendation",
+                                {
+                                    "source": "agent_discovery",
+                                    "items": [chosen],
+                                    "text": f"I selected {chosen.get('name', 'that dish')} because it matched your request.",
+                                },
+                            )
                         add_event(current, "cart_update", _safe_cart(cart))
                         current["result_text"] = "I updated your cart. Say checkout when you want me to prepare a preview."
                         add_event(current, "assistant_text_delta", {"text": current["result_text"]})

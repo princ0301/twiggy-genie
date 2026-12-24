@@ -10,6 +10,7 @@ from backend.genie_agent import (
     ExecutionFenceError,
     GenieAgent,
     MCPToolClient,
+    _explicit_policy_conflict,
     _normalize_intent,
     mutation_request_id,
 )
@@ -117,6 +118,53 @@ def test_profile_allergen_exclusion_is_not_misclassified_as_a_conflict() -> None
     assert safe.allergens == ["peanut"]
 
 
+def test_grounding_keeps_dish_quantity_and_constraints_separate_from_provider_noise() -> None:
+    intent = _normalize_intent(
+        {
+            "operation": "add",
+            "query": "unrelated salad",
+            "dish_reference": "unrelated salad",
+            "quantity": 1,
+            "budget": 999,
+        },
+        "Please order two spicy Chinese noodles under ₹300, within 30 minutes",
+    )
+    assert intent.query == "Chinese noodles"
+    assert intent.dish_reference == "Chinese noodles"
+    assert intent.quantity == 2
+    assert intent.cuisine == "chinese"
+    assert intent.budget == 299
+    assert intent.max_eta_minutes == 30
+    assert intent.spicy is True
+
+
+def test_eta_is_not_interpreted_as_a_budget() -> None:
+    intent = _normalize_intent(
+        {"operation": "add", "query": "paneer", "budget": 999},
+        "Get paneer within 30 minutes",
+    )
+    assert intent.max_eta_minutes == 30
+    assert intent.budget == 999
+
+
+def test_policy_conflicts_are_negation_aware_and_catalogue_grounded() -> None:
+    profile = {"diet": "veg", "allergens": ["peanut"]}
+    assert _explicit_policy_conflict("order something with no peanuts", {}, profile) is None
+    assert _explicit_policy_conflict("I am allergic to peanuts, find a safe dish", {}, profile) is None
+    assert _explicit_policy_conflict("order peanut curry", {}, profile) is not None
+    assert _explicit_policy_conflict("order chicken", {}, profile) is not None
+    assert _explicit_policy_conflict("order a vegetarian dish", {}, {"diet": "nonveg", "allergens": []}) is None
+
+
+def test_material_unresolved_reference_never_becomes_add() -> None:
+    intent = _normalize_intent(
+        {"operation": "clarify", "allergens": [], "budget": 299, "unresolved_fields": ["dish_reference"]},
+        "Could you find something fiery below 300 rupees?",
+    )
+    assert intent.operation == "clarify"
+    assert intent.unresolved_fields == ["dish_reference"]
+
+
 def test_named_restaurant_routes_through_restaurant_and_menu_mcp_calls(monkeypatch) -> None:
     calls: list[tuple[str, dict]] = []
 
@@ -162,6 +210,25 @@ def test_named_restaurant_routes_through_restaurant_and_menu_mcp_calls(monkeypat
                     },
                     isError=False,
                 )
+            if name == "search_dishes":
+                return SimpleNamespace(
+                    structuredContent={
+                        "items": [
+                            {
+                                "dish": {
+                                    "id": "D7",
+                                    "name": "Paneer Tikka",
+                                    "restaurant_id": "R7",
+                                    "veg_type": "veg",
+                                    "jain_friendly": True,
+                                    "allergens": [],
+                                }
+                            }
+                        ],
+                        "cart_version": 1,
+                    },
+                    isError=False,
+                )
             if name == "add_to_cart":
                 return SimpleNamespace(
                     structuredContent={
@@ -194,9 +261,13 @@ def test_named_restaurant_routes_through_restaurant_and_menu_mcp_calls(monkeypat
         )
     )
     names = [name for name, _ in calls]
-    assert names[:3] == ["search_restaurants", "get_menu", "add_to_cart"]
+    assert names[:4] == ["search_restaurants", "get_menu", "search_dishes", "add_to_cart"]
     assert calls[1][1]["query"] == "paneer tikka"
-    assert any(event["kind"] == "assistant_recommendation" for event in result["events"])
+    assert calls[2][1]["quantity"] == 1
+    assert calls[3][1]["expected_version"] == 1
+    recommendations = [event for event in result["events"] if event["kind"] == "assistant_recommendation"]
+    assert recommendations and recommendations[-1]["data"]["items"][0]["id"] == "D7"
+    assert recommendations[-1]["data"]["text"]
 
 
 def test_cart_mutation_key_is_stable_across_interrupted_turn_retries() -> None:

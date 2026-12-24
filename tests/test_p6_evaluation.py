@@ -86,7 +86,7 @@ def test_normalizer_generalizes_paraphrases_without_erasing_unresolved_fields() 
         {"operation": "add", "allergens": [], "unresolved_fields": []},
         "Please order from Royal Point 3",
     )
-    assert paraphrase.operation == "add"
+    assert paraphrase.operation == "clarify"
     assert paraphrase.unresolved_fields == ["dish_reference"]
     assert named.restaurant_reference == "Royal Point 3"
 

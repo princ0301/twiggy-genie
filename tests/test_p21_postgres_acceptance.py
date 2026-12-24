@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import uuid
@@ -35,7 +36,7 @@ from backend.commerce import (
     preview_order,
 )
 from backend.config import Settings, get_settings
-from backend.genie_agent import ExecutionFenceError
+from backend.genie_agent import ExecutionFenceError, GenieAgent
 from backend.models import (
     SCHEMA,
     Address,
@@ -294,6 +295,59 @@ def _signup_api_user(client: TestClient, *, budget: int | None) -> tuple[str, di
     )
     assert selected.status_code == 200
     return token, headers
+
+
+@pytest.mark.skipif(
+    not os.getenv("P6_C21_AGENT_MCP_URL"),
+    reason=(
+        "P6_C21_AGENT_MCP_URL must point at the isolated HTTP MCP deployment "
+        "for the real agent-to-MCP qualification"
+    ),
+)
+def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(client: TestClient) -> None:
+    """Exercise two Genie turns against the isolated Postgres-backed MCP service.
+
+    The deployment URL is deliberately explicit: this test must never silently
+    fall back to a mocked transport or a production/Supabase database.
+    """
+
+    token, headers = _signup_api_user(client, budget=5000)
+    mcp_token_response = client.post("/api/auth/mcp-token", headers=headers, json={"channel": "genie"})
+    assert mcp_token_response.status_code == 200
+    profile = client.get("/api/profile", headers=headers).json()
+    settings = client.app.dependency_overrides[get_settings]()
+    settings.genie_mcp_url = os.environ["P6_C21_AGENT_MCP_URL"]
+    agent = GenieAgent(
+        settings,
+        token=mcp_token_response.json()["token"],
+        profile={**profile, "user_id": profile["user_id"], "allergens": profile.get("allergens", [])},
+        checkpoint={"phase": "discovering"},
+        emit=lambda *_: None,
+    )
+    thread_id = f"p621-{uuid.uuid4()}"
+    first = asyncio.run(
+        agent.run(
+            thread_id=thread_id,
+            turn_sequence=1,
+            text="order paneer",
+            request_id=f"p621-first-{uuid.uuid4()}",
+            history=[],
+        )
+    )
+    agent.checkpoint = first["checkpoint"]
+    second = asyncio.run(
+        agent.run(
+            thread_id=thread_id,
+            turn_sequence=2,
+            text="make it two",
+            request_id=f"p621-second-{uuid.uuid4()}",
+            history=[{"role": "user", "content": "order paneer"}],
+        )
+    )
+    cart = client.get("/api/cart", headers=headers)
+    assert cart.status_code == 200
+    assert sum(int(item["quantity"]) for item in cart.json()["items"]) == 2
+    assert any(event["kind"] == "cart_update" for event in first["events"] + second["events"])
 
 
 def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple[str, str]:
