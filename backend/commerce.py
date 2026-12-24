@@ -396,6 +396,8 @@ def assert_atomic_execution_fence(
     principal: Principal,
     thread_id: uuid.UUID | str | None,
     execution_generation: uuid.UUID | str | None,
+    *,
+    allow_browser_placement_exemption: bool = False,
 ) -> None:
     """Validate turn ownership while holding the conversation row lock.
 
@@ -411,10 +413,12 @@ def assert_atomic_execution_fence(
         thread_id = session.execution_thread_id if session else None
         execution_generation = session.execution_generation if session else None
     if thread_id is None or execution_generation is None:
-        # Browser-approved placement receives a short-lived delegated Genie
-        # token outside a running turn. It is still gated by GenieApproval in
-        # place_order; only turn-bound credentials require this fence.
-        return
+        if allow_browser_placement_exemption:
+            # Browser-approved placement receives a short-lived delegated
+            # Genie token outside a running turn. The caller must still pass
+            # the exact GenieApproval checks below in place_order.
+            return
+        raise DomainError("TURN_SUPERSEDED", "This Genie credential is not bound to an active turn.", 409)
     try:
         conversation_id = uuid.UUID(str(thread_id))
         generation = uuid.UUID(str(execution_generation))
@@ -1445,7 +1449,13 @@ def place_order(
     ack = None
     with db.begin():
         # Global lock order: profile -> cart -> receipt -> confirmation -> order.
-        assert_atomic_execution_fence(db, principal, thread_id, execution_generation)
+        assert_atomic_execution_fence(
+            db,
+            principal,
+            thread_id,
+            execution_generation,
+            allow_browser_placement_exemption=True,
+        )
         if principal.channel == "genie":
             delegated_preview = db.scalar(
                 select(Confirmation).where(

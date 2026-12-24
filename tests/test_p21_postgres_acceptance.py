@@ -16,7 +16,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.api import assert_turn_execution_fence, create_app
+from backend.api import (
+    assert_turn_execution_fence,
+    create_app,
+    mark_genie_turn_cancelled,
+    persist_genie_replay_events,
+)
 from backend.auth import Principal, decode_token
 from backend.commerce import (
     DomainError,
@@ -1097,3 +1102,160 @@ def test_p522_postgres_fence_lock_serializes_supersession_and_cart_mutation(clie
         persisted = session.scalar(select(Cart).where(Cart.user_id == genie.user_id))
         assert persisted is not None and persisted.version == expected_version + 1
         assert session.scalar(select(CartItem).where(CartItem.cart_id == persisted.id, CartItem.dish_id == dish_id))
+
+
+def test_p522_postgres_unfenced_genie_cannot_mutate_agent_cart(client: TestClient) -> None:
+    token, headers = _signup_api_user(client, budget=5000)
+    _, dish_id = _add_seed_dish_to_cart(client, headers)
+    factory = client.app.state.session_factory
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        genie = Principal(
+            user_id=member.user_id,
+            session_id=member.session_id,
+            jti="unfenced-genie",
+            channel="genie",
+            scopes=frozenset({"mcp"}),
+            auth_method="bearer",
+        )
+        with pytest.raises(DomainError, match="not bound to an active turn"):
+            mutate_cart(
+                session,
+                genie.user_id,
+                CartItemInput(dish_id=dish_id, quantity=1, expected_version=1, request_id="unfenced-cart"),
+                principal=genie,
+            )
+        session.rollback()
+
+
+def test_p522_postgres_stale_replay_events_cannot_overwrite_new_generation(client: TestClient) -> None:
+    token, _ = _signup_api_user(client, budget=5000)
+    factory = client.app.state.session_factory
+    old_generation = uuid.uuid4()
+    new_generation = uuid.uuid4()
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        conversation = Conversation(
+            user_id=member.user_id,
+            graph_checkpoint={
+                "recovery": {
+                    "request_id": "replay-request",
+                    "execution_generation": str(old_generation),
+                    "status": "in_progress",
+                }
+            },
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "replay-request", "events": [{"kind": "old"}]},
+                request_id="replay-request",
+                request_digest="replay-digest",
+                execution_generation=old_generation,
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        thread_id = conversation.id
+
+    with factory() as session:
+        row = session.scalar(select(Conversation).where(Conversation.id == thread_id).with_for_update())
+        assert row is not None
+        row.graph_checkpoint = {
+            "recovery": {
+                "request_id": "new-request",
+                "execution_generation": str(new_generation),
+                "status": "in_progress",
+            }
+        }
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "replay-request")
+        )
+        assert turn is not None
+        turn.execution_status = "interrupted"
+        turn.sanitized_context = {"request_id": "replay-request", "events": [{"kind": "new"}]}
+        session.commit()
+
+    assert not persist_genie_replay_events(
+        factory,
+        member.user_id,
+        thread_id,
+        "replay-request",
+        old_generation,
+        [{"kind": "stale"}],
+    )
+    with factory() as session:
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "replay-request")
+        )
+        assert turn is not None
+        assert turn.sanitized_context["events"] == [{"kind": "new"}]
+
+
+def test_p522_postgres_stale_cancellation_cannot_finalize_new_reservation(client: TestClient) -> None:
+    token, _ = _signup_api_user(client, budget=5000)
+    factory = client.app.state.session_factory
+    old_generation = uuid.uuid4()
+    new_generation = uuid.uuid4()
+    with factory() as session:
+        member = _principal_for(client, token, session)
+        conversation = Conversation(
+            user_id=member.user_id,
+            graph_checkpoint={
+                "recovery": {
+                    "request_id": "cancel-request",
+                    "execution_generation": str(old_generation),
+                    "status": "in_progress",
+                }
+            },
+            version=2,
+        )
+        session.add(conversation)
+        session.flush()
+        session.add(
+            Turn(
+                conversation_id=conversation.id,
+                sequence=1,
+                role="user",
+                sanitized_context={"request_id": "cancel-request"},
+                request_id="cancel-request",
+                request_digest="cancel-digest",
+                execution_generation=old_generation,
+                execution_status="in_progress",
+            )
+        )
+        session.commit()
+        thread_id = conversation.id
+        user_id = member.user_id
+
+    with factory() as session:
+        row = session.scalar(select(Conversation).where(Conversation.id == thread_id).with_for_update())
+        assert row is not None
+        row.graph_checkpoint = {
+            "recovery": {
+                "request_id": "new-request",
+                "execution_generation": str(new_generation),
+                "status": "in_progress",
+            }
+        }
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "cancel-request")
+        )
+        assert turn is not None
+        session.commit()
+
+    assert not mark_genie_turn_cancelled(factory, user_id, thread_id, "cancel-request", old_generation)
+    with factory() as session:
+        row = session.scalar(select(Conversation).where(Conversation.id == thread_id))
+        assert row is not None
+        assert row.graph_checkpoint["recovery"]["execution_generation"] == str(new_generation)
+        turn = session.scalar(
+            select(Turn).where(Turn.conversation_id == thread_id, Turn.request_id == "cancel-request")
+        )
+        assert turn is not None
+        assert turn.execution_status == "in_progress"

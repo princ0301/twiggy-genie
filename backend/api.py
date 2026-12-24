@@ -147,6 +147,109 @@ def assert_turn_execution_fence(
         session.close()
 
 
+def persist_genie_replay_events(
+    factory: sessionmaker,
+    user_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    request_id: str,
+    execution_generation: uuid.UUID | str,
+    snapshot: list[dict[str, Any]],
+) -> bool:
+    """Persist replay events only while this exact turn still owns the fence."""
+
+    replay_session: Session = factory()
+    try:
+        with replay_session.begin():
+            conversation = replay_session.scalar(
+                select(Conversation)
+                .where(Conversation.id == thread_id, Conversation.user_id == user_id)
+                .with_for_update()
+            )
+            if conversation is None:
+                return False
+            recovery = (conversation.graph_checkpoint or {}).get("recovery", {})
+            if (
+                recovery.get("request_id") != request_id
+                or recovery.get("execution_generation") != str(execution_generation)
+                or recovery.get("status") != "in_progress"
+            ):
+                return False
+            replay_turn = replay_session.scalar(
+                select(Turn)
+                .where(
+                    Turn.conversation_id == thread_id,
+                    Turn.request_id == request_id,
+                    Turn.execution_generation == uuid.UUID(str(execution_generation)),
+                    Turn.role == "user",
+                    Turn.execution_status == "in_progress",
+                )
+                .with_for_update()
+            )
+            if replay_turn is None:
+                return False
+            replay_turn.sanitized_context = {
+                **replay_turn.sanitized_context,
+                "events": list(snapshot),
+            }
+            return True
+    finally:
+        replay_session.close()
+
+
+def mark_genie_turn_cancelled(
+    factory: sessionmaker,
+    user_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    request_id: str,
+    execution_generation: uuid.UUID | str,
+) -> bool:
+    """Finalize cancellation only for the still-owned execution generation."""
+
+    recovery_session: Session = factory()
+    try:
+        with recovery_session.begin():
+            conversation = recovery_session.scalar(
+                select(Conversation)
+                .where(Conversation.id == thread_id, Conversation.user_id == user_id)
+                .with_for_update()
+            )
+            if conversation is None:
+                return False
+            recovery = (conversation.graph_checkpoint or {}).get("recovery", {})
+            turn = recovery_session.scalar(
+                select(Turn)
+                .where(
+                    Turn.conversation_id == thread_id,
+                    Turn.request_id == request_id,
+                    Turn.execution_generation == uuid.UUID(str(execution_generation)),
+                    Turn.role == "user",
+                    Turn.execution_status == "in_progress",
+                )
+                .with_for_update()
+            )
+            if (
+                recovery.get("request_id") != request_id
+                or recovery.get("execution_generation") != str(execution_generation)
+                or recovery.get("status") != "in_progress"
+                or turn is None
+            ):
+                return False
+            turn.execution_status = "interrupted"
+            turn.failure_code = "TURN_CANCELLED"
+            turn.completed_at = datetime.now(UTC)
+            checkpoint = dict(conversation.graph_checkpoint or {})
+            checkpoint["recovery"] = {
+                "request_id": request_id,
+                "execution_generation": str(execution_generation),
+                "status": "interrupted",
+                "at": datetime.now(UTC).isoformat(),
+            }
+            conversation.graph_checkpoint = checkpoint
+            return True
+    finally:
+        recovery_session.close()
+
+
 class BodyLimitMiddleware:
     """Bound selected request bodies before FastAPI parses them."""
 
@@ -1020,22 +1123,14 @@ def create_app(
                 events: list[dict[str, Any]] = [{"kind": "turn_start", "data": {"turn_id": str(uuid.uuid4())}}]
 
                 def persist_replayable_events(snapshot: list[dict[str, Any]]) -> None:
-                    replay_session: Session = factory()
-                    try:
-                        with replay_session.begin():
-                            replay_turn = replay_session.scalar(
-                                select(Turn).where(
-                                    Turn.conversation_id == thread_id,
-                                    Turn.request_id == payload.request_id,
-                                )
-                            )
-                            if replay_turn is not None:
-                                replay_turn.sanitized_context = {
-                                    **replay_turn.sanitized_context,
-                                    "events": list(snapshot),
-                                }
-                    finally:
-                        replay_session.close()
+                    persist_genie_replay_events(
+                        factory,
+                        principal.user_id,
+                        thread_id,
+                        payload.request_id,
+                        execution_generation,
+                        snapshot,
+                    )
 
                 def sse(event: dict[str, Any], sequence: int) -> str:
                     body = {"version": 1, "thread_id": str(thread_id), "seq": sequence, "kind": event["kind"], "data": event.get("data", {})}
@@ -1133,30 +1228,13 @@ def create_app(
                     execution_status = "interrupted"
                     if task is not None and not task.done():
                         task.cancel()
-                    recovery_session: Session = factory()
-                    try:
-                        with recovery_session.begin():
-                            recovery_conversation = _thread(recovery_session, principal.user_id, thread_id, lock=True)
-                            recovery_turn = recovery_session.scalar(
-                                select(Turn).where(
-                                    Turn.conversation_id == recovery_conversation.id,
-                                    Turn.request_id == payload.request_id,
-                                )
-                            )
-                            if recovery_turn is not None:
-                                recovery_turn.execution_status = "interrupted"
-                                recovery_turn.failure_code = "TURN_CANCELLED"
-                                recovery_turn.completed_at = datetime.now(UTC)
-                            checkpoint = dict(recovery_conversation.graph_checkpoint or {})
-                            checkpoint["recovery"] = {
-                                "request_id": payload.request_id,
-                                "execution_generation": str(execution_generation),
-                                "status": "interrupted",
-                                "at": datetime.now(UTC).isoformat(),
-                            }
-                            recovery_conversation.graph_checkpoint = checkpoint
-                    finally:
-                        recovery_session.close()
+                    mark_genie_turn_cancelled(
+                        factory,
+                        principal.user_id,
+                        thread_id,
+                        payload.request_id,
+                        execution_generation,
+                    )
                     raise
                 except Exception:
                     execution_status = "failed"
