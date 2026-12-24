@@ -1,6 +1,9 @@
 # P6-A.1 — Evaluation Validity Corrections
 
-Status: implementation complete; PR #5 remains open and unmerged pending hosted CI.
+Status: implementation complete; PR #5 remains open and unmerged.
+
+Implementation commit: `2c01dbf32840ad2bb54229dc8a2a6ffa77e27981`.
+Hosted CI run: [51536461726](https://github.com/princ0301/twiggy-genie/actions/runs/51536461726) — passed (backend, frontend, hosted browser commerce smoke, and the P6-A.1 HTTP/MCP/PostgreSQL evaluator step).
 
 ## Scope and corrections
 
@@ -74,8 +77,10 @@ all 40, produced 0 errors and 40 explicit
 `deterministic_infrastructure_only` failures (0% raw and feasibility-aware
 success), demonstrating that an unexecuted provider cannot pass.
 
-Full backend, guarded PostgreSQL acceptance, migration verification and
-frontend checks are required in hosted CI. No destructive test is executed
+Hosted CI result: backend migration verification, lint, mypy, full backend
+tests without unexpected skips, restricted-role tests, frontend lint/typecheck/
+build, browser acceptance, and the isolated P6-A.1 HTTP/MCP/PostgreSQL
+evaluator all passed in run 51536461726. No destructive test is executed
 against Supabase and no live-model/P6-B run is part of this change.
 
 ## Remaining blockers and limitations
@@ -86,5 +91,4 @@ against Supabase and no live-model/P6-B run is part of this change.
   than silently passing.
 - Cases requiring controlled multi-session concurrency or public MCP Inspector
   qualification remain separate release gates.
-- Hosted CI URL and final commit SHA will be appended after the pushed commit
-  completes.
+- PR #5 is intentionally not merged; P6-B has not started.
