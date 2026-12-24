@@ -2,8 +2,8 @@
 
 Status: implementation complete; PR #5 remains open and unmerged.
 
-Implementation commit: `2c01dbf32840ad2bb54229dc8a2a6ffa77e27981`.
-Hosted CI run: [51536461726](https://github.com/princ0301/twiggy-genie/actions/runs/51536461726) — passed (backend, frontend, hosted browser commerce smoke, and the P6-A.1 HTTP/MCP/PostgreSQL evaluator step).
+Implementation commit: `a9ae9638befcb0f95de574b2890ce892ffdf5568`.
+Hosted CI run: [51536854001](https://github.com/princ0301/twiggy-genie/actions/runs/51536854001) — passed (backend, frontend, hosted browser commerce smoke, and the P6-A.1 HTTP/MCP/PostgreSQL evaluator step).
 
 ## Scope and corrections
 
