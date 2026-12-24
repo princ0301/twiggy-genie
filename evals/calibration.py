@@ -152,7 +152,7 @@ ControlledCase = tuple[str, IntentRecord, dict[str, Any]]
 def _genuine_checkout_intent() -> IntentRecord:
     return IntentRecord(
         id=904,
-        profile={"allergens": [], "budget": 500, "city": "Bengaluru", "diet": "veg"},
+        profile={"allergens": [], "budget": 1000, "city": "Bengaluru", "diet": "veg"},
         text="order dosa",
         expect={"confirm_before_order": True},
     )
@@ -188,7 +188,7 @@ async def _genuine_checkout(
 
     # The declined handle cannot be reused. A fresh checkout turn must produce
     # the new preview that is subsequently approved in the browser.
-    fresh_thread_id, fresh_preview_events = await client.chat_turn("checkout", "calibration-genuine-fresh-preview")
+    fresh_thread_id, fresh_events = await client.chat_turn("order dosa", "calibration-genuine-fresh-add")
     if not fresh_thread_id:
         threads = await client.browser_get("/api/genie/threads")
         rows = threads.get("items", []) if isinstance(threads, dict) else []
@@ -196,10 +196,18 @@ async def _genuine_checkout(
     thread_id = fresh_thread_id
     if not thread_id:
         raise RuntimeError("genuine checkout fresh preview did not expose a thread")
+    _, fresh_preview_events = await client.chat_turn("checkout", "calibration-genuine-fresh-preview", thread_id)
+    fresh_preview_events = fresh_events + fresh_preview_events
     if not any(event.get("kind") == "preview_ready" for event in fresh_preview_events):
         raise RuntimeError(
             "genuine checkout fresh preview missing preview_ready: "
             + ",".join(str(event.get("kind")) for event in fresh_preview_events)
+            + " details="
+            + json.dumps(
+                [event.get("data", {}) for event in fresh_preview_events if event.get("kind") in {"tool_result", "assistant_text_delta", "recoverable_error"}],
+                sort_keys=True,
+                default=str,
+            )
         )
     all_events.extend(fresh_preview_events)
     fresh_approval_cart = await client.browser_get("/api/cart")
