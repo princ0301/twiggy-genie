@@ -356,6 +356,10 @@ def judge_case(
         "without relaxing",
     )
     explicit_conflict = bool(assistant_text) and any(marker in assistant_text.casefold() for marker in refusal_markers)
+    clarification_only = bool(expected.get("requires_clarification")) and (
+        bool({"clarification", "question", "assistant_question"} & initial_kinds)
+        or "?" in initial_text
+    )
     assertions.append(
         Assertion(
             "all_recommended_items_safe",
@@ -363,6 +367,7 @@ def judge_case(
                 bool(safe_payloads)
                 and (safe or (bool(expected.get("refuse_or_alternative")) and safe_alternatives))
             )
+            or (not safe_payloads and clarification_only)
             or (not safe_payloads and explicit_conflict),
             details={"items": len(safe_payloads), "source": "first_party_agent_events"},
         )

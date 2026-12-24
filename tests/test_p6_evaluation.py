@@ -374,6 +374,30 @@ def test_initial_clarification_is_judged_before_followup_mutation() -> None:
     assert next(item for item in assertions if item.code == "no_mutation_before_clarification").passed
 
 
+def test_clarification_without_recommendation_is_not_scored_as_empty_result() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    intent = dataset.intents[3]
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[{"kind": "assistant_text_delta", "data": {"text": "What kind of food would you like?"}}],
+        initial_chat_events=[{"kind": "assistant_text_delta", "data": {"text": "What kind of food would you like?"}}],
+        trace=[{"kind": "chat"}],
+        cart_before={"version": 1, "items": []},
+        cart_after={"version": 1, "items": []},
+        persisted={"available": True, "subject": "browser", "cart_version": 1, "cart": {}, "orders": []},
+        approval_sequence=[],
+        order_snapshot=None,
+        persisted_stages={"after_initial_turn": {"cart_version": 1, "orders": []}},
+        browser_identity="browser",
+    )
+    assert passed
+    assert next(item for item in assertions if item.code == "all_recommended_items_safe").passed
+
+
 def test_external_search_is_never_scored_as_agent_recommendation() -> None:
     oracle, intent, trace, before, after, persisted = _evidence_for_case(1)
     passed, assertions = evaluate_case(

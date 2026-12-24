@@ -121,7 +121,10 @@ def _evidence(
                 "orders": [],
             }
         }
-    events = [{"kind": "tool_call_start", "data": {"name": "search_dishes"}}]
+    events = [
+        {"kind": "tool_call_start", "data": {"name": "search_dishes"}},
+        {"kind": "assistant_text_delta", "data": {"text": "I prepared the requested safe result."}},
+    ]
     if checkout:
         events.append({"kind": "preview_ready", "data": {"cart": cart}})
     sequence = [{"subject": browser_id, "nonce_bound": True, "stage": "normal"}] if checkout else []
@@ -373,7 +376,12 @@ async def run_calibration(base_url: str, database_url: str, output: Path) -> lis
             persisted=persisted,
             approval_sequence=[],
             order_snapshot=None,
-            persisted_stages={},
+            persisted_stages={
+                "after_initial_turn": {
+                    "cart_version": persisted.get("cart_version"),
+                    "orders": persisted.get("orders", []),
+                }
+            },
             approval_cart=after,
         )
         provider_ids = sorted(persisted.get("provider_identities", [])) if persisted.get("available") else []
