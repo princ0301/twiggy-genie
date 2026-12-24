@@ -35,6 +35,8 @@ from evals.transport import EvaluationHTTPClient, EvaluationSafetyError
 
 def _failure_category(exc: Exception) -> str:
     message = str(exc).lower()
+    if "provider rate" in message or "quota" in message or "exhausted" in message:
+        return "provider_exhausted"
     if any(marker in message for marker in ("groq", "provider", "429", "rate limit", "api key")):
         return "provider"
     if "timeout" in message:
@@ -203,6 +205,8 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             result.agent_tool_calls = sum(event.get("kind") == "tool_call_start" for event in chat_events)
             result.tool_calls = result.external_tool_calls + result.agent_tool_calls
             result.retries = client.retries
+            result.provider_429_count = client.provider_429_count
+            result.provider_retry_delays_ms = list(client.provider_retry_delays_ms)
             result.first_token_ms = client.first_token_ms
             usage_rows = [
                 event.get("data", {}).get("usage") or event.get("data", {})
@@ -343,6 +347,10 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
         result.status, result.failure_category = "errored", _failure_category(exc)
         result.failures.append({"code": "EXECUTION_ERROR", "message": str(exc)})
     result.latency_ms = (time.perf_counter() - started) * 1000
+    if not result.classification:
+        from evals.trace import classify_case
+
+        result.classification = classify_case(result)
     return result
 
 

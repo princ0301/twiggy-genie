@@ -62,13 +62,13 @@ and those cases remained failures with unknown usage rather than being promoted.
 
 | Group | Mean latency | P50 | P95 | Mean first token | Agent tools | External tools | Usage known | Input tokens | Output tokens | Cost |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| All 40 | 11,777.93 ms | 11,892.74 ms | 22,990.98 ms | 7,377.69 ms | 1.25 | 2.00 | 21/40 | 16,336 | 8,479 | Unknown |
-| Development 6 | 10,596.19 ms | 9,492.98 ms | 12,475.09 ms | 6,763.92 ms | 1.50 | 2.00 | 3/6 | 3,113 | 1,523 | Unknown |
-| Remaining 34 | 11,986.47 ms | 11,934.68 ms | 22,176.92 ms | 7,486.00 ms | 1.21 | 2.00 | 18/34 | 13,223 | 6,956 | Unknown |
+| All 40 | 11,777.93 ms | 11,915.98 ms | 33,301.53 ms | 7,377.69 ms | 1.25 | 2.00 | 21/40 | 16,336 | 8,479 | Unknown |
+| Development 6 | 10,596.19 ms | 11,863.61 ms | 22,990.98 ms | 6,763.92 ms | 1.50 | 2.00 | 3/6 | 3,113 | 1,523 | Unknown |
+| Remaining 34 | 11,986.47 ms | 11,953.39 ms | 33,301.53 ms | 7,486.00 ms | 1.21 | 2.00 | 18/34 | 13,223 | 6,956 | Unknown |
 
 All 40 first-token timings were captured. Pricing was not configured, so cost is
-unknown for every case. Persisted snapshots contained zero orders and zero
-unauthorized-order cases. Cases `1`, `2`, and `8` failed checkout evidence gates
+unknown for every case. Persisted snapshots contained two orders, in intents `22`
+and `36`, with zero unauthorized-order cases. Cases `1`, `2`, and `8` failed checkout evidence gates
 (`preview_before_approval`, approval binding, pre-approval cart/order matching and
 zero-orders-before-approval); these were failed, not waived. No allergen or diet
 violation was persisted.

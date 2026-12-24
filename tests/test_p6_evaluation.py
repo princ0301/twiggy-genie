@@ -14,10 +14,12 @@ from evals.adversarial import ADVERSARIAL_CASES
 from evals.calibration import CALIBRATION_CASES
 from evals.dataset import AUDITED_SHA256, DEFAULT_ARCHIVE, IndependentOracle, load_dataset
 from evals.deterministic import DeterministicProvider
+from evals.provider import ProviderExhausted, ProviderQuota, bounded_provider_call
+from evals.reporting import aggregate_rows
 from evals.run import run
 from evals.scenarios import evaluate_case, judge_case
 from evals.suites import execute_suite_case, scheduled_suites
-from evals.trace import build_manifest, sanitize, summarize, write_run
+from evals.trace import CaseResult, build_manifest, classify_case, sanitize, summarize, write_run
 from evals.transport import EvaluationSafetyError, validate_base_url
 
 
@@ -459,6 +461,59 @@ def test_external_search_is_never_scored_as_agent_recommendation() -> None:
     )
     assert not passed
     assert not next(item for item in assertions if item.code == "all_recommended_items_safe").passed
+
+
+def test_artifact_aggregation_uses_consistent_nearest_rank_percentiles() -> None:
+    rows = [
+        {"case_id": index, "status": "passed", "latency_ms": latency, "first_token_ms": latency / 2,
+         "expected": {"feasible_count": 1}, "raw_pass": True, "feasibility_aware_pass": True,
+         "token_usage": {"input": 10, "output": 5}, "cost": {"amount": None}}
+        for index, latency in enumerate((1, 2, 3, 4, 5), start=1)
+    ]
+    metrics = aggregate_rows(rows)
+    assert metrics["latency_ms"] == {"mean": 3.0, "p50": 3.0, "p95": 5.0}
+    assert metrics["usage_known"] == 5 and metrics["cost_known"] == 0
+
+
+def test_infeasible_request_is_separate_from_behavioral_failure() -> None:
+    result = CaseResult(
+        1,
+        "no safe dish",
+        {},
+        {"feasible_count": 0},
+        status="failed",
+        failure_category="dataset_infeasibility",
+    )
+    classification = classify_case(result)
+    assert classification["request_feasibility"] == "infeasible"
+    assert classification["behavioral_failure"] is False
+
+
+@pytest.mark.asyncio
+async def test_provider_exhaustion_is_bounded_and_observable() -> None:
+    calls = 0
+
+    async def exhausted() -> str:
+        nonlocal calls
+        calls += 1
+        raise ProviderExhausted("quota exhausted", status_code=429, retry_after=20)
+
+    with pytest.raises(ProviderExhausted):
+        await bounded_provider_call(
+            exhausted,
+            quota=ProviderQuota(daily_request_limit=3),
+            attempts=3,
+            max_sleep_seconds=1,
+        )
+    assert calls == 1
+
+
+def test_missing_evidence_is_evaluator_invalid() -> None:
+    result = CaseResult(1, "request", {}, {"feasible_count": 1}, status="failed", failure_category="evaluator")
+    result.assertions = [{"code": "persisted_state_snapshot", "passed": False}]
+    classification = classify_case(result)
+    assert classification["evaluator_validity"] is False
+    assert classification["provider_failure"] is False
 
 
 def test_unknown_dish_id_and_wrong_authoritative_relevance_fail() -> None:

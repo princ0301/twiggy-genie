@@ -141,9 +141,24 @@ def _order_matches_cart(order: dict[str, Any], cart_snapshot: dict[str, Any] | N
 
 
 def _agent_payloads(chat_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collect first-party recommendations and mutations, not search candidates.
+
+    ``tool_result`` events are catalogue/search evidence only.  A dish becomes an
+    agent recommendation when it appears in a recommendation/preview/cart event;
+    a cart mutation is authoritative only when it appears in ``cart_update`` or a
+    preview event.  This prevents internal candidate lists from being scored as
+    recommendations.
+    """
+
     payloads: list[dict[str, Any]] = []
     for event in chat_events:
-        if event.get("kind") not in {"preview_ready", "cart_update", "tool_result"}:
+        if event.get("kind") not in {
+            "preview_ready",
+            "cart_preview",
+            "cart_update",
+            "assistant_recommendation",
+            "recommendation",
+        }:
             continue
         data = event.get("data")
         if not isinstance(data, dict):

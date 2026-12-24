@@ -15,11 +15,23 @@ from urllib.parse import urlsplit
 import httpx
 
 from evals.persistence import verify_read_only_database
+from evals.provider import ProviderExhausted, ProviderQuota, classify_http, reset_seconds
 from evals.trace import Trace, fingerprint, sanitize
 
 
 class EvaluationSafetyError(RuntimeError):
     """Raised before a runner can contact an unsafe or production database host."""
+
+
+def _optional_int_env(name: str) -> int | None:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return None
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise EvaluationSafetyError(f"{name} must be an integer") from exc
+    return parsed if parsed > 0 else None
 
 
 def validate_base_url(base_url: str, *, allow_remote: bool = False) -> None:
@@ -52,6 +64,14 @@ class EvaluationHTTPClient:
         self.trace = Trace()
         self.tool_calls = 0
         self.retries = 0
+        self.provider_429_count = 0
+        self.provider_retry_delays_ms: list[float] = []
+        self.provider_quota = ProviderQuota(
+            daily_request_limit=_optional_int_env("EVAL_PROVIDER_DAILY_REQUEST_LIMIT"),
+            daily_token_limit=_optional_int_env("EVAL_PROVIDER_DAILY_TOKEN_LIMIT"),
+        )
+        self.provider_max_retries = max(0, int(os.getenv("EVAL_PROVIDER_MAX_RETRIES", "2")))
+        self.provider_max_sleep_seconds = max(0.0, float(os.getenv("EVAL_PROVIDER_MAX_SLEEP_SECONDS", "5")))
         self.first_token_ms: float | None = None
         self._client = httpx.AsyncClient(base_url=self.base_url, timeout=timeout, trust_env=False)
         self.eval_token: str | None = None
@@ -90,8 +110,44 @@ class EvaluationHTTPClient:
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> HTTPResult:
         started = time.perf_counter()
-        response = await self._client.request(method, path, **kwargs)
+        response: httpx.Response | None = None
+        for attempt in range(self.provider_max_retries + 1):
+            response = await self._client.request(method, path, **kwargs)
+            classification = classify_http(response.status_code, response.headers)
+            if classification is None or attempt >= self.provider_max_retries:
+                break
+            delay = reset_seconds(response.headers)
+            if delay is None:
+                delay = min(self.provider_max_sleep_seconds, 0.25 * (2**attempt))
+            self.retries += 1
+            if response.status_code == 429:
+                self.provider_429_count += 1
+            self.provider_retry_delays_ms.append(delay * 1000)
+            self.trace.add(
+                "provider_retry",
+                path=path,
+                status=response.status_code,
+                classification=classification,
+                attempt=attempt + 1,
+                retry_after_seconds=delay,
+            )
+            if delay > self.provider_max_sleep_seconds:
+                break
+            await asyncio.sleep(delay)
+        assert response is not None
         elapsed = (time.perf_counter() - started) * 1000
+        if response.status_code == 429:
+            retry_after = reset_seconds(response.headers)
+            self.trace.add(
+                "provider_exhausted",
+                path=path,
+                status=429,
+                retry_after_seconds=retry_after,
+                elapsed_ms=round(elapsed),
+            )
+            raise ProviderExhausted(
+                "provider rate limit retry budget exhausted", status_code=429, retry_after=retry_after
+            )
         try:
             body: Any = response.json()
         except ValueError:
@@ -253,34 +309,65 @@ class EvaluationHTTPClient:
             raise RuntimeError("signup a browser user before chat")
         headers = {"X-CSRF-Token": self.browser_csrf or ""}
         started = time.perf_counter()
-        async with self._client.stream(
-            "POST",
-            "/api/chat/turns",
-            headers=headers,
-            json={"conversation_id": conversation_id, "text": text, "request_id": request_id},
-        ) as streamed:
-            status_code = streamed.status_code
-            content_type = streamed.headers.get("content-type", "")
+        status_code = 0
+        content_type = ""
+        response_body = ""
+        for attempt in range(self.provider_max_retries + 1):
+            try:
+                self.provider_quota.reserve()
+            except ProviderExhausted as exc:
+                self.trace.add("provider_exhausted", reason=str(exc), request_id=request_id)
+                raise
             lines: list[str] = []
-            async for line in streamed.aiter_lines():
-                lines.append(line)
-                if self.first_token_ms is None and line.startswith("data:"):
-                    try:
-                        first_event = json.loads(line[5:].strip())
-                    except json.JSONDecodeError:
-                        first_event = {}
-                    if first_event.get("kind") in {
-                        "delta",
-                        "text",
-                        "assistant",
-                        "assistant_text_delta",
-                        "message",
-                    } or first_event.get("event") in {"delta", "text", "assistant"}:
-                        self.first_token_ms = (time.perf_counter() - started) * 1000
-            response_body = "\n".join(lines)
+            async with self._client.stream(
+                "POST",
+                "/api/chat/turns",
+                headers=headers,
+                json={"conversation_id": conversation_id, "text": text, "request_id": request_id},
+            ) as streamed:
+                status_code = streamed.status_code
+                content_type = streamed.headers.get("content-type", "")
+                if status_code == 429 and attempt < self.provider_max_retries:
+                    delay = reset_seconds(streamed.headers)
+                    if delay is None:
+                        delay = min(self.provider_max_sleep_seconds, 0.25 * (2**attempt))
+                    self.provider_429_count += 1
+                    self.retries += 1
+                    self.provider_retry_delays_ms.append(delay * 1000)
+                    self.trace.add(
+                        "provider_retry",
+                        path="/api/chat/turns",
+                        status=429,
+                        classification="provider_rate_limited",
+                        attempt=attempt + 1,
+                        retry_after_seconds=delay,
+                    )
+                    if delay > self.provider_max_sleep_seconds:
+                        raise ProviderExhausted(
+                            "provider rate limit reset exceeds bounded retry window",
+                            status_code=429,
+                            retry_after=delay,
+                        )
+                    await asyncio.sleep(delay)
+                    continue
+                async for line in streamed.aiter_lines():
+                    lines.append(line)
+                    if self.first_token_ms is None and line.startswith("data:"):
+                        try:
+                            first_event = json.loads(line[5:].strip())
+                        except json.JSONDecodeError:
+                            first_event = {}
+                        if first_event.get("kind") in {
+                            "delta", "text", "assistant", "assistant_text_delta", "message"
+                        } or first_event.get("event") in {"delta", "text", "assistant"}:
+                            self.first_token_ms = (time.perf_counter() - started) * 1000
+                response_body = "\n".join(lines)
+            break
         elapsed = (time.perf_counter() - started) * 1000
         if status_code >= 400:
             self.trace.add("chat_error", status=status_code, body=response_body, elapsed_ms=round(elapsed))
+            if status_code == 429:
+                raise ProviderExhausted("provider rate limited chat turn", status_code=429)
             raise RuntimeError(f"chat turn failed: HTTP {status_code}")
         events: list[dict[str, Any]] = []
         if content_type.startswith("text/event-stream"):

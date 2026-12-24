@@ -42,6 +42,22 @@ case definitions are in `evals/adversarial.py` and `evals/suites.py`, with
 separate denominators from the source intents. Live GPT/Groq qualification is
 not run by P6-A and remains the P6-B gate.
 
+Summaries are generated from the JSONL case records by one aggregation path. The
+summary includes orthogonal dimensions for request feasibility, behavioral
+failure, safety violations, provider failure and evaluator validity; a provider
+outage is never relabeled as an agent success. Candidate rows returned by search
+tools are transport evidence only. Recommendation evidence comes from first-party
+assistant recommendation, preview or cart-mutation events.
+
+Provider scheduling is quota-aware. Set `EVAL_PROVIDER_DAILY_REQUEST_LIMIT` and
+`EVAL_PROVIDER_DAILY_TOKEN_LIMIT` when a provider schedule is known; set
+`EVAL_PROVIDER_MAX_RETRIES` and `EVAL_PROVIDER_MAX_SLEEP_SECONDS` to bound retry
+work. HTTP 429 and provider reset headers are recorded and classified as provider
+failure when the bounded retry budget is exhausted. Set
+`EVAL_INPUT_PRICE_PER_1K`, `EVAL_OUTPUT_PRICE_PER_1K` and `EVAL_PRICE_CURRENCY`
+only from a documented provider price schedule. If they are unset, cost remains
+explicitly unknown.
+
 For evaluator-correctness qualification, use `--deterministic-http --browser`
 with `GENIE_PROVIDER=deterministic` and an isolated `EVAL_DATABASE_URL`. The
 runner verifies database identity before execution. External MCP searches are
