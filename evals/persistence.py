@@ -73,6 +73,7 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
         with engine.connect() as connection:
             with connection.begin():
                 connection.execute(text("SET TRANSACTION READ ONLY"))
+                database_name = connection.execute(text("SELECT current_database()")).scalar_one()
                 session = Session(bind=connection, expire_on_commit=False)
                 try:
                     user = session.get(User, user_id)
@@ -134,6 +135,7 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         )
                     return {
                         "available": True,
+                        "database_name": database_name,
                         "user_kind": user.kind if user else None,
                         "cart_id": str(cart.id) if cart else None,
                         "cart_version": cart.version if cart else None,

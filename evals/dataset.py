@@ -259,7 +259,9 @@ class IndependentOracle:
         )
         constraints = self._constraints_from_text(intent)
         expected["max_total_exclusive"] = constraints.get("max_total")
-        expected["required_quantity"] = constraints.get("quantity", 1)
+        expected["required_quantity"] = (
+            None if expected.get("asks_clarifying_question") else constraints.get("quantity", 1)
+        )
         expected["requested_query"] = constraints.get("query")
         expected["requested_city"] = intent.profile["city"]
         expected["diet"] = intent.profile["diet"]

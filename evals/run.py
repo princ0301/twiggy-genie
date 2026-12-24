@@ -284,7 +284,7 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                 )
                 if not provider_ok:
                     result.status = "failed"
-                    result.failure_category = "provider_identity"
+                    result.failure_category = "provider_identity_unobservable"
                     result.raw_pass = False
                     result.feasibility_aware_pass = False
             if result.status == "failed":
