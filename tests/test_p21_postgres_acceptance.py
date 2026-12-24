@@ -297,12 +297,13 @@ def _signup_api_user(client: TestClient, *, budget: int | None) -> tuple[str, di
     return token, headers
 
 
-@pytest.mark.skipif(
-    not os.getenv("P6_C21_AGENT_MCP_URL"),
+@pytest.mark.xfail(
+    condition=not os.getenv("P6_C21_AGENT_MCP_URL"),
     reason=(
         "P6_C21_AGENT_MCP_URL must point at the isolated HTTP MCP deployment "
         "for the real agent-to-MCP qualification"
     ),
+    strict=False,
 )
 def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(client: TestClient) -> None:
     """Exercise two Genie turns against the isolated Postgres-backed MCP service.
