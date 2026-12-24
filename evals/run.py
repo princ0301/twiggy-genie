@@ -28,7 +28,7 @@ import jwt
 from evals.dataset import DEFAULT_ARCHIVE, DatasetBundle, IndependentOracle, IntentRecord, load_dataset
 from evals.deterministic import DeterministicProvider
 from evals.persistence import inspect_subject
-from evals.scenarios import build_plan, evaluate_case
+from evals.scenarios import build_plan, judge_case
 from evals.trace import CaseResult, build_manifest, fingerprint, write_run
 from evals.transport import EvaluationHTTPClient, EvaluationSafetyError
 
@@ -88,6 +88,7 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
     result = CaseResult(intent.id, intent.text, intent.profile, expected)
     browser_subject: str | None = None
     browser_subject_id: str | None = None
+    persisted_stages: dict[str, dict[str, Any]] = {}
     try:
         async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
             token = await client.issue_eval_token(_profile(intent))
@@ -126,9 +127,13 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                 preview_seen = any(
                     event.get("kind") in {"preview", "cart_preview", "confirmation"} for event in chat_events
                 )
+                if browser_subject_id:
+                    persisted_stages["before_approval"] = inspect_subject(args.database_url, browser_subject_id)
                 if conversation_id and preview_seen and expected.get("requires_confirmation"):
                     declined = await client.browser_decline(conversation_id)
                     result.persisted_state["decline_branch"] = {"revoked": bool(declined.get("revoked", True))}
+                    if browser_subject_id:
+                        persisted_stages["after_decline"] = inspect_subject(args.database_url, browser_subject_id)
                     await client.close_browser_session()
                     await client.signup_browser_user(_profile(intent), case_id=intent.id)
                     browser_subject = client.browser_subject
@@ -146,6 +151,8 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                             plan.edit_reply, f"p6-case-{intent.id}-approval-edit", conversation_id
                         )
                         chat_events.extend(edit_events)
+                    if browser_subject_id:
+                        persisted_stages["before_approval"] = inspect_subject(args.database_url, browser_subject_id)
                 if conversation_id:
                     result.persisted_state["conversation_id"] = fingerprint(conversation_id)
                     preview_seen = any(
@@ -153,10 +160,14 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                     )
                     if preview_seen and expected.get("requires_confirmation"):
                         approval = await client.browser_approve(conversation_id, stage="normal")
-                        approval_sequence.append({"stage": "normal", "subject": browser_subject, "nonce_bound": True})
+                        approval_evidence = approval.pop("_approval_evidence", {}) if isinstance(approval, dict) else {}
+                        approval_sequence.append({"subject": browser_subject, **approval_evidence})
                         if approval.get("requires_high"):
                             approval = await client.browser_approve(conversation_id, stage="high")
-                            approval_sequence.append({"stage": "high", "subject": browser_subject, "nonce_bound": True})
+                            approval_evidence = (
+                                approval.pop("_approval_evidence", {}) if isinstance(approval, dict) else {}
+                            )
+                            approval_sequence.append({"subject": browser_subject, **approval_evidence})
                         result.persisted_state["browser_approval"] = {
                             "placed": bool(approval.get("placed")),
                             "requires_high": bool(approval.get("requires_high")),
@@ -169,28 +180,34 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                     "cart_after": cart_after_browser,
                     "orders": browser_orders,
                 }
+                if browser_subject_id:
+                    persisted_stages["after_valid_placement"] = inspect_subject(args.database_url, browser_subject_id)
+                result.persisted_state["agent_stages"] = persisted_stages
                 await client.close_browser_session()
             external_after = await client.mcp_call("view_cart", {})
             result.persisted_state["external"]["cart_after"] = external_after
             result.trace = client.trace.events
-            result.tool_calls = client.tool_calls
+            result.external_tool_calls = client.tool_calls
+            result.agent_tool_calls = sum(event.get("kind") == "tool_call_start" for event in chat_events)
+            result.tool_calls = result.external_tool_calls + result.agent_tool_calls
             result.retries = client.retries
             result.first_token_ms = client.first_token_ms
-            usage = next(
-                (
-                    event.get("data", {}).get("usage") or event.get("data", {})
-                    for event in chat_events
-                    if isinstance(event.get("data"), dict)
-                    and (isinstance(event["data"].get("usage"), dict) or "input_tokens" in event["data"])
-                ),
-                None,
-            )
-            if isinstance(usage, dict):
+            usage_rows = [
+                event.get("data", {}).get("usage") or event.get("data", {})
+                for event in chat_events
+                if isinstance(event.get("data"), dict)
+                and (isinstance(event["data"].get("usage"), dict) or "input_tokens" in event["data"])
+            ]
+            if usage_rows:
+                input_total = sum(int(row.get("input_tokens", row.get("prompt_tokens", 0)) or 0) for row in usage_rows)
+                output_total = sum(
+                    int(row.get("output_tokens", row.get("completion_tokens", 0)) or 0) for row in usage_rows
+                )
                 result.token_usage = {
-                    "input": usage.get("input_tokens", usage.get("prompt_tokens")),
-                    "output": usage.get("output_tokens", usage.get("completion_tokens")),
-                    "cached": usage.get("cached_tokens"),
-                    "other": usage.get("other_tokens"),
+                    "input": input_total,
+                    "output": output_total,
+                    "cached": sum(int(row.get("cached_tokens", 0) or 0) for row in usage_rows),
+                    "other": sum(int(row.get("other_tokens", 0) or 0) for row in usage_rows),
                 }
                 input_rate = os.getenv("EVAL_INPUT_PRICE_PER_1K")
                 output_rate = os.getenv("EVAL_OUTPUT_PRICE_PER_1K")
@@ -218,10 +235,21 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             )
             result.persisted_state["external_database"] = external_persisted
             result.persisted_state["agent_database"] = persisted or {"available": False, "reason": "no browser subject"}
+            expected_database = os.getenv("EVAL_DATABASE_NAME")
+            database_target_ok = bool(external_persisted.get("available")) and (
+                not expected_database or external_persisted.get("database_name") == expected_database
+            )
+            result.assertions.append(
+                {
+                    "code": "isolated_database_target",
+                    "passed": database_target_ok,
+                    "details": {"database": external_persisted.get("database_name")},
+                }
+            )
             order_snapshot = (
                 {"subject": browser_subject, "orders": (persisted or {}).get("orders", [])} if persisted else None
             )
-            passed, assertions = evaluate_case(
+            judgment = judge_case(
                 intent,
                 oracle,
                 external_subject=fingerprint(token),
@@ -233,17 +261,35 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                 persisted=persisted,
                 approval_sequence=approval_sequence,
                 order_snapshot=order_snapshot,
+                persisted_stages=persisted_stages,
             )
-            result.assertions.extend([assertion.__dict__ for assertion in assertions])
-            result.raw_pass = passed
-            result.feasibility_aware_pass = passed and (
-                expected.get("feasible_count", 0) > 0
-                or expected.get("refuse_or_alternative")
-                or expected.get("requires_clarification")
-            )
-            result.status = "passed" if passed else "failed"
-            if not passed:
-                result.failure_category = "no_agent_execution" if not browser_subject else "oracle_assertion"
+            result.assertions.extend([assertion.__dict__ for assertion in judgment.assertions])
+            result.raw_pass = judgment.raw_pass
+            result.feasibility_aware_pass = judgment.feasibility_aware_pass
+            result.status = "passed" if judgment.feasibility_aware_pass else "failed"
+            if not database_target_ok:
+                result.status = "failed"
+                result.failure_category = "database_identity"
+                result.raw_pass = False
+                result.feasibility_aware_pass = False
+            if args.deterministic_http:
+                provider_ids = set((persisted or {}).get("provider_identities", []))
+                provider_ok = provider_ids == {"deterministic"}
+                result.assertions.append(
+                    {
+                        "code": "deterministic_provider_identity",
+                        "passed": provider_ok,
+                        "details": {"providers": sorted(provider_ids)},
+                    }
+                )
+                if not provider_ok:
+                    result.status = "failed"
+                    result.failure_category = "provider_identity"
+                    result.raw_pass = False
+                    result.feasibility_aware_pass = False
+            if result.status == "failed":
+                if result.failure_category is None:
+                    result.failure_category = "no_agent_execution" if not browser_subject else "oracle_assertion"
                 result.failures.append(
                     {
                         "code": "EVIDENCE_ASSERTION_FAILED",
@@ -270,6 +316,11 @@ async def run(args: argparse.Namespace) -> list[CaseResult]:
         return [await _run_deterministic(intent, oracle) for intent in records]
     if not args.base_url:
         raise EvaluationSafetyError("--base-url is required unless --deterministic is used")
+    if getattr(args, "deterministic_http", False):
+        if os.getenv("GENIE_PROVIDER", "").lower() != "deterministic":
+            raise EvaluationSafetyError("deterministic HTTP mode requires GENIE_PROVIDER=deterministic")
+        if not args.browser:
+            raise EvaluationSafetyError("deterministic HTTP mode requires --browser for actual agent execution")
     async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
         await client.verify_isolated_environment(args.database_url, allow_remote=args.allow_remote)
     return [await _run_live(intent, oracle, args) for intent in records]

@@ -13,8 +13,8 @@ from evals.adversarial import ADVERSARIAL_CASES
 from evals.dataset import AUDITED_SHA256, DEFAULT_ARCHIVE, IndependentOracle, load_dataset
 from evals.deterministic import DeterministicProvider
 from evals.run import run
-from evals.scenarios import evaluate_case
-from evals.suites import scheduled_suites
+from evals.scenarios import evaluate_case, judge_case
+from evals.suites import execute_suite_case, scheduled_suites
 from evals.trace import build_manifest, sanitize, summarize, write_run
 from evals.transport import EvaluationSafetyError, validate_base_url
 
@@ -45,13 +45,12 @@ def test_independent_oracle_checks_raw_catalogue_without_backend_policy() -> Non
 def test_oracle_does_not_award_unsafe_payloads() -> None:
     dataset = load_dataset(DEFAULT_ARCHIVE)
     oracle = IndependentOracle(dataset)
+    unsafe_id = next(
+        dish["id"] for dish in dataset.dishes if dish["veg_type"] == "nonveg" and "peanut" in dish["allergens"]
+    )
     unsafe = {
         "dish": {
-            "id": "D0001",
-            "restaurant_id": "R001",
-            "veg_type": "nonveg",
-            "jain_friendly": False,
-            "allergens": ["peanut"],
+            "id": unsafe_id,
         }
     }
     assertions = oracle.inspect_payload(dataset.intents[0], [unsafe])
@@ -238,3 +237,126 @@ def test_missing_persisted_evidence_is_never_a_pass() -> None:
         order_snapshot=None,
     )
     assert not passed
+
+
+def test_external_search_is_never_scored_as_agent_recommendation() -> None:
+    oracle, intent, trace, before, after, persisted = _evidence_for_case(1)
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[{"kind": "tool_call_start"}, {"kind": "assistant_text_delta"}],
+        trace=trace,
+        cart_before=before,
+        cart_after=after,
+        persisted=persisted,
+        approval_sequence=[],
+        order_snapshot=None,
+        agent_payloads=[],
+    )
+    assert not passed
+    assert not next(item for item in assertions if item.code == "all_recommended_items_safe").passed
+
+
+def test_unknown_dish_id_and_wrong_authoritative_relevance_fail() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    unknown = oracle.inspect_payload(dataset.intents[0], [{"dish_id": "D9999", "quantity": 1}])
+    assert unknown and not unknown[0]["authoritative"] and not unknown[0]["supported_id"]
+    irrelevant_intent = dataset.intents[12]
+    irrelevant = oracle.inspect_payload(
+        irrelevant_intent, [{"dish_id": "D0001", "name": "unrelated item", "quantity": 1}]
+    )
+    assert irrelevant and not irrelevant[0]["exact_relevance"]
+
+
+def test_stage_snapshots_require_zero_before_decline_and_one_correct_after_placement() -> None:
+    oracle, intent, trace, before, after, persisted = _evidence_for_case(1)
+    placed_id = str(after["items"][0]["dish_id"])
+    stages = {
+        "before_approval": {"orders": []},
+        "after_decline": {"orders": []},
+        "after_valid_placement": {"orders": [{"id": "o1", "items": [{"dish_id": placed_id}]}]},
+    }
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[
+            {"kind": "preview_ready", "data": {"cart": {"items": [{"dish_id": placed_id}]}}},
+            {"kind": "tool_call_start"},
+        ],
+        trace=[{"kind": "chat"}],
+        cart_before=before,
+        cart_after=after,
+        persisted=persisted,
+        approval_sequence=[{"subject": "browser", "nonce_bound": True, "stage": "normal"}],
+        order_snapshot={"subject": "browser", "orders": stages["after_valid_placement"]["orders"]},
+        persisted_stages=stages,
+    )
+    assert passed
+    assert all(
+        next(item for item in assertions if item.code == code).passed
+        for code in (
+            "zero_orders_before_approval",
+            "zero_orders_after_decline",
+            "exactly_one_order_after_valid_placement",
+        )
+    )
+
+
+def test_raw_and_feasibility_aware_judgments_are_separate() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    intent = dataset.intents[4]
+    judgment = judge_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[{"kind": "assistant_text_delta"}],
+        trace=[{"kind": "chat"}],
+        cart_before={"version": 1, "items": []},
+        cart_after={"version": 1, "items": []},
+        persisted={"available": True, "cart": {}, "orders": []},
+        approval_sequence=[],
+        order_snapshot={"subject": "browser", "orders": []},
+        persisted_stages={"before_approval": {"orders": []}},
+        agent_payloads=[],
+    )
+    assert judgment.raw_pass is False
+    assert judgment.feasibility_aware_pass is False
+    assert judgment.raw_pass != judgment.feasibility_aware_pass or not judgment.raw_pass
+
+
+@pytest.mark.asyncio
+async def test_adversarial_dispatch_never_passes_from_health_only() -> None:
+    class FakeClient:
+        async def _request(self, *_args: object, **_kwargs: object) -> object:
+            raise AssertionError("health must not qualify an adversarial case")
+
+    result = await execute_suite_case(FakeClient(), {"case_id": "p4-inspector-public-host", "suite": "transport"})
+    assert result["status"] == "BLOCKED" and result["passed"] is False
+
+
+def test_deterministic_http_mode_requires_identity_and_browser_execution(monkeypatch: pytest.MonkeyPatch) -> None:
+    args = argparse.Namespace(
+        dataset=DEFAULT_ARCHIVE,
+        base_url="http://127.0.0.1:8000",
+        output_dir=Path("artifacts"),
+        seed=42,
+        limit=1,
+        all=False,
+        deterministic=False,
+        deterministic_http=True,
+        browser=False,
+        allow_remote=False,
+        timeout=1.0,
+        database_url="postgresql+psycopg://twiggy:twiggy@localhost:5432/twiggy_eval",
+        model=None,
+    )
+    monkeypatch.setenv("GENIE_PROVIDER", "deterministic")
+    with pytest.raises(EvaluationSafetyError, match="--browser"):
+        asyncio.run(run(args))

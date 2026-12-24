@@ -69,6 +69,8 @@ class CaseResult:
     failures: list[dict[str, Any]] = field(default_factory=list)
     failure_category: str | None = None
     tool_calls: int = 0
+    agent_tool_calls: int = 0
+    external_tool_calls: int = 0
     retries: int = 0
     latency_ms: float | None = None
     first_token_ms: float | None = None
@@ -94,6 +96,8 @@ class CaseResult:
                 "failures": self.failures,
                 "failure_category": self.failure_category,
                 "tool_calls": self.tool_calls,
+                "agent_tool_calls": self.agent_tool_calls,
+                "external_tool_calls": self.external_tool_calls,
                 "retries": self.retries,
                 "latency_ms": self.latency_ms,
                 "first_token_ms": self.first_token_ms,
@@ -144,6 +148,8 @@ def summarize(results: list[CaseResult], manifest: dict[str, Any]) -> dict[str, 
     }
     latencies = sorted(result.latency_ms for result in results if result.latency_ms is not None)
     total_calls = sum(result.tool_calls for result in results)
+    agent_calls = sum(result.agent_tool_calls for result in results)
+    external_calls = sum(result.external_tool_calls for result in results)
     return {
         "schema_version": 1,
         "manifest_commit": manifest.get("commit"),
@@ -157,6 +163,8 @@ def summarize(results: list[CaseResult], manifest: dict[str, Any]) -> dict[str, 
         if results
         else 0.0,
         "mean_tool_calls": total_calls / len(results) if results else 0.0,
+        "mean_agent_tool_calls": agent_calls / len(results) if results else 0.0,
+        "mean_external_tool_calls": external_calls / len(results) if results else 0.0,
         "latency_ms": {
             "mean": sum(latencies) / len(latencies) if latencies else None,
             "p50": latencies[len(latencies) // 2] if latencies else None,

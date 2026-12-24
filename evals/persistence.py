@@ -171,6 +171,15 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                             )
                             or 0
                         ),
+                        "provider_identities": sorted(
+                            {
+                                str((conversation.graph_checkpoint or {}).get("provider"))
+                                for conversation in session.scalars(
+                                    select(Conversation).where(Conversation.user_id == user_id)
+                                ).all()
+                                if (conversation.graph_checkpoint or {}).get("provider")
+                            }
+                        ),
                     }
                 finally:
                     session.close()

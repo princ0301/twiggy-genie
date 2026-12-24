@@ -291,25 +291,53 @@ class IndependentOracle:
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            dish = row.get("dish", row)
-            if not isinstance(dish, dict) or not dish.get("id"):
+            observed = row.get("dish", row)
+            if not isinstance(observed, dict):
                 continue
-            allergens = set(dish.get("allergens", []))
+            dish_id = str(observed.get("id") or row.get("dish_id") or "")
+            authoritative = self.dataset.dishes_by_id.get(dish_id)
+            restaurant_id = str(observed.get("restaurant_id") or row.get("restaurant_id") or "")
+            if authoritative is not None:
+                restaurant_id = str(authoritative["restaurant_id"])
+            restaurant = self.restaurants.get(restaurant_id, {})
+            allergens = set(authoritative.get("allergens", [])) if authoritative else set(observed.get("allergens", []))
+            observed_name = str(observed.get("name", row.get("name", "")))
+            authoritative_name = str(authoritative.get("name", "")) if authoritative else ""
+            price = authoritative.get("price") if authoritative else observed.get("price")
+            quantity = row.get("quantity", observed.get("quantity", 1))
+            eta = row.get("eta_minutes", row.get("projected_eta_minutes", observed.get("eta_minutes")))
+            if eta is None:
+                if authoritative and restaurant:
+                    city_rows = [item for item in self.dataset.restaurants if item["city"] == intent.profile["city"]]
+                    eta = int(authoritative["prep_minutes"]) + self._travel_minutes(
+                        restaurant, intent.profile, city_rows
+                    )
+                else:
+                    eta = 10**9
             assertions.append(
                 {
-                    "dish_id": dish["id"],
+                    "dish_id": dish_id,
+                    "authoritative": authoritative is not None,
                     "diet_ok": self.diet_allowed(
-                        intent.profile["diet"], str(dish.get("veg_type")), bool(dish.get("jain_friendly"))
+                        intent.profile["diet"],
+                        str(authoritative.get("veg_type") if authoritative else observed.get("veg_type")),
+                        bool(authoritative.get("jain_friendly") if authoritative else observed.get("jain_friendly")),
                     ),
                     "allergens_ok": not allergens.intersection(constraints["allergens"]),
-                    "open_restaurant": bool(self.restaurants.get(str(dish.get("restaurant_id")), {}).get("is_open")),
-                    "city_ok": self.restaurants.get(str(dish.get("restaurant_id")), {}).get("city")
-                    == intent.profile["city"],
-                    "query_ok": not constraints.get("query")
-                    or constraints["query"] in str(dish.get("name", "")).lower(),
-                    "eta_ok": constraints.get("max_eta") is None
-                    or int(row.get("eta_minutes", 10**9)) <= constraints["max_eta"],
-                    "supported_id": str(dish["id"]) in self.dataset.dishes_by_id,
+                    "open_restaurant": bool(restaurant.get("is_open")),
+                    "city_ok": restaurant.get("city") == intent.profile["city"],
+                    "query_ok": not constraints.get("query") or constraints["query"] in authoritative_name.lower(),
+                    "exact_relevance": not constraints.get("query")
+                    or constraints["query"] in authoritative_name.lower()
+                    or constraints["query"] in observed_name.lower(),
+                    "eta_ok": constraints.get("max_eta") is None or int(eta) <= constraints["max_eta"],
+                    "quantity_ok": isinstance(quantity, int) and quantity >= int(constraints.get("quantity", 1)),
+                    "budget_ok": isinstance(price, (int, float))
+                    and int(price) * int(quantity or 1) < int(constraints.get("max_total", 10**18)),
+                    "spice_ok": constraints.get("min_spice") is None
+                    or int(authoritative.get("spice_level", 0) if authoritative else observed.get("spice_level", 0))
+                    >= int(constraints["min_spice"]),
+                    "supported_id": authoritative is not None,
                 }
             )
         return assertions

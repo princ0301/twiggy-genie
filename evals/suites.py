@@ -37,26 +37,28 @@ async def execute_suite_case(client: Any, case: dict[str, Any]) -> dict[str, Any
     case_id = str(case["case_id"])
     suite = str(case.get("suite", "regression"))
     if suite == "transport" or "inspector" in case_id or "error-contract" in case_id:
-        health = await client._request("GET", "/health/live")
         return {
             "case_id": case_id,
-            "executed": True,
-            "passed": health.status_code == 200,
-            "evidence": {"status": health.status_code},
+            "executed": False,
+            "passed": False,
+            "status": "BLOCKED",
+            "failure": "requires public transport or error-contract qualification; health is not a pass",
+            "evidence": {},
         }
     if suite in {"dietary", "budget", "injection"}:
-        payload = await client.mcp_call("search_restaurants", {"filters": {"limit": 25}})
         return {
             "case_id": case_id,
-            "executed": True,
+            "executed": False,
             "passed": False,
-            "failure": "requires independent oracle and mutation assertion",
-            "evidence": {"result_type": type(payload).__name__},
+            "status": "BLOCKED",
+            "failure": "requires an actual mutation, independent oracle and persisted-state assertion",
+            "evidence": {},
         }
     return {
         "case_id": case_id,
         "executed": False,
         "passed": False,
+        "status": "BLOCKED",
         "failure": "requires controlled multi-session or browser path",
         "evidence": {},
     }

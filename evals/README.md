@@ -41,3 +41,10 @@ token usage/cost remains unknown rather than zero. Adversarial and regression
 case definitions are in `evals/adversarial.py` and `evals/suites.py`, with
 separate denominators from the source intents. Live GPT/Groq qualification is
 not run by P6-A and remains the P6-B gate.
+
+For evaluator-correctness qualification, use `--deterministic-http --browser`
+with `GENIE_PROVIDER=deterministic` and an isolated `EVAL_DATABASE_URL`. The
+runner verifies database identity before execution. External MCP searches are
+transport baselines only; PASS is scored from first-party Genie stream events
+and independently inspected cart/order snapshots. A health check, external
+search, or manifest declaration cannot qualify a scenario.

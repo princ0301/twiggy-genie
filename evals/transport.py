@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import time
 import uuid
 from dataclasses import dataclass
@@ -80,6 +82,9 @@ class EvaluationHTTPClient:
         ):
             raise EvaluationSafetyError("evaluation deployment is not healthy and database-ready")
         database = await asyncio.to_thread(verify_read_only_database, database_url, allow_remote=allow_remote)
+        expected_name = os.getenv("EVAL_DATABASE_NAME")
+        if expected_name and database.get("database_name") != expected_name:
+            raise EvaluationSafetyError("evaluation database identity does not match the target deployment")
         self.trace.add("environment_verified", health="ok", database=database)
         return database
 
@@ -177,7 +182,13 @@ class EvaluationHTTPClient:
         elapsed = (time.perf_counter() - started) * 1000
         body = self._payload(response)
         self.trace.add(
-            "mcp", name=name, arguments=arguments, status=response.status_code, elapsed_ms=round(elapsed), result=body
+            "mcp",
+            channel="external",
+            name=name,
+            arguments=arguments,
+            status=response.status_code,
+            elapsed_ms=round(elapsed),
+            result=body,
         )
         if response.status_code >= 400:
             raise RuntimeError(f"MCP {name} failed: HTTP {response.status_code}")
@@ -284,18 +295,30 @@ class EvaluationHTTPClient:
         )
         if challenge.status_code >= 400 or not isinstance(challenge.body, dict):
             raise RuntimeError(f"approval challenge failed: HTTP {challenge.status_code}")
-        nonce = challenge.body.get("action_nonce")
-        if not nonce:
+        challenge_nonce = challenge.body.get("action_nonce")
+        if not challenge_nonce:
             raise RuntimeError("approval challenge did not return a nonce")
+        submitted_nonce = str(challenge_nonce)
         commit = await self._request(
             "POST",
             f"/api/genie/threads/{thread_id}/approval",
             headers=headers,
-            json={"stage": stage, "action_nonce": nonce},
+            json={"stage": stage, "action_nonce": submitted_nonce},
         )
         if commit.status_code >= 400:
             raise RuntimeError(f"approval commit failed: HTTP {commit.status_code}")
-        return commit.body
+        evidence = {
+            "nonce_bound": submitted_nonce == str(challenge.body.get("action_nonce")),
+            "nonce_fingerprint": hashlib.sha256(submitted_nonce.encode()).hexdigest()[:16],
+            "stage": stage,
+            "proposal_version": challenge.body.get("expected_version"),
+            "purpose": challenge.body.get("purpose"),
+            "challenge_status": challenge.status_code,
+            "commit_status": commit.status_code,
+        }
+        body = dict(commit.body) if isinstance(commit.body, dict) else {"result": commit.body}
+        body["_approval_evidence"] = evidence
+        return body
 
     async def close_browser_session(self) -> None:
         if self.browser_token is not None:

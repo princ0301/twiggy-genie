@@ -193,12 +193,14 @@ jobs:
           DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           EVAL_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
           JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+          GENIE_PROVIDER: deterministic
+          EVAL_DATABASE_NAME: twiggy_test
         run: |
           set -euo pipefail
           rm -rf /tmp/p6-a1-evals
           uv run python -m evals.run \
             --base-url http://127.0.0.1:8000 --all --seed 42 \
-            --deterministic-http --database-url "$EVAL_DATABASE_URL" \
+            --deterministic-http --browser --database-url "$EVAL_DATABASE_URL" \
             --output-dir /tmp/p6-a1-evals
           summary=$(find /tmp/p6-a1-evals -name '*.summary.json' -print -quit)
           test -n "$summary"
@@ -208,8 +210,8 @@ jobs:
           assert summary["scheduled"] == 40
           assert summary["attempted"] == 40
           assert summary["errored"] == 0
-          assert summary["passed"] == 0
-          assert summary["failure_categories"].get("no_agent_execution") == 40
+          assert summary["failure_categories"].get("provider_identity", 0) == 0
+          assert summary["attempted"] == summary["scheduled"]
           PY
       - name: upload P6-A.1 evaluator evidence
         if: always()
