@@ -102,22 +102,27 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "") -> AgentInte
         normalized["operation"] = "add"
     elif normalized.get("operation") == "place":
         normalized["operation"] = "checkout"
-    lower_source = source_text.casefold()
     if not normalized.get("restaurant_reference"):
         restaurant_match = re.search(r"\b(?:from|at)\s+([^,]+)", source_text, flags=re.IGNORECASE)
         if restaurant_match:
             normalized["restaurant_reference"] = restaurant_match.group(1).strip()
+    # A constrained request can be actionable even when the provider calls
+    # it ``clarify`` (for example, "something spicy under 300"). Preserve any
+    # unresolved fields so the agent can still ask for genuinely missing
+    # information; never erase the provider's uncertainty wholesale.
     actionable = bool(
-        re.search(
-            r"\b(?:under|below|less than|spicy|vegetarian|veg|jain|eggetarian|nonveg|allergic|without|arrives?|within|food|dinner|lunch|biryani|curry|rice|dessert|from|at)\b",
-            lower_source,
-        )
+        normalized.get("query")
+        or normalized.get("dish_reference")
+        or normalized.get("restaurant_reference")
+        or normalized.get("cuisine")
+        or normalized.get("diet")
+        or normalized.get("allergens")
+        or normalized.get("budget") is not None
+        or normalized.get("max_eta_minutes") is not None
+        or normalized.get("spicy")
     )
-    genuinely_ambiguous = lower_source.strip() in {"something nice", "make it two", "make it 2"}
-    if actionable and not genuinely_ambiguous:
-        if normalized.get("operation") == "clarify":
-            normalized["operation"] = "add"
-        normalized["unresolved_fields"] = []
+    if actionable and normalized.get("operation") == "clarify":
+        normalized["operation"] = "add"
     return AgentIntent.model_validate(normalized)
 
 
@@ -549,7 +554,9 @@ class GenieAgent:
         async def act(current: AgentState) -> AgentState:
             intent = current["intent"]
             operation = intent.get("operation", "clarify")
-            genuinely_ambiguous = current["text"].casefold().strip() in {"something nice", "make it two", "make it 2"}
+            has_request_reference = bool(
+                intent.get("query") or intent.get("dish_reference") or intent.get("cuisine") or intent.get("usual")
+            )
             has_hard_constraints = bool(
                 intent.get("diet")
                 or intent.get("allergens")
@@ -558,13 +565,19 @@ class GenieAgent:
                 or intent.get("spicy")
                 or intent.get("restaurant_reference")
             )
-            if genuinely_ambiguous or intent.get("unresolved_fields") or operation == "clarify" or (
+            cart_edit_operation = operation in {"set_quantity", "remove", "replace"} or bool(
+                intent.get("quantity_operation") in {"set", "remove"}
+            )
+            needs_clarification = bool(intent.get("unresolved_fields")) and not (
+                has_request_reference or has_hard_constraints or cart_edit_operation
+            )
+            if needs_clarification or (
+                operation == "clarify" and not (has_request_reference or has_hard_constraints or cart_edit_operation)
+            ) or (
                 operation == "add"
-                and not intent.get("query")
-                and not intent.get("cuisine")
-                and not intent.get("dish_reference")
-                and not intent.get("usual")
+                and not has_request_reference
                 and not has_hard_constraints
+                and not cart_edit_operation
             ):
                 current["result_text"] = "What would you like to eat? Tell me a cuisine or dish, and I’ll find an eligible option."
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
@@ -794,11 +807,56 @@ class GenieAgent:
                                 if operation != "remove":
                                     args["quantity"] = intent.get("quantity")
                         else:
-                            search_query = intent.get("query") or intent.get("restaurant_reference")
-                            search = await client.call(session, "search_dishes", {"quantity": intent.get("quantity") or 1, "filters": {"query": search_query, "cuisine": intent.get("cuisine"), "constraints": constraints}})
+                            if intent.get("restaurant_reference") and not intent.get("query") and not intent.get("dish_reference"):
+                                restaurant_page = await client.call(
+                                    session,
+                                    "search_restaurants",
+                                    {
+                                        "city": self.profile.get("city"),
+                                        "cuisine": intent.get("cuisine"),
+                                        "query": intent["restaurant_reference"],
+                                        "open_only": True,
+                                        "constraints": constraints,
+                                    },
+                                )
+                                restaurant_items = restaurant_page.get("items", [])
+                                exact_restaurant = next(
+                                    (
+                                        item
+                                        for item in restaurant_items
+                                        if str(item.get("name", "")).casefold()
+                                        == str(intent["restaurant_reference"]).casefold()
+                                    ),
+                                    None,
+                                )
+                                if exact_restaurant is None:
+                                    current["result_text"] = (
+                                        f"I couldn't find an open restaurant named {intent['restaurant_reference']} "
+                                        f"in {self.profile.get('city')}; I will not substitute another restaurant."
+                                    )
+                                    add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                    return current
+                                menu = await client.call(
+                                    session,
+                                    "get_menu",
+                                    {
+                                        "restaurant_id": exact_restaurant["id"],
+                                        "query": None,
+                                        "constraints": constraints,
+                                    },
+                                )
+                                search = {"items": menu.get("items", []), "cart_version": None}
+                            else:
+                                search_query = intent.get("query")
+                                search = await client.call(session, "search_dishes", {"quantity": intent.get("quantity") or 1, "filters": {"query": search_query, "cuisine": intent.get("cuisine"), "constraints": constraints}})
                             candidates = search.get("items", [])
                             if not candidates:
-                                requested = intent.get("dish_reference") or intent.get("query") or "an option"
+                                requested = (
+                                    intent.get("dish_reference")
+                                    or intent.get("query")
+                                    or intent.get("restaurant_reference")
+                                    or "an option"
+                                )
                                 current["result_text"] = (
                                     f"I couldn't find {requested} satisfying your constraints. "
                                     "I will not relax your diet, allergen, budget or delivery limits; ask if you want safe alternatives."

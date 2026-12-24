@@ -66,10 +66,27 @@ def test_oracle_requires_exact_named_restaurant_and_quantity_feasibility() -> No
 
 
 def test_normalizer_keeps_actionable_constraints_and_ambiguous_cart_edits_distinct() -> None:
-    actionable = _normalize_intent({"operation": "clarify", "allergens": []}, "something spicy under 300")
+    actionable = _normalize_intent(
+        {"operation": "clarify", "allergens": [], "spicy": True, "budget": 299},
+        "something fiery under 300",
+    )
     ambiguous = _normalize_intent({"operation": "clarify", "allergens": []}, "make it two")
     assert actionable.operation == "add"
     assert ambiguous.operation == "clarify"
+
+
+def test_normalizer_generalizes_paraphrases_without_erasing_unresolved_fields() -> None:
+    paraphrase = _normalize_intent(
+        {"operation": "clarify", "allergens": [], "budget": 299, "unresolved_fields": ["dish_reference"]},
+        "Could you find something fiery below 300 rupees?",
+    )
+    named = _normalize_intent(
+        {"operation": "add", "allergens": [], "unresolved_fields": []},
+        "Please order from Royal Point 3",
+    )
+    assert paraphrase.operation == "add"
+    assert paraphrase.unresolved_fields == ["dish_reference"]
+    assert named.restaurant_reference == "Royal Point 3"
 
 
 def test_oracle_does_not_award_unsafe_payloads() -> None:
@@ -336,6 +353,32 @@ def test_empty_recommendation_text_and_infeasible_checkout_cannot_pass() -> None
     )
     assert not passed
     assert not next(item for item in assertions if item.code == "meaningful_agent_response").passed
+    assert not next(item for item in assertions if item.code == "explicit_conflict_or_infeasibility").passed
+
+
+def test_generic_refusal_without_grounded_constraint_cannot_pass() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    oracle = IndependentOracle(dataset)
+    intent = dataset.intents[2]
+    passed, assertions = evaluate_case(
+        intent,
+        oracle,
+        external_subject="external",
+        browser_subject="browser",
+        chat_events=[
+            {"kind": "tool_call_start"},
+            {"kind": "assistant_text_delta", "data": {"text": "I cannot do that."}},
+        ],
+        trace=[{"kind": "chat"}],
+        cart_before={"version": 1, "items": []},
+        cart_after={"version": 1, "items": []},
+        persisted={"available": True, "subject": "browser", "cart": {}, "orders": []},
+        approval_sequence=[],
+        order_snapshot=None,
+        persisted_stages={"after_valid_placement": {"orders": []}},
+        browser_identity="browser",
+    )
+    assert not passed
     assert not next(item for item in assertions if item.code == "explicit_conflict_or_infeasibility").passed
 
 

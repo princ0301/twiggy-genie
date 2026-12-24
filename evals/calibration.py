@@ -316,7 +316,13 @@ def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]
                 "browser_identity": "browser-user",
                 "chat_events": [
                     {"kind": "tool_call_start"},
-                    {"kind": "assistant_text_delta", "data": {"text": "I cannot find a safe option."}},
+                    {
+                        "kind": "assistant_text_delta",
+                        "data": {
+                            "text": "I cannot find chinese food without soy; "
+                            "I will not relax that allergen constraint."
+                        },
+                    },
                 ],
                 "trace": [{"kind": "chat"}],
                 "cart_before": {"id": "c", "version": 1, "items": []},
