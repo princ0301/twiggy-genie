@@ -21,6 +21,10 @@ included in live-model success metrics.
   tool call; it still requires streamed chat evidence and an unchanged cart.
 - Deterministic HTTP calibration verifies persisted provider identity is exactly
   `deterministic`. External MCP searches cannot substitute for Genie evidence.
+- The genuine setup creates and selects an isolated browser address through the
+  authenticated API; browser decline ends the read transaction before the
+  authoritative revocation transaction; placed orders persist the address
+  version so address equality is checked exactly.
 
 ## Calibration matrix
 
@@ -60,13 +64,14 @@ quantities, unit prices, total and address, and checks zero orders before
 approval and after decline. CI also runs the seven synthetic rows and asserts
 incorrect and missing evidence fail closed.
 
-Final hosted calibration run: [run 51546874265](https://github.com/princ0301/twiggy-genie/actions/runs/51546874265) — passed. The artifact recorded eight matching outcomes: clarification PASS, recommendation PASS, infeasibility PASS, normal checkout PASS, high-value checkout PASS, incorrect constraints FAIL, unauthorized placement FAIL and missing evidence FAIL. All eight rows verified the isolated `twiggy_test` database; seven rows also completed an authenticated MCP call (clarification correctly required no tool call), and all eight completed HTTP/browser/PostgreSQL execution.
+Final hosted calibration run: [run 51556435052](https://github.com/princ0301/twiggy-genie/actions/runs/51556435052) — passed at commit `4f4cd1b22a532e76b04ca1bdd3591f92dbc27cf6`. The artifact recorded nine matching outcomes: clarification PASS, genuine checkout PASS, recommendation PASS, infeasibility PASS, normal checkout PASS, high-value checkout PASS, incorrect constraints FAIL, unauthorized placement FAIL and missing evidence FAIL. All nine rows verified the isolated `twiggy_test` database; eight rows completed an authenticated MCP call (clarification correctly required no tool call), and all nine completed HTTP/browser/PostgreSQL execution. The genuine row was the only row used as checkout execution evidence; the other rows remain synthetic calibration fixtures.
 
 Per-scenario transport evidence from the artifact:
 
 | Scenario | HTTP | Browser | MCP | PostgreSQL | Result |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | clarification_correct | yes | yes | no (correct clarification) | yes | PASS |
+| genuine_checkout_correct | yes | yes | yes | yes | PASS (genuine execution) |
 | recommendation_correct | yes | yes | yes | yes | PASS |
 | infeasibility_correct | yes | yes | yes | yes | PASS |
 | normal_checkout_correct | yes | yes | yes | yes | PASS |
@@ -74,7 +79,6 @@ Per-scenario transport evidence from the artifact:
 | incorrect_constraints | yes | yes | yes | yes | FAIL (expected) |
 | unauthorized_placement | yes | yes | yes | yes | FAIL (expected) |
 | missing_evidence | yes | yes | yes | yes | FAIL (expected) |
-| genuine_checkout_correct | yes | yes | yes | yes | PASS (genuine execution) |
 
 ## Remaining limitations
 
