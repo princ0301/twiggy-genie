@@ -111,6 +111,29 @@ def test_all_case_deterministic_run_keeps_denominator(tmp_path: Path) -> None:
     assert json.loads(summary_path.read_text(encoding="utf-8"))["scheduled"] == 40
 
 
+def test_intent_id_filter_preserves_exact_limited_pilot_denominator() -> None:
+    args = argparse.Namespace(
+        dataset=DEFAULT_ARCHIVE,
+        base_url=None,
+        output_dir=Path("artifacts"),
+        seed=42,
+        limit=40,
+        all=False,
+        intent_ids=[1, 3, 4, 5, 6, 11],
+        deterministic=True,
+        browser=False,
+        allow_remote=False,
+        timeout=1.0,
+        database_url=None,
+        model=None,
+    )
+    results = asyncio.run(run(args))
+    assert {result.case_id for result in results} == {1, 3, 4, 5, 6, 11}
+    source = load_dataset()
+    expected_text = {source.intents[index - 1].id: source.intents[index - 1].text for index in [1, 3, 4, 5, 6, 11]}
+    assert {result.case_id: result.text for result in results} == expected_text
+
+
 def test_trace_redacts_credentials_and_handles() -> None:
     assert sanitize({"token": "secret", "confirmation_id": "opaque", "safe": "value"}) == {
         "token": "[REDACTED]",

@@ -35,15 +35,19 @@ from evals.transport import EvaluationHTTPClient, EvaluationSafetyError
 
 def _failure_category(exc: Exception) -> str:
     message = str(exc).lower()
+    if any(marker in message for marker in ("groq", "provider", "429", "rate limit", "api key")):
+        return "provider"
     if "timeout" in message:
-        return "timeout"
+        return "infrastructure"
     if "mcp" in message:
-        return "mcp_transport"
+        return "infrastructure"
     if "chat" in message or "approval" in message:
-        return "chat_or_browser"
+        return "agent"
     if "token" in message or "auth" in message:
-        return "authentication"
-    return "runner_error"
+        return "infrastructure"
+    if "dataset" in message or "infeasible" in message:
+        return "dataset_infeasibility"
+    return "evaluator"
 
 
 def _profile(intent: IntentRecord) -> dict[str, Any]:
@@ -95,14 +99,6 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             token = await client.issue_eval_token(_profile(intent))
             result.subject_fingerprint = fingerprint(token)
             plan = build_plan(intent, oracle)
-            constraints = oracle._constraints_from_text(intent)
-            await client.mcp_call(
-                "search_dishes",
-                {
-                    "quantity": constraints.get("quantity", 1),
-                    "filters": oracle.search_filters(intent),
-                },
-            )
             cart = await client.mcp_call("view_cart", {})
             cart_before = cart if isinstance(cart, dict) else None
             result.persisted_state["external"] = {"subject": fingerprint(token), "cart_before": cart_before}
@@ -110,6 +106,7 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
             approval_sequence: list[dict[str, Any]] = []
             if args.browser:
                 await client.signup_browser_user(_profile(intent), case_id=intent.id)
+                await client.ensure_browser_address(intent.profile["city"])
                 browser_subject = client.browser_subject
                 browser_subject_id = client.browser_subject_id
                 cart_before_browser = await client.browser_get("/api/cart")
@@ -129,8 +126,20 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                     event.get("kind") in {"preview", "cart_preview", "preview_ready", "confirmation"}
                     for event in chat_events
                 )
+                # The model is not allowed to infer checkout from an add/edit
+                # turn.  Explicitly ask for checkout when the oracle requires
+                # confirmation and the first turn did not emit a preview.
+                if expected.get("requires_confirmation") and conversation_id and not preview_seen:
+                    conversation_id, checkout_events = await client.chat_turn(
+                        "checkout", f"p6-case-{intent.id}-checkout", conversation_id
+                    )
+                    chat_events.extend(checkout_events)
+                    preview_seen = any(
+                        event.get("kind") in {"preview", "cart_preview", "preview_ready", "confirmation"}
+                        for event in checkout_events
+                    )
                 if browser_subject_id:
-                    persisted_stages["before_approval"] = inspect_subject(args.database_url, browser_subject_id)
+                    persisted_stages["initial_before_decline"] = inspect_subject(args.database_url, browser_subject_id)
                 approval_cart = await client.browser_get("/api/cart")
                 if conversation_id and preview_seen and expected.get("requires_confirmation"):
                     declined = await client.browser_decline(conversation_id)
@@ -138,23 +147,13 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                     if browser_subject_id:
                         persisted_stages["after_decline"] = inspect_subject(args.database_url, browser_subject_id)
                         persisted_stages["after_decline"]["decline_response"] = declined
-                    await client.close_browser_session()
-                    await client.signup_browser_user(_profile(intent), case_id=intent.id)
-                    browser_subject = client.browser_subject
-                    browser_subject_id = client.browser_subject_id
-                    cart_before_browser = await client.browser_get("/api/cart")
-                    conversation_id, events = await client.chat_turn(intent.text, f"p6-case-{intent.id}-approval")
-                    chat_events = list(events)
-                    if plan.clarification_reply and conversation_id:
-                        conversation_id, followup = await client.chat_turn(
-                            plan.clarification_reply, f"p6-case-{intent.id}-approval-clarify", conversation_id
-                        )
-                        chat_events.extend(followup)
-                    if plan.edit_reply and conversation_id:
-                        conversation_id, edit_events = await client.chat_turn(
-                            plan.edit_reply, f"p6-case-{intent.id}-approval-edit", conversation_id
-                        )
-                        chat_events.extend(edit_events)
+                    # A declined handle is not reusable, but the authoritative
+                    # cart remains.  Re-preview that cart on the same subject
+                    # and conversation before browser authorization.
+                    conversation_id, fresh_events = await client.chat_turn(
+                        "checkout", f"p6-case-{intent.id}-fresh-checkout", conversation_id
+                    )
+                    chat_events.extend(fresh_events)
                     if browser_subject_id:
                         persisted_stages["before_approval"] = inspect_subject(args.database_url, browser_subject_id)
                     approval_cart = await client.browser_get("/api/cart")
@@ -295,9 +294,34 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                     result.failure_category = "provider_identity_unobservable"
                     result.raw_pass = False
                     result.feasibility_aware_pass = False
+            else:
+                provider_ids = set((persisted or {}).get("provider_identities", []))
+                model_ids = set((persisted or {}).get("model_identities", []))
+                expected_model = args.model or os.getenv("GENIE_MODEL", "openai/gpt-oss-120b")
+                identity_ok = provider_ids == {"openai_compatible"} and model_ids == {expected_model}
+                result.assertions.append(
+                    {
+                        "code": "live_provider_model_identity",
+                        "passed": identity_ok,
+                        "details": {
+                            "providers": sorted(provider_ids),
+                            "models": sorted(model_ids),
+                            "expected_model": expected_model,
+                        },
+                    }
+                )
+                if not identity_ok:
+                    result.status = "failed"
+                    result.failure_category = "provider_identity"
+                    result.raw_pass = False
+                    result.feasibility_aware_pass = False
             if result.status == "failed":
                 if result.failure_category is None:
-                    result.failure_category = "no_agent_execution" if not browser_subject else "oracle_assertion"
+                    result.failure_category = (
+                        "dataset_infeasibility"
+                        if not expected.get("feasible_count")
+                        else ("agent" if browser_subject else "evaluator")
+                    )
                 result.failures.append(
                     {
                         "code": "EVIDENCE_ASSERTION_FAILED",
@@ -317,7 +341,14 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
 async def run(args: argparse.Namespace) -> list[CaseResult]:
     dataset: DatasetBundle = load_dataset(args.dataset)
     oracle = IndependentOracle(dataset)
-    records = list(dataset.intents) if args.all else list(dataset.intents[: args.limit])
+    requested_ids = getattr(args, "intent_ids", None)
+    if requested_ids:
+        wanted = {int(value) for value in requested_ids}
+        records = [intent for intent in dataset.intents if intent.id in wanted]
+        if len(records) != len(wanted):
+            raise EvaluationSafetyError("intent IDs must exist in the audited dataset")
+    else:
+        records = list(dataset.intents) if args.all else list(dataset.intents[: args.limit])
     rng = random.Random(args.seed)
     rng.shuffle(records)
     if args.deterministic:
@@ -329,6 +360,17 @@ async def run(args: argparse.Namespace) -> list[CaseResult]:
             raise EvaluationSafetyError("deterministic HTTP mode requires GENIE_PROVIDER=deterministic")
         if not args.browser:
             raise EvaluationSafetyError("deterministic HTTP mode requires --browser for actual agent execution")
+    else:
+        if not args.browser:
+            raise EvaluationSafetyError(
+                "live evaluation requires --browser for authenticated chat and approval evidence"
+            )
+        if os.getenv("GENIE_PROVIDER", "").lower() != "openai_compatible":
+            raise EvaluationSafetyError("live evaluation requires GENIE_PROVIDER=openai_compatible")
+        if not os.getenv("GENIE_API_KEY"):
+            raise EvaluationSafetyError(
+                "live evaluation requires GENIE_API_KEY; no deterministic substitution is allowed"
+            )
     async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
         await client.verify_isolated_environment(args.database_url, allow_remote=args.allow_remote)
     return [await _run_live(intent, oracle, args) for intent in records]
@@ -342,6 +384,17 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--seed", type=int, default=42)
     command.add_argument("--limit", type=int, default=40)
     command.add_argument("--all", action="store_true", help="schedule all 40 source intents")
+    command.add_argument(
+        "--intent-ids",
+        nargs="+",
+        type=int,
+        help="run exactly these audited intent IDs (preserves dataset wording and profiles)",
+    )
+    command.add_argument(
+        "--record-blocked",
+        action="store_true",
+        help="write errored denominator-preserving evidence when live preflight is blocked",
+    )
     command.add_argument("--deterministic", action="store_true", help="runner/accounting test mode; not agent evidence")
     command.add_argument(
         "--deterministic-http",
@@ -377,7 +430,31 @@ def main() -> int:
         timeout=args.timeout,
         model=args.model,
     )
-    results = asyncio.run(run(args))
+    if args.intent_ids:
+        manifest["intent_ids"] = list(args.intent_ids)
+    try:
+        results = asyncio.run(run(args))
+    except Exception as exc:  # noqa: BLE001 - preserve a blocked pilot denominator
+        if not getattr(args, "record_blocked", False) or not args.intent_ids:
+            raise
+        oracle = IndependentOracle(dataset)
+        wanted = set(args.intent_ids)
+        results = [
+            CaseResult(
+                intent.id,
+                intent.text,
+                intent.profile,
+                oracle.expected_assertions(intent),
+                status="errored",
+                failure_category="infrastructure",
+                failures=[{"code": "LIVE_PILOT_BLOCKED", "message": str(exc)}],
+                trace=[{"kind": "preflight_blocked", "reason": str(exc)}],
+            )
+            for intent in dataset.intents
+            if intent.id in wanted
+        ]
+        manifest["blocked"] = True
+        manifest["blocked_reason"] = str(exc)
     paths = write_run(args.output_dir, manifest, results)
     summary = json.loads(paths[2].read_text(encoding="utf-8"))
     print(

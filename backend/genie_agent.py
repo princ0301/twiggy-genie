@@ -753,8 +753,25 @@ class GenieAgent:
                 "last_order_id": current.get("last_order_id") or current.get("checkpoint", {}).get("last_order_id"),
                 "provider": current.get("provider"), "model": current.get("model"),
                 "correlation_id": current.get("correlation_id"),
+                "provider_usage": {
+                    "input_tokens": current.get("input_tokens", 0),
+                    "output_tokens": current.get("output_tokens", 0),
+                    "retry_count": current.get("retry_count", 0),
+                    "validation_failures": current.get("validation_failures", 0),
+                    "latency_ms": current.get("latency_ms", 0),
+                },
             }
-            current["events"].append({"kind": "turn_complete", "data": {"tool_calls": current.get("tool_calls", 0), "model_calls": current.get("model_calls", 0), "correlation_id": current.get("correlation_id")}})
+            current["events"].append(
+                {
+                    "kind": "turn_complete",
+                    "data": {
+                        "tool_calls": current.get("tool_calls", 0),
+                        "model_calls": current.get("model_calls", 0),
+                        "correlation_id": current.get("correlation_id"),
+                        "usage": current["checkpoint"]["provider_usage"],
+                    },
+                }
+            )
             self.emit("turn_complete", current["events"][-1]["data"])
             return current
 
