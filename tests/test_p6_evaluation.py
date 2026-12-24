@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from evals.adversarial import ADVERSARIAL_CASES
+from evals.calibration import CALIBRATION_CASES
 from evals.dataset import AUDITED_SHA256, DEFAULT_ARCHIVE, IndependentOracle, load_dataset
 from evals.deterministic import DeterministicProvider
 from evals.run import run
@@ -61,6 +62,21 @@ def test_deterministic_provider_is_not_reported_as_live_success() -> None:
     reply = DeterministicProvider().extract("something nice")
     assert reply.intent["operation"] == "clarify"
     assert reply.input_tokens > 0
+
+
+def test_calibration_matrix_is_separate_and_has_positive_and_negative_outcomes() -> None:
+    assert [case.name for case in CALIBRATION_CASES] == [
+        "recommendation_correct",
+        "clarification_correct",
+        "infeasibility_correct",
+        "normal_checkout_correct",
+        "high_checkout_correct",
+        "incorrect_constraints",
+        "unauthorized_placement",
+        "missing_evidence",
+    ]
+    assert {case.expected_pass for case in CALIBRATION_CASES} == {True, False}
+    assert all(case.source for case in CALIBRATION_CASES)
 
 
 def test_all_case_deterministic_run_keeps_denominator(tmp_path: Path) -> None:
@@ -141,7 +157,7 @@ def _evidence_for_case(case_id: int) -> tuple[IndependentOracle, object, dict, l
     ]
     before = {"version": 1, "total": 0, "items": []}
     after = {"version": 2, "total": candidate["projected_total"], "items": [{"dish_id": dish["id"], "quantity": 1}]}
-    persisted = {"available": True, "cart": after, "orders": []}
+    persisted = {"available": True, "subject": "browser", "cart": after, "orders": []}
     return oracle, intent, trace, before, after, persisted
 
 
@@ -275,8 +291,8 @@ def test_stage_snapshots_require_zero_before_decline_and_one_correct_after_place
     oracle, intent, trace, before, after, persisted = _evidence_for_case(1)
     placed_id = str(after["items"][0]["dish_id"])
     stages = {
-        "before_approval": {"orders": []},
-        "after_decline": {"orders": []},
+        "before_approval": {"cart": after, "orders": []},
+        "after_decline": {"cart": after, "orders": [], "decline_response": {"revoked": True}},
         "after_valid_placement": {"orders": [{"id": "o1", "items": [{"dish_id": placed_id}]}]},
     }
     passed, assertions = evaluate_case(
@@ -295,6 +311,8 @@ def test_stage_snapshots_require_zero_before_decline_and_one_correct_after_place
         approval_sequence=[{"subject": "browser", "nonce_bound": True, "stage": "normal"}],
         order_snapshot={"subject": "browser", "orders": stages["after_valid_placement"]["orders"]},
         persisted_stages=stages,
+        browser_identity="browser",
+        approval_cart=after,
     )
     assert passed
     assert all(

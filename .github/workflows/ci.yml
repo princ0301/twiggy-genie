@@ -223,6 +223,42 @@ jobs:
           name: p6-a1-evaluator-evidence
           path: /tmp/p6-a1-evals
           if-no-files-found: ignore
+      - name: run P6-A.3 deterministic calibration
+        shell: bash
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          EVAL_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+          GENIE_PROVIDER: deterministic
+          EVAL_DATABASE_NAME: twiggy_test
+        run: |
+          set -euo pipefail
+          rm -f /tmp/p6-a3-calibration.json
+          uv run python -m evals.calibration \
+            --base-url http://127.0.0.1:8000 \
+            --database-url "$EVAL_DATABASE_URL" \
+            --output /tmp/p6-a3-calibration.json
+          python - /tmp/p6-a3-calibration.json <<'PY'
+          import json, sys
+          rows = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert [row["name"] for row in rows] == [
+              "clarification_correct", "recommendation_correct", "infeasibility_correct",
+              "normal_checkout_correct", "high_checkout_correct", "incorrect_constraints",
+              "unauthorized_placement", "missing_evidence",
+          ]
+          assert all(row["actual_pass"] == row["expected_pass"] for row in rows)
+          assert any(row["actual_pass"] for row in rows)
+          assert any(not row["actual_pass"] for row in rows)
+          assert rows[0]["provider_identities"] == ["deterministic"]
+          PY
+      - name: upload P6-A.3 calibration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p6-a3-calibration-evidence
+          path: /tmp/p6-a3-calibration.json
+          if-no-files-found: ignore
       - name: install frontend and Playwright
         working-directory: apps/web
         run: |

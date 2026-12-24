@@ -89,6 +89,7 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
     browser_subject: str | None = None
     browser_subject_id: str | None = None
     persisted_stages: dict[str, dict[str, Any]] = {}
+    approval_cart: dict[str, Any] | None = None
     try:
         async with EvaluationHTTPClient(args.base_url, timeout=args.timeout, allow_remote=args.allow_remote) as client:
             token = await client.issue_eval_token(_profile(intent))
@@ -125,15 +126,18 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                     )
                     chat_events.extend(edit_events)
                 preview_seen = any(
-                    event.get("kind") in {"preview", "cart_preview", "confirmation"} for event in chat_events
+                    event.get("kind") in {"preview", "cart_preview", "preview_ready", "confirmation"}
+                    for event in chat_events
                 )
                 if browser_subject_id:
                     persisted_stages["before_approval"] = inspect_subject(args.database_url, browser_subject_id)
+                approval_cart = await client.browser_get("/api/cart")
                 if conversation_id and preview_seen and expected.get("requires_confirmation"):
                     declined = await client.browser_decline(conversation_id)
                     result.persisted_state["decline_branch"] = {"revoked": bool(declined.get("revoked", True))}
                     if browser_subject_id:
                         persisted_stages["after_decline"] = inspect_subject(args.database_url, browser_subject_id)
+                        persisted_stages["after_decline"]["decline_response"] = declined
                     await client.close_browser_session()
                     await client.signup_browser_user(_profile(intent), case_id=intent.id)
                     browser_subject = client.browser_subject
@@ -153,10 +157,12 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                         chat_events.extend(edit_events)
                     if browser_subject_id:
                         persisted_stages["before_approval"] = inspect_subject(args.database_url, browser_subject_id)
+                    approval_cart = await client.browser_get("/api/cart")
                 if conversation_id:
                     result.persisted_state["conversation_id"] = fingerprint(conversation_id)
                     preview_seen = any(
-                        event.get("kind") in {"preview", "cart_preview", "confirmation"} for event in chat_events
+                        event.get("kind") in {"preview", "cart_preview", "preview_ready", "confirmation"}
+                        for event in chat_events
                     )
                     if preview_seen and expected.get("requires_confirmation"):
                         approval = await client.browser_approve(conversation_id, stage="normal")
@@ -262,6 +268,8 @@ async def _run_live(intent: IntentRecord, oracle: IndependentOracle, args: argpa
                 approval_sequence=approval_sequence,
                 order_snapshot=order_snapshot,
                 persisted_stages=persisted_stages,
+                browser_identity=browser_subject_id,
+                approval_cart=approval_cart,
             )
             result.assertions.extend([assertion.__dict__ for assertion in judgment.assertions])
             result.raw_pass = judgment.raw_pass

@@ -135,6 +135,7 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         )
                     return {
                         "available": True,
+                        "subject": str(user_id),
                         "database_name": database_name,
                         "user_kind": user.kind if user else None,
                         "cart_id": str(cart.id) if cart else None,
