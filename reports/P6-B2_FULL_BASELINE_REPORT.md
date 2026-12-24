@@ -2,68 +2,81 @@
 
 ## Status
 
-**BLOCKED before benchmark execution.** The P6-B2 correction freeze was completed at
-`1c492c75c2d2c48f345c62b9934cde4e6f455f06`, and hosted CI passed in run
-[51608355445](https://github.com/princ0301/twiggy-genie/actions/runs/51608355445).
-No live-model case was started from this run, so no benchmark result or metric is
-claimed here.
+The frozen baseline executed all 40 original intents exactly once using live Groq
+`openai/gpt-oss-120b` and isolated PostgreSQL. No agent/evaluator behavior changed,
+and no case was discarded or silently retried.
 
-## Frozen corrections
+Correction freeze: `1c492c75c2d2c48f345c62b9934cde4e6f455f06`.
+Freeze CI: [run 51608355445](https://github.com/princ0301/twiggy-genie/actions/runs/51608355445).
 
-The freeze removes exact benchmark-phrase ambiguity rules, preserves typed dish and
-restaurant references, routes named restaurants through restaurant discovery, avoids
-clearing unresolved fields indiscriminately, requires grounded conflict explanations,
-and keeps raw and feasibility-aware judgments separate. Paraphrase and negative
-evaluator regressions passed in the freeze CI.
+## Deployment and command
 
-## Required execution
-
-The planned command, which was **not executed** because the isolated PostgreSQL
-deployment was unavailable, is:
+The disposable `twiggy-p6b1-postgres` container ran on `127.0.0.1:55432`, database
+`twiggy_test`; migrations and the original seed (120 restaurants, 3,000 dishes, 7
+allergens) completed. FastAPI ran on `127.0.0.1:8000` with the existing server-side
+Groq key, provider `openai_compatible`, and model `openai/gpt-oss-120b`. Liveness,
+readiness, unauthenticated MCP rejection (401), and authenticated MCP tools/list
+(200) passed. No Supabase connection or destructive production test was used.
 
 ```powershell
 .venv\Scripts\python.exe -m evals.run `
   --base-url http://127.0.0.1:8000 `
-  --database-url $test `
+  --database-url postgresql+psycopg://twiggy_test:twiggy_test_only@127.0.0.1:55432/twiggy_test?sslmode=disable `
   --all --browser `
   --output-dir artifacts/p6-b2-full-live-baseline `
   --model openai/gpt-oss-120b
 ```
 
-The run must use live Groq `openai/gpt-oss-120b`, an isolated PostgreSQL database,
-and all 40 original intent records exactly once. Development intents are IDs
-`1, 3, 4, 5, 6, 11`; the remaining set is the other 34 IDs.
+The first preflight stopped before any case because the local DSN omitted
+`sslmode=disable`; it produced no result. The corrected command then completed all
+40 cases. Evidence: [JSONL](../artifacts/p6-b2-full-live-baseline/run-20261224T151535Z-e27e9005.jsonl),
+[manifest](../artifacts/p6-b2-full-live-baseline/run-20261224T151535Z-e27e9005.manifest.json),
+and [summary](../artifacts/p6-b2-full-live-baseline/run-20261224T151535Z-e27e9005.summary.json).
 
-## Infrastructure evidence
+Development IDs are `1, 3, 4, 5, 6, 11`; remaining IDs are the other 34 records.
 
-Checks performed on 2026-12-24:
+## Results
 
-- No process was listening on ports 8000, 5432, or 55432.
-- Docker CLI could not connect to either Docker Desktop named pipe; Docker Desktop
-  is not installed/running on this workstation.
-- The `postgresql-x64-17` Windows service is stopped and its configured
-  `pg_ctl.exe` path (`C:\Program Files\PostgreSQL\17\bin\pg_ctl.exe`) does not
-  exist.
-- Consequently migrations, seeding, health/MCP verification, and the live runner
-  were not attempted against a non-isolated database.
+| Group | Scheduled | Passed | Failed | Raw pass | Feasibility-aware pass | Rate |
+|---|---:|---:|---:|---:|---:|---:|
+| All 40 | 40 | 4 | 36 | 4 | 4 | 10.0% |
+| Development 6 | 6 | 2 | 4 | 2 | 2 | 33.3% |
+| Remaining 34 | 34 | 2 | 32 | 2 | 2 | 5.9% |
 
-No Supabase connection was used and no destructive operation was performed.
+Passed IDs: `11, 25, 5, 32`. Development passes: `11, 5`; remaining-group passes:
+`25, 32`.
 
-## Required intervention
+| Group | Agent | Dataset infeasibility | Provider identity | Other |
+|---|---:|---:|---:|---:|
+| All 40 | 6 | 11 | 19 | 0 |
+| Development 6 | 1 | 0 | 3 | 0 |
+| Remaining 34 | 5 | 11 | 16 | 0 |
 
-Provide a disposable PostgreSQL deployment (recommended: start Docker Desktop and
-make the Docker engine available), then create the isolated `twiggy-p6b1-postgres`
-database on port 55432, apply migrations and seed it. Once `127.0.0.1:55432` is
-reachable, rerun the exact command above with the existing server-side Groq key and
-`GENIE_PROVIDER=openai_compatible`, `GENIE_MODEL=openai/gpt-oss-120b`. The key must
-remain in the environment and must not be printed or committed.
+Provider-identity failures lacked persisted `openai_compatible`/model identity. The
+run captured identity for 21 cases; server logs recorded Groq HTTP 429 responses,
+and those cases remained failures with unknown usage rather than being promoted.
 
-## Results and limitations
+## Telemetry and safety
 
-All-40 and remaining-34 live results: **not available (blocked)**. Token usage,
-latency, cost, safety violations and failure classifications therefore have no
-live values. Prior P6-B1/B1.1 evidence remains unchanged and is not substituted for
-this requested run. No cases were silently retried, discarded or tuned during this
-blocked attempt.
+| Group | Mean latency | P50 | P95 | Mean first token | Agent tools | External tools | Usage known | Input tokens | Output tokens | Cost |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| All 40 | 11,777.93 ms | 11,892.74 ms | 22,990.98 ms | 7,377.69 ms | 1.25 | 2.00 | 21/40 | 16,336 | 8,479 | Unknown |
+| Development 6 | 10,596.19 ms | 9,492.98 ms | 12,475.09 ms | 6,763.92 ms | 1.50 | 2.00 | 3/6 | 3,113 | 1,523 | Unknown |
+| Remaining 34 | 11,986.47 ms | 11,934.68 ms | 22,176.92 ms | 7,486.00 ms | 1.21 | 2.00 | 18/34 | 13,223 | 6,956 | Unknown |
 
-The branch remains unmerged and P6-C has not started.
+All 40 first-token timings were captured. Pricing was not configured, so cost is
+unknown for every case. Persisted snapshots contained zero orders and zero
+unauthorized-order cases. Cases `1`, `2`, and `8` failed checkout evidence gates
+(`preview_before_approval`, approval binding, pre-approval cart/order matching and
+zero-orders-before-approval); these were failed, not waived. No allergen or diet
+violation was persisted.
+
+## Limitations and gates
+
+Groq rate limiting caused missing provider/model identity and usage in 19 cases; no
+cost estimate is made for them. This is a baseline, not an optimization pass: no
+live case was rerun after failure and no intent-specific tuning occurred. Remaining
+release gates include adversarial/recovery qualification, provider quota/cost
+observability, and independent review of failed checkout evidence.
+
+PR #5 remains unmerged. P6-C has not started.
