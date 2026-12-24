@@ -267,6 +267,12 @@ class EvaluationHTTPClient:
         for event in events:
             if event.get("conversation_id"):
                 next_conversation = str(event["conversation_id"])
+            # The chat SSE contract carries the authoritative conversation
+            # identifier on every event as ``thread_id``.  Preserve it from
+            # the actual response instead of guessing from a separately
+            # ordered thread list (UUID ordering is not creation ordering).
+            if event.get("thread_id"):
+                next_conversation = str(event["thread_id"])
         self.trace.add(
             "chat",
             request_id=request_id,
