@@ -36,9 +36,10 @@ included in live-model success metrics.
 
 The seven controlled scenarios were executed locally against the independent
 dataset oracle and produced exactly the expected outcomes: four PASS and three
-FAIL. The clarification scenario is executed separately through the deployed
-HTTP, browser, MCP and PostgreSQL path in CI; its provider identity must be
-`["deterministic"]`.
+FAIL. In hosted CI, every row now also executes an isolated HTTP/browser/MCP/
+PostgreSQL turn before the controlled judgment; the transport evidence and the
+oracle judgment are recorded separately. The clarification row additionally
+requires provider identity `["deterministic"]`.
 
 ## Verification
 
@@ -50,13 +51,13 @@ Local commands and results:
 .venv\Scripts\pytest.exe -q                   -> 93 passed, 25 guarded skips
 ```
 
-Hosted CI runs the deterministic clarification through `/api/eval/token`,
-browser signup and streamed `/api/chat/turns`, validates MCP/agent evidence,
-inspects persisted PostgreSQL state read-only, and then executes the complete
-calibration matrix. CI asserts all eight expected PASS/FAIL outcomes, verifies
-the deterministic provider identity, and uploads the JSON evidence artifact.
+Hosted CI runs every row through `/api/eval/token`, browser signup, streamed
+`/api/chat/turns`, authenticated Streamable HTTP MCP and read-only PostgreSQL
+inspection, then applies the independent controlled evidence to the evaluator.
+CI asserts all eight expected PASS/FAIL outcomes, verifies the deterministic
+provider identity for clarification, and uploads the JSON evidence artifact.
 
-Hosted calibration run: pending the first CI run for this commit.
+Hosted calibration run for the initial implementation: [run 51546037871](https://github.com/princ0301/twiggy-genie/actions/runs/51546037871) — passed. Its artifact recorded eight matching outcomes: clarification PASS, recommendation PASS, infeasibility PASS, normal checkout PASS, high-value checkout PASS, incorrect constraints FAIL, unauthorized placement FAIL and missing evidence FAIL. The follow-up run for the transport-execution refinement is pending.
 
 ## Remaining limitations
 

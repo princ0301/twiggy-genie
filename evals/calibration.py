@@ -229,21 +229,51 @@ async def run_calibration(base_url: str, database_url: str, output: Path) -> lis
                 "source": "actual_http_browser_postgresql",
                 "provider_identities": provider_ids,
                 "assertions": [item.__dict__ for item in actual.assertions],
+                "path_evidence": {
+                    "http": True,
+                    "browser": True,
+                    "mcp": False,
+                    "postgresql": bool(persisted.get("available")),
+                    "database_name": persisted.get("database_name"),
+                },
             }
         )
         await client.close_browser_session()
-    for name, controlled_intent, evidence in _controlled(oracle, dataset):
-        judgment = judge_case(controlled_intent, oracle, **evidence)
-        expected = next(case.expected_pass for case in CALIBRATION_CASES if case.name == name)
-        results.append(
-            {
-                "name": name,
-                "expected_pass": expected,
-                "actual_pass": judgment.feasibility_aware_pass,
-                "assertions": [item.__dict__ for item in judgment.assertions],
-                "source": next(case.source for case in CALIBRATION_CASES if case.name == name),
+        for index, (name, controlled_intent, evidence) in enumerate(_controlled(oracle, dataset), start=1):
+            # Each calibration row also traverses the deployed transport stack.
+            # The controlled evidence remains separate and is used only to
+            # calibrate the evaluator's PASS/FAIL decision.
+            token_profile = dict(controlled_intent.profile)
+            await client.issue_eval_token(token_profile)
+            await client.signup_browser_user(token_profile, case_id=950 + index)
+            path_before = await client.browser_get("/api/cart")
+            await client.mcp_call("view_cart", {})
+            _, path_events = await client.chat_turn(controlled_intent.text, f"calibration-{name}")
+            path_after = await client.browser_get("/api/cart")
+            path_persisted = inspect_subject(database_url, client.browser_subject_id)
+            path_evidence = {
+                "http": True,
+                "browser": True,
+                "mcp": True,
+                "postgresql": bool(path_persisted.get("available")),
+                "database_name": path_persisted.get("database_name"),
+                "agent_events": len(path_events),
+                "cart_before_version": path_before.get("version") if isinstance(path_before, dict) else None,
+                "cart_after_version": path_after.get("version") if isinstance(path_after, dict) else None,
             }
-        )
+            await client.close_browser_session()
+            judgment = judge_case(controlled_intent, oracle, **evidence)
+            expected = next(case.expected_pass for case in CALIBRATION_CASES if case.name == name)
+            results.append(
+                {
+                    "name": name,
+                    "expected_pass": expected,
+                    "actual_pass": judgment.feasibility_aware_pass,
+                    "assertions": [item.__dict__ for item in judgment.assertions],
+                    "source": next(case.source for case in CALIBRATION_CASES if case.name == name),
+                    "path_evidence": path_evidence,
+                }
+            )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if any(item["expected_pass"] != item["actual_pass"] for item in results):
