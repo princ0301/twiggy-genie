@@ -110,7 +110,9 @@ class EvaluationHTTPClient:
         return self.eval_token
 
     async def signup_browser_user(self, profile: dict[str, Any], *, case_id: int) -> str:
-        email = f"eval-p6-{case_id}-{uuid.uuid4().hex[:12]}@example.invalid"
+        # `EmailStr` rejects the RFC 2606 .invalid TLD.  example.com is the
+        # reserved, non-deliverable domain accepted by the API validator.
+        email = f"eval-p6-{case_id}-{uuid.uuid4().hex[:12]}@example.com"
         password = f"P6-eval-{uuid.uuid4().hex}-A9!"
         response = await self._request(
             "POST", "/api/auth/signup", json={"email": email, "password": password, "profile": profile}
