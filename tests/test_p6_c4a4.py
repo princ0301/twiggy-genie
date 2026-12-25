@@ -322,7 +322,8 @@ def _cart_turn(
         self.calls.append((name, arguments))
         payload: dict[str, Any] = {"items": lines, "version": 7}
         if name == "search_dishes":
-            payload = {"items": [{"dish": {"id": "D9", "name": "Upma Deluxe"}}], "cart_version": 7}
+            name = f"{arguments['filters'].get('query') or 'Upma'} Deluxe"
+            payload = {"items": [{"dish": {"id": "D9", "name": name}}], "cart_version": 7}
         return argparse.Namespace(structuredContent=payload, isError=False)
 
     monkeypatch.setattr(_Session, "call_tool", call_tool)

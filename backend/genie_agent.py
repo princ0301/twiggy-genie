@@ -1594,6 +1594,22 @@ def _pending_request(
     }
 
 
+def _only_lists_allergens(text: str) -> bool:
+    """Whether a message is nothing but known things to avoid, such as "no peanuts please".
+
+    "Nuts" alone may or may not include peanuts, and an ingredient that is not a known
+    allergen is left over, so both remain a doubt the user must settle.
+    """
+
+    named = _text_allergens(text)
+    if not named or re.search(r"\b(?:maybe|perhaps|not\s+sure|unsure|might|sometimes|mostly|usually|i\s+think)\b", text, re.IGNORECASE):
+        return False
+    rest = re.sub(r"[_\s]+", " ", text.casefold())
+    for name in sorted(named, key=len, reverse=True):
+        rest = re.sub(rf"\b{name.replace('_', ' ')}s?\b", " ", rest)
+    return all(_is_noise(token) for token in _tokens(rest) if token.isalnum() and token not in {"can", "t"})
+
+
 def _live_pending(checkpoint: dict[str, Any]) -> dict[str, Any] | None:
     pending = checkpoint.get("pending_request")
     if not isinstance(pending, dict) or pending.get("operation") not in _FOOD_OPERATIONS:
@@ -1701,6 +1717,8 @@ def _resume_request(
 
     if _NOTHING_TO_AVOID.fullmatch(value):
         settled |= asked & (_ALLERGEN_FIELDS | {"diet"})
+    if _only_lists_allergens(value):
+        settled |= _ALLERGEN_FIELDS
     if merged["allergens"] != sorted(pending.get("allergens") or []):
         settled |= asked & _ALLERGEN_FIELDS
     settled |= {
@@ -3204,6 +3222,13 @@ class GenieAgent:
                                     "search_complete": search_complete,
                                 }
                             candidates = search.get("items", [])
+                            if dish_query and exact_restaurant is None:
+                                # Matching only the restaurant's name is not the dish that was ordered.
+                                candidates = [
+                                    row
+                                    for row in candidates
+                                    if dish_query.casefold() in str(row.get("dish", row).get("name", "")).casefold()
+                                ]
                             if candidates and dish_query and _split_variant(dish_query)[1]:
                                 # Catalogue search also matches longer names. "Masala Dosa (Regular)" must not
                                 # become "Mysore Masala Dosa (Regular)" because a limit ruled out the real one.

@@ -1987,3 +1987,22 @@ def test_c4f_postgres_retries_and_failures_neither_lose_nor_double_the_request(
         assert owner.lines() == [("Medu Vada (Large)", 2)]
     owner.turn("make it two", operation="set_quantity")
     assert owner.lines() == [("Medu Vada (Large)", 2)]
+
+
+def test_c4f_postgres_a_restaurant_name_is_not_the_dish(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    owner = _GenieBrowser(client, _MisreadingProvider(monkeypatch))
+    # "Dosa Darbar" also sells dishes that are not dosas.
+    reply = owner.turn("show me 5 dosa options", query="dosa")
+    [names] = [
+        [row["name"] for row in event["data"]["items"]]
+        for line in reply.splitlines()
+        if line.startswith("data:") and (event := json.loads(line[5:]))["kind"] == "assistant_recommendation"
+    ]
+    assert len(names) == 5 and all("Dosa" in name for name in names), names
+    owner.turn("order two dosas", operation="add", query="dosas", quantity=2)
+    [(name, quantity)] = owner.lines()
+    assert "Dosa" in name and quantity == 2

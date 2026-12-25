@@ -1255,7 +1255,10 @@ def search_dishes(
         projected_total = sum(row.price * qty for row, _, qty in lines)
         if filters.max_eta_minutes is not None and (projected_eta is None or projected_eta > filters.max_eta_minutes):
             continue
-        exact = 0 if (filters.query and dish.name.lower() == filters.query.lower()) else 1
+        # An exact dish first, then dishes named like it, then other dishes of a restaurant
+        # that merely has the word in its name ("dosa" also matches "Dosa Express").
+        wanted, name = (filters.query or "").lower(), dish.name.lower()
+        exact = 0 if wanted and name == wanted else 1 if wanted in name else 2
         candidates.append(
             (
                 (

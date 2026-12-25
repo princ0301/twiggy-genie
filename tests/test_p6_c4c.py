@@ -35,7 +35,8 @@ def _turn(
 ) -> tuple[str, list[tuple[str, dict[str, Any]]]]:
     async def call_tool(self: Any, name: str, arguments: dict[str, Any]) -> Any:
         self.calls.append((name, arguments))
-        dish = {"id": "D9", "name": "Test Dish"}
+        # Like the real catalogue, never return a dish that does not match the search.
+        dish = {"id": "D9", "name": f"Test Dish {(arguments.get('filters') or {}).get('query') or ''}".strip()}
         payload: dict[str, Any] = {"items": cart or [], "version": 7}
         if name == "search_dishes":
             payload = {"items": [{"dish": dish}] if found else [], "cart_version": 7}

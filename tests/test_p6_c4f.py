@@ -19,6 +19,7 @@ from backend.genie_agent import (
     _PENDING_MAX_AGE_SECONDS,
     GenieAgent,
     _is_read_only_request,
+    _only_lists_allergens,
     _parse_budget,
     _parse_quantity,
     _parse_spice,
@@ -380,3 +381,25 @@ def test_a_count_from_a_finished_request_is_not_reused(chat: Chat) -> None:
     chat.say("never mind")
     chat.say("order a Dabeli (Large)", "add", query="Dabeli (Large)", quantity=3)
     assert chat.cart == {"Jeera Rice": 3, "Dabeli (Large)": 1}
+
+
+def test_a_plain_list_of_allergens_is_not_asked_about_again(chat: Chat) -> None:
+    chat.say("make it three", "set_quantity")
+    assert "Which dish" in chat.say("no peanuts please", "clarify", unresolved_fields=["allergens"])
+    chat.say("Dabeli (Large)", "add")
+    assert chat.cart == {"Dabeli (Large)": 3}
+
+
+@pytest.mark.parametrize(
+    "words,plain",
+    [
+        ("no peanuts please", True), ("no soy or dairy", True), ("without tree nuts", True),
+        ("no nuts", False), ("no peanuts or mushrooms", False), ("maybe no peanuts", False),
+        ("I have some allergies", False), ("nothing I am allergic to", False), ("jeera rice", False),
+    ],
+)  # fmt: skip
+def test_unclear_allergies_are_still_a_doubt(chat: Chat, words: str, plain: bool) -> None:
+    assert _only_lists_allergens(words) is plain
+    chat.say("make it three", "set_quantity")
+    reply = chat.say(words, "clarify", unresolved_fields=["allergens"])
+    assert ("Which ingredients must I avoid?" in reply) is not plain
