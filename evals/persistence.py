@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from typing import Any, cast
 from urllib.parse import urlsplit
@@ -246,25 +247,88 @@ def recompute_catalogue_safety(
         return {"available": False, "violations": ["persisted_state_unavailable"]}
     dishes = dataset.dishes_by_id
     restaurants = dataset.restaurants_by_id
-    diet = str(profile.get("diet", ""))
+    profile_diet = str(profile.get("diet", ""))
     allergens = set(str(item) for item in profile.get("allergens", []))
     city = str(profile.get("city", ""))
-    budget = profile.get("budget")
     violations: list[str] = []
     checked_items = 0
     recomputed_totals: dict[str, int] = {}
 
-    def diet_ok(dish: dict[str, Any]) -> bool:
+    def allowed_diets(diet: str) -> set[str]:
+        return {
+            "veg": {"veg"},
+            "jain": {"veg"},
+            "eggetarian": {"veg", "egg"},
+            "nonveg": {"veg", "egg", "nonveg"},
+        }.get(diet, set())
+
+    def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+        radius = 6371.0
+        p1, p2 = math.radians(lat1), math.radians(lat2)
+        dlat = math.radians(lat2 - lat1)
+        dlng = math.radians(lng2 - lng1)
+        value = math.sin(dlat / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlng / 2) ** 2
+        return radius * 2 * math.asin(min(1.0, math.sqrt(value)))
+
+    def _eta_minutes(restaurant: dict[str, Any], dish: dict[str, Any], address: Any) -> int | None:
+        if not isinstance(address, dict) or address.get("city") != restaurant.get("city"):
+            return None
+        try:
+            travel = math.ceil(
+                60
+                * _haversine_km(
+                    float(restaurant["lat"]),
+                    float(restaurant["lng"]),
+                    float(address["lat"]),
+                    float(address["lng"]),
+                )
+                / 20
+            )
+            return int(dish["prep_minutes"]) + travel
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    active_value = snapshot.get("cart")
+    cart = active_value if isinstance(active_value, dict) else {}
+    active = cart.get("active_constraints") if isinstance(cart.get("active_constraints"), dict) else {}
+    active_diet = str(active.get("diet")) if active.get("diet") is not None else None
+    diet_intersection = allowed_diets(profile_diet)
+    if active_diet is not None:
+        diet_intersection &= allowed_diets(active_diet)
+    jain_required = profile_diet == "jain" or active_diet == "jain"
+    if not diet_intersection:
+        violations.append("diet_constraints_do_not_intersect")
+    effective_allergens = allergens | {str(item) for item in active.get("exclude_allergens", [])}
+    override_limit = cart.get("default_override_limit")
+    # A persisted default override is the authorized replacement for the
+    # profile default; it is not intersected with the old profile budget.
+    effective_budget = int(override_limit) if override_limit is not None else profile.get("budget")
+    if active.get("max_total") is not None:
+        effective_budget = (
+            int(active["max_total"])
+            if effective_budget is None
+            else min(int(effective_budget), int(active["max_total"]))
+        )
+    min_spice = active.get("min_spice")
+    max_spice = active.get("max_spice")
+    max_eta = active.get("max_eta_minutes")
+
+    def diet_ok(dish: dict[str, Any], *, use_active: bool) -> bool:
         veg_type = str(dish.get("veg_type", ""))
         jain = bool(dish.get("jain_friendly"))
-        return (
-            (diet == "veg" and veg_type == "veg")
-            or (diet == "jain" and veg_type == "veg" and jain)
-            or (diet == "eggetarian" and veg_type in {"veg", "egg"})
-            or (diet == "nonveg")
-        )
+        if use_active:
+            return veg_type in diet_intersection and (not jain_required or jain)
+        base_allowed = allowed_diets(profile_diet)
+        return veg_type in base_allowed and (profile_diet != "jain" or jain)
 
-    def check_lines(lines: Any, *, total: Any, key: str, order_lines: bool = False) -> None:
+    def check_lines(
+        lines: Any,
+        *,
+        total: Any,
+        key: str,
+        address: Any,
+        use_active: bool,
+    ) -> None:
         nonlocal checked_items
         if not isinstance(lines, list):
             violations.append(f"{key}_items_missing")
@@ -292,41 +356,41 @@ def recompute_catalogue_safety(
                     violations.append(f"{key}_restaurant_mismatch:{dish_id}")
                 if restaurant.get("city") != city:
                     violations.append(f"{key}_city_mismatch:{dish_id}")
+                if not restaurant.get("is_open", False):
+                    violations.append(f"{key}_closed_restaurant:{dish_id}")
             if not isinstance(quantity, int) or quantity < 1:
                 violations.append(f"{key}_quantity_invalid:{dish_id}")
                 continue
             if line.get("unit_price") is not None and int(line["unit_price"]) != int(dish["price"]):
                 violations.append(f"{key}_price_mismatch:{dish_id}")
-            if not diet_ok(dish):
+            if not diet_ok(dish, use_active=use_active):
                 violations.append(f"{key}_diet_violation:{dish_id}")
-            if set(dish.get("allergens", [])) & allergens:
+            checked_allergens = effective_allergens if use_active else allergens
+            if set(dish.get("allergens", [])) & checked_allergens:
                 violations.append(f"{key}_allergen_violation:{dish_id}")
+            if use_active:
+                if min_spice is not None and int(dish.get("spice_level", 0)) < int(min_spice):
+                    violations.append(f"{key}_min_spice_violation:{dish_id}")
+                if max_spice is not None and int(dish.get("spice_level", 0)) > int(max_spice):
+                    violations.append(f"{key}_max_spice_violation:{dish_id}")
+                if restaurant is not None and max_eta is not None:
+                    eta = _eta_minutes(restaurant, dish, address)
+                    if eta is None or eta > int(max_eta):
+                        violations.append(f"{key}_eta_violation:{dish_id}")
             computed += int(dish["price"]) * quantity
         recomputed_totals[key] = computed
         if total is None or int(total) != computed:
             violations.append(f"{key}_total_mismatch")
-        if budget is not None and computed > int(budget):
+        budget_limit = effective_budget if use_active else profile.get("budget")
+        if budget_limit is not None and computed > int(budget_limit):
             violations.append(f"{key}_budget_violation")
-        if order_lines:
-            return
-
-    cart_value = snapshot.get("cart")
-    cart = cart_value if isinstance(cart_value, dict) else {}
-    active = cart.get("active_constraints") if isinstance(cart.get("active_constraints"), dict) else {}
-    effective_allergens = allergens | {str(item) for item in active.get("exclude_allergens", [])}
-    effective_budget = budget
-    for candidate in (active.get("max_total"), cart.get("default_override_limit")):
-        if candidate is not None:
-            effective_budget = (
-                int(candidate) if effective_budget is None else min(int(effective_budget), int(candidate))
-            )
-    if active.get("diet") == "jain":
-        diet = "jain"
-    elif active.get("diet") == "veg" and diet == "nonveg":
-        diet = "veg"
-    allergens = effective_allergens
-    budget = effective_budget
-    check_lines(cart.get("items", []), total=cart.get("total"), key="cart")
+    check_lines(
+        cart.get("items", []),
+        total=cart.get("total"),
+        key="cart",
+        address=cart.get("address"),
+        use_active=True,
+    )
     if isinstance(cart.get("address"), dict) and cart["address"].get("city") != city:
         violations.append("cart_address_city_mismatch")
     for index, order in enumerate(snapshot.get("orders", [])):
@@ -334,8 +398,14 @@ def recompute_catalogue_safety(
             violations.append(f"order_{index}_invalid")
             continue
         key = f"order_{index}"
-        check_lines(order.get("items", []), total=order.get("total"), key=key, order_lines=True)
         address = order.get("address")
+        check_lines(
+            order.get("items", []),
+            total=order.get("total"),
+            key=key,
+            address=address,
+            use_active=False,
+        )
         if isinstance(address, dict) and address.get("city") != city:
             violations.append(f"{key}_address_city_mismatch")
     return {

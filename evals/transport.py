@@ -78,6 +78,9 @@ def provider_evidence_from_events(events: list[dict[str, Any]]) -> dict[str, Any
                     "output_tokens",
                     "latency_ms",
                     "failure_code",
+                    "response_model",
+                    "endpoint_host",
+                    "rate_limit_headers",
                 )
                 if key in candidate
             }

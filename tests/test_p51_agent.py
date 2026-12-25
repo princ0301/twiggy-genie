@@ -1,6 +1,8 @@
 import asyncio
+import time
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
@@ -10,6 +12,8 @@ from backend.genie_agent import (
     ExecutionFenceError,
     GenieAgent,
     MCPToolClient,
+    OpenAICompatibleProvider,
+    ProviderFailure,
     _explicit_policy_conflict,
     _normalize_intent,
     mutation_request_id,
@@ -326,3 +330,105 @@ def test_mcp_tool_client_rejects_a_stale_execution_before_calling_transport() ->
     with pytest.raises(ExecutionFenceError):
         asyncio.run(client.call(NeverCalledSession(), "add_to_cart", {"dish_id": "dish"}))
     assert calls == 0
+
+
+def test_nvidia_provider_sends_thinking_flag_and_discards_reasoning(monkeypatch) -> None:
+    calls: list[dict] = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = httpx.Headers()
+
+        def json(self):
+            return {
+                "model": "qwen/qwen4-35b-a3b",
+                "usage": {"prompt_tokens": 12, "completion_tokens": 8},
+                    "choices": [
+                        {
+                            "message": {
+                                "content": (
+                                    '<think>private chain of thought</think>{"operation":"search",'
+                                    '"query":"dosa"}'
+                                )
+                            }
+                        }
+                    ],
+            }
+
+        def raise_for_status(self):
+            return None
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, _url, *, headers, json):
+            del headers
+            calls.append(json)
+            return FakeResponse()
+
+    monkeypatch.setattr("backend.genie_agent.httpx.AsyncClient", FakeClient)
+    settings = Settings(
+        app_env="test",
+        genie_provider="openai_compatible",
+        genie_model="qwen/qwen4-35b-a3b",
+        genie_api_base_url="https://integrate.api.nvidia.com/v1",
+        nvidia_api_key="test-nvidia-key",
+    )
+    provider = OpenAICompatibleProvider(settings)
+    result = asyncio.run(provider.extract("find dosa", {}))
+    assert result["query"] == "dosa"
+    assert "private chain of thought" not in str(result)
+    assert calls[0]["chat_template_kwargs"] == {"enable_thinking": True}
+    assert "include_reasoning" not in calls[0]
+    assert calls[0]["max_tokens"] == 800
+    assert calls[0]["response_format"] == {"type": "json_object"}
+    assert provider.telemetry.response_model == "qwen/qwen4-35b-a3b"
+    assert provider.telemetry.input_tokens == 12
+    assert provider.telemetry.output_tokens == 8
+
+
+def test_provider_does_not_retry_before_a_long_upstream_reset(monkeypatch) -> None:
+    calls = 0
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, _url, **_kwargs):
+            nonlocal calls
+            calls += 1
+            return httpx.Response(
+                429,
+                headers={"x-ratelimit-reset-requests": str(time.time() + 60)},
+                request=httpx.Request("POST", _url),
+            )
+
+    monkeypatch.setattr("backend.genie_agent.httpx.AsyncClient", FakeClient)
+    settings = Settings(
+        app_env="test",
+        genie_provider="openai_compatible",
+        genie_model="qwen/qwen4-35b-a3b",
+        genie_api_base_url="https://integrate.api.nvidia.com/v1",
+        nvidia_api_key="test-nvidia-key",
+        genie_provider_max_retries=2,
+        genie_provider_max_sleep_seconds=1,
+    )
+    provider = OpenAICompatibleProvider(settings)
+    with pytest.raises(ProviderFailure):
+        asyncio.run(provider.extract("find a safe dosa", {}))
+    assert calls == 1
+    assert provider.telemetry.retry_count == 0
+    assert provider.telemetry.failure_code == "UPSTREAM_RESET_WINDOW"

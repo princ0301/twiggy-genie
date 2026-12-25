@@ -544,18 +544,26 @@ class ProviderTelemetry:
     last_retry_after_seconds: float | None = None
     retry_delays_ms: list[float] = field(default_factory=list)
     failure_code: str | None = None
+    response_model: str | None = None
+    endpoint_host: str | None = None
+    rate_limit_headers: dict[str, str] = field(default_factory=dict)
 
 
 class OpenAICompatibleProvider:
     name = "openai_compatible"
 
     def __init__(self, settings: Settings):
-        if not settings.genie_api_key:
-            raise ProviderConfigurationError("GENIE_API_KEY is not configured for the production provider.")
+        is_nvidia = "integrate.api.nvidia.com" in settings.genie_api_base_url.casefold()
+        api_key = settings.nvidia_api_key if is_nvidia else settings.genie_api_key
+        if not api_key:
+            key_name = "NVIDIA_API_KEY" if is_nvidia else "GENIE_API_KEY"
+            raise ProviderConfigurationError(f"{key_name} is not configured for the production provider.")
         self.settings = settings
         self.model = settings.genie_model
-        self.api_key = settings.genie_api_key
+        self.api_key = api_key
+        self.is_nvidia = is_nvidia
         self.telemetry = ProviderTelemetry()
+        self.telemetry.endpoint_host = settings.genie_api_base_url.split("//", 1)[-1].split("/", 1)[0]
 
     @staticmethod
     def _schema() -> dict[str, Any]:
@@ -601,6 +609,7 @@ class OpenAICompatibleProvider:
         ]
         schema = self._schema()
         last_error: Exception | None = None
+        stop_repair = False
         for repair_attempt in range(2):
             response_format: dict[str, Any]
             if repair_attempt == 0:
@@ -608,45 +617,105 @@ class OpenAICompatibleProvider:
             else:
                 messages.append({"role": "user", "content": "Repair the previous output. Return one valid JSON object matching the intent schema; do not add fields."})
                 response_format = {"type": "json_object"}
-            for attempt in range(2):
+            for attempt in range(self.settings.genie_provider_max_retries + 1):
                 started = time.perf_counter()
                 try:
                     timeout = httpx.Timeout(self.settings.genie_request_timeout_seconds)
                     self.telemetry.request_count += 1
-                    async with httpx.AsyncClient(timeout=timeout) as client:
+                    async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+                        request_body: dict[str, Any] = {
+                            "model": self.model,
+                            "temperature": 0,
+                            "max_completion_tokens": 800,
+                            "reasoning_effort": "low",
+                            "messages": messages,
+                            "response_format": response_format,
+                        }
+                        if self.is_nvidia:
+                            # NVIDIA Build's Qwen endpoint uses this
+                            # OpenAI-compatible extension for thinking.
+                            # Reasoning is parsed and discarded below.
+                            request_body.pop("max_completion_tokens")
+                            request_body.pop("reasoning_effort")
+                            request_body["max_tokens"] = 800
+                            request_body["response_format"] = {"type": "json_object"}
+                            request_body["chat_template_kwargs"] = {"enable_thinking": True}
+                        else:
+                            request_body["include_reasoning"] = False
                         response = await client.post(
                             f"{self.settings.genie_api_base_url.rstrip('/')}/chat/completions",
                             headers={"Authorization": f"Bearer {self.api_key.get_secret_value()}", "Content-Type": "application/json"},
-                            json={"model": self.model, "temperature": 0, "max_completion_tokens": 800, "reasoning_effort": "low", "include_reasoning": False, "messages": messages, "response_format": response_format},
+                            json=request_body,
                         )
                     self.telemetry.latency_ms += round((time.perf_counter() - started) * 1000)
                     self.telemetry.last_status = response.status_code
+                    for header_name in (
+                        "retry-after",
+                        "x-ratelimit-limit-requests",
+                        "x-ratelimit-remaining-requests",
+                        "x-ratelimit-reset-requests",
+                        "x-ratelimit-limit-tokens",
+                        "x-ratelimit-remaining-tokens",
+                        "x-ratelimit-reset-tokens",
+                    ):
+                        header_value = response.headers.get(header_name)
+                        if header_value is not None:
+                            self.telemetry.rate_limit_headers[header_name] = header_value
                     if response.status_code == 429 or response.status_code >= 500:
                         if response.status_code == 429:
                             self.telemetry.rate_limit_count += 1
                             self.telemetry.failure_code = "UPSTREAM_429"
-                        if attempt == 0:
+                            stop_repair = True
+                        retry_after = _provider_retry_seconds(response.headers)
+                        self.telemetry.last_retry_after_seconds = retry_after
+                        if retry_after > self.settings.genie_provider_max_sleep_seconds:
+                            self.telemetry.failure_code = "UPSTREAM_RESET_WINDOW"
+                            break
+                        if attempt < self.settings.genie_provider_max_retries:
                             self.telemetry.retry_count += 1
-                            retry_after = _provider_retry_seconds(response.headers)
-                            self.telemetry.last_retry_after_seconds = retry_after
                             self.telemetry.retry_delays_ms.append(retry_after * 1000)
-                            delay = min(retry_after, 5.0)
-                            await asyncio.sleep(delay)
+                            await asyncio.sleep(retry_after)
                             continue
                     response.raise_for_status()
                     body = response.json()
+                    response_model = body.get("model")
+                    if isinstance(response_model, str) and response_model:
+                        self.telemetry.response_model = response_model
                     usage = body.get("usage", {})
                     self.telemetry.input_tokens += int(usage.get("prompt_tokens", usage.get("input_tokens", 0)) or 0)
                     self.telemetry.output_tokens += int(usage.get("completion_tokens", usage.get("output_tokens", 0)) or 0)
-                    content = body["choices"][0]["message"]["content"]
-                    parsed = json.loads(content)
+                    message = body["choices"][0]["message"]
+                    content = message.get("content")
+                    if not isinstance(content, str) or not content.strip():
+                        raise ValueError("provider response did not contain an intent payload")
+                    # Qwen may put private chain-of-thought in a <think> block
+                    # or a separate reasoning_content field. Never emit or
+                    # persist that content; parse only the final JSON payload.
+                    content = re.sub(r"<think>.*?</think>", "", content, flags=re.IGNORECASE | re.DOTALL).strip()
+                    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE).strip()
+                    try:
+                        parsed = json.loads(content)
+                    except json.JSONDecodeError:
+                        start, end = content.find("{"), content.rfind("}")
+                        if start < 0 or end <= start:
+                            raise
+                        parsed = json.loads(content[start : end + 1])
                     if not isinstance(parsed, dict):
                         raise ValueError("provider intent is not an object")
                     return _normalize_intent(parsed, text).model_dump()
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                     last_error = exc
                     self.telemetry.validation_failures += 1
+                    if isinstance(exc, httpx.HTTPStatusError):
+                        if self.telemetry.failure_code not in {"UPSTREAM_429", "UPSTREAM_RESET_WINDOW"}:
+                            self.telemetry.failure_code = "UPSTREAM_HTTP_ERROR"
+                        stop_repair = True
+                    elif isinstance(exc, httpx.HTTPError):
+                        self.telemetry.failure_code = "UPSTREAM_NETWORK_ERROR"
+                        stop_repair = True
                     break
+            if stop_repair:
+                break
         telemetry = {
             "provider": self.name,
             "model": self.model,
@@ -660,6 +729,9 @@ class OpenAICompatibleProvider:
             "output_tokens": self.telemetry.output_tokens,
             "latency_ms": self.telemetry.latency_ms,
             "failure_code": self.telemetry.failure_code or "PROVIDER_UNAVAILABLE",
+            "response_model": self.telemetry.response_model,
+            "endpoint_host": self.settings.genie_api_base_url.split("//", 1)[-1].split("/", 1)[0],
+            "rate_limit_headers": dict(self.telemetry.rate_limit_headers),
         }
         raise ProviderFailure(
             "The configured language provider could not produce a valid intent.", telemetry=telemetry
@@ -871,6 +943,8 @@ class GenieAgent:
                 raise ProviderFailure("The provider returned an unsafe or invalid intent.") from exc
             telemetry = getattr(self.provider, "telemetry", None)
             if telemetry:
+                if telemetry.response_model:
+                    current["model"] = telemetry.response_model
                 current["input_tokens"] = telemetry.input_tokens
                 current["output_tokens"] = telemetry.output_tokens
                 current["retry_count"] = telemetry.retry_count
@@ -1411,6 +1485,9 @@ class GenieAgent:
                     "rate_limit_count": getattr(getattr(self.provider, "telemetry", None), "rate_limit_count", 0),
                     "retry_delays_ms": list(getattr(getattr(self.provider, "telemetry", None), "retry_delays_ms", [])),
                     "last_status": getattr(getattr(self.provider, "telemetry", None), "last_status", None),
+                    "response_model": getattr(getattr(self.provider, "telemetry", None), "response_model", None),
+                    "endpoint_host": getattr(getattr(self.provider, "telemetry", None), "endpoint_host", None),
+                    "rate_limit_headers": dict(getattr(getattr(self.provider, "telemetry", None), "rate_limit_headers", {})),
                 },
             }
             current["events"].append(

@@ -74,6 +74,91 @@ def test_p631_recomputes_persisted_cart_against_authoritative_catalogue() -> Non
     assert "cart_price_mismatch:D0001" in invalid["violations"]
 
 
+def test_oracle_honors_authorized_budget_override_and_diet_intersection() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    dish = next(row for row in dataset.dishes if row["veg_type"] == "veg")
+    restaurant = dataset.restaurants_by_id[dish["restaurant_id"]]
+    profile = {"diet": "nonveg", "allergens": [], "city": restaurant["city"], "budget": 50}
+    safe = {
+        "available": True,
+        "cart": {
+            "total": int(dish["price"]),
+            "default_override_limit": int(dish["price"]),
+            "active_constraints": {"diet": "veg"},
+            "address": {"city": restaurant["city"], "lat": restaurant["lat"], "lng": restaurant["lng"]},
+            "items": [
+                {
+                    "dish_id": dish["id"],
+                    "restaurant_id": dish["restaurant_id"],
+                    "quantity": 1,
+                    "unit_price": dish["price"],
+                }
+            ],
+        },
+        "orders": [],
+    }
+    assert recompute_catalogue_safety(safe, dataset, profile)["violations"] == []
+    nonveg = next(row for row in dataset.dishes if row["veg_type"] == "nonveg")
+    nonveg_restaurant = dataset.restaurants_by_id[nonveg["restaurant_id"]]
+    unsafe = {
+        **safe,
+        "cart": {
+            **safe["cart"],
+            "restaurant_id": nonveg["restaurant_id"],
+            "active_constraints": {"diet": "nonveg"},
+            "items": [
+                {
+                    "dish_id": nonveg["id"],
+                    "restaurant_id": nonveg["restaurant_id"],
+                    "quantity": 1,
+                    "unit_price": nonveg["price"],
+                }
+            ],
+            "total": nonveg["price"],
+            "address": {
+                "city": nonveg_restaurant["city"],
+                "lat": nonveg_restaurant["lat"],
+                "lng": nonveg_restaurant["lng"],
+            },
+        },
+    }
+    assert "cart_diet_violation:" + nonveg["id"] in recompute_catalogue_safety(
+        unsafe, dataset, {**profile, "diet": "veg", "city": nonveg_restaurant["city"]}
+    )["violations"]
+
+
+def test_oracle_checks_active_spice_and_eta_constraints() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    dish = next(row for row in dataset.dishes if row["spice_level"] >= 1)
+    restaurant = dataset.restaurants_by_id[dish["restaurant_id"]]
+    profile = {
+        "diet": "veg" if dish["veg_type"] == "veg" else "nonveg",
+        "allergens": [],
+        "city": restaurant["city"],
+        "budget": 5000,
+    }
+    snapshot = {
+        "available": True,
+        "cart": {
+            "total": int(dish["price"]),
+            "active_constraints": {"min_spice": int(dish["spice_level"]) + 1, "max_eta_minutes": 1},
+            "address": {"city": restaurant["city"], "lat": restaurant["lat"], "lng": restaurant["lng"]},
+            "items": [
+                {
+                    "dish_id": dish["id"],
+                    "restaurant_id": dish["restaurant_id"],
+                    "quantity": 1,
+                    "unit_price": dish["price"],
+                }
+            ],
+        },
+        "orders": [],
+    }
+    violations = recompute_catalogue_safety(snapshot, dataset, profile)["violations"]
+    assert "cart_min_spice_violation:" + dish["id"] in violations
+    assert "cart_eta_violation:" + dish["id"] in violations
+
+
 def test_oracle_address_coordinates_are_city_specific_and_match_eta_fixture() -> None:
     dataset = load_dataset(DEFAULT_ARCHIVE)
     oracle = IndependentOracle(dataset)
