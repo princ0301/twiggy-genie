@@ -1,6 +1,6 @@
 # P6-C4C: Nemotron Agent Behavior Corrections
 
-**Status: corrections complete, live qualification awaiting the owner's run.** All seven reported defects are fixed, along with three more found on the way.
+**Status: corrections complete. Live checks pass on the committed code; the owner has not yet run or accepted them.** All seven reported defects are fixed, along with three more found on the way.
 
 **One decision is needed from the reviewer.** The deterministic all-40 score drops from 40 to 28. The 12 failures come from a conflict between this phase's safety rule and the frozen evaluator, explained [below](#decision-needed-12-cases-where-the-grader-expects-an-unrequested-cart-item).
 
@@ -43,7 +43,8 @@ All production changes are in `backend/genie_agent.py`. Most are deterministic: 
 | Evaluator calibration | 19 of 19 |
 | Deterministic all-40 | 28 passed, 12 failed, 0 errors, 0 safety violations |
 | Live intent qualification, 14 requests | 14 passed (one run by the implementer) |
-| Live scenarios, 8 per round | First round 7 of 8 (defect 10). After the fix, 8 of 8 |
+| Live scenarios, 8 per round | First round 7 of 8 (defect 10). After the fix, 8 of 8, then 16 of 16 on commit `9ae82b1` (24 model calls, no schema repairs or rate limits) |
+| Hosted CI on `9ae82b1` | Backend, frontend and browser jobs passed |
 
 The new PostgreSQL tests feed the agent the kind of misreadings Nemotron made and drive real chat, MCP and browser approval endpoints:
 
@@ -69,7 +70,7 @@ The agent now shows suitable dishes and leaves the cart alone. Each case passes 
 
 ## Limits
 
-- The live results above are the implementer's own checks, not the final qualification.
+- The implementer ran every live check above. None was run by the owner. They repeat 8 fixed scenarios and do not measure general accuracy.
 - The order rules cover English wording. Unusual phrasing falls back to the model's reading, or to showing dishes.
 - "I want ..." without a named dish shows options instead of ordering.
 - NVIDIA quota and cost remain unknown.
@@ -77,7 +78,7 @@ The agent now shows suitable dishes and leaves the cart alone. Each case passes 
 
 ## Owner's live qualification
 
-Keep Docker running and port 8000 free. Takes about 6 minutes and makes about 40 model calls. It uses only the local database on port 55432.
+Keep Docker running and port 8000 free. Takes about 4 minutes and makes about 24 model calls. It uses only the local database on port 55432.
 
 ```powershell
 cd E:\twiggy-genie

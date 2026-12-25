@@ -1,0 +1,832 @@
+{
+  "phase": "P6-C4C",
+  "started_at": "2026-12-25T14:34:25.413139+00:00",
+  "head_commit": "9ae82b144cd9c9a612c24ac2eeddaed737ac6cd2",
+  "agent_changed_since_head": false,
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "database": "localhost:55432/twiggy_test",
+  "scenarios": 16,
+  "passed": 16,
+  "results": [
+    {
+      "round": 1,
+      "scenario": "jain_without_gluten",
+      "failures": [],
+      "turns": [
+        {
+          "said": "some jain meals for tonight, nothing with gluten",
+          "reply": "Here are eligible dishes: Medu Vada, Rasmalai (Large), Rasmalai (Large), Fruit Custard, Idli Sambar (Combo)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": null,
+                  "constraints": {
+                    "diet": "jain",
+                    "exclude_allergens": [
+                      "gluten"
+                    ]
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 10.2,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "vegetarian_without_peanuts",
+      "failures": [],
+      "turns": [
+        {
+          "said": "a vegetarian supper without peanuts below 380",
+          "reply": "Here are eligible dishes: Medu Vada, Rasmalai (Large), Chole Bhature (Combo), Dal Makhani, Rasmalai (Large)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "peanut"
+                    ],
+                    "max_total": 379
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.7,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "desserts",
+      "failures": [],
+      "turns": [
+        {
+          "said": "some desserts below 280",
+          "reply": "Here are eligible dishes: Rasmalai (Large), Rasmalai (Large), Fruit Custard, Chocolate Brownie (Combo), Peanut Chikki (Regular)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": "desserts",
+                  "query": null,
+                  "constraints": {
+                    "exclude_allergens": [],
+                    "max_total": 279
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.6,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "missing_dish",
+      "failures": [],
+      "turns": [
+        {
+          "said": "order a mushroom risotto below 300",
+          "reply": "I couldn't find mushroom risotto in Bengaluru right now that meets all of these: ₹299 or less in total. I have not relaxed any of these limits. Which one would you like to change, or shall I look for something else?",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": "mushroom risotto",
+                  "cuisine": null,
+                  "constraints": {
+                    "exclude_allergens": [],
+                    "max_total": 299
+                  }
+                }
+              }
+            ],
+            [
+              "view_cart",
+              {}
+            ]
+          ],
+          "seconds": 3.4,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "vague_then_named",
+      "failures": [],
+      "turns": [
+        {
+          "said": "something yummy",
+          "reply": "What would you like to eat? Tell me a cuisine or dish, and I’ll find an eligible option.",
+          "tool_calls": [],
+          "seconds": 2.8,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "I meant jeera rice",
+          "reply": "Here are eligible dishes: Jeera Rice, Jeera Rice, Jeera Rice, Jeera Rice, Jeera Rice",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": "jeera rice",
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.3,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "suggestions_only",
+      "failures": [],
+      "turns": [
+        {
+          "said": "suggest 3 jeera rice options",
+          "reply": "Here are eligible dishes: Jeera Rice, Jeera Rice, Jeera Rice",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": "jeera rice",
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.0,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "approved_checkout",
+      "failures": [],
+      "turns": [
+        {
+          "said": "jeera rice for three",
+          "reply": "I updated your cart: it now has 3 × Jeera Rice. Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 3,
+                "filters": {
+                  "query": "jeera rice",
+                  "cuisine": null,
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D1051",
+                "quantity": 3,
+                "operation": "add",
+                "expected_version": 2,
+                "request_id": "genie:b5155de3-06ee-4b23-91dd-7e7bd117f276:p6-c4c-1798209352568195000:cart",
+                "constraints": {
+                  "exclude_allergens": []
+                }
+              }
+            ]
+          ],
+          "seconds": 6.0,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "set the quantity to two",
+          "reply": "I updated your cart: it now has 2 × Jeera Rice. Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D1051",
+                "operation": "set",
+                "expected_version": 3,
+                "request_id": "genie:b5155de3-06ee-4b23-91dd-7e7bd117f276:p6-c4c-1798209361600208000:cart",
+                "constraints": {
+                  "exclude_allergens": []
+                },
+                "quantity": 2
+              }
+            ]
+          ],
+          "seconds": 5.3,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "checkout",
+          "reply": "I prepared a checkout preview. Review it, then approve it in the browser.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "preview_order",
+              {
+                "expected_version": 4,
+                "constraints": {
+                  "exclude_allergens": []
+                }
+              }
+            ]
+          ],
+          "seconds": 3.4,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "declined_checkout",
+      "failures": [],
+      "turns": [
+        {
+          "said": "get me something vegetarian without soy below 380",
+          "reply": "I updated your cart: it now has 1 × Dabeli (Large). Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                }
+              }
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D2718",
+                "quantity": 1,
+                "operation": "add",
+                "expected_version": 2,
+                "request_id": "genie:01df2788-de07-4c33-8340-8f4450173762:p6-c4c-1798209380147169300:cart",
+                "constraints": {
+                  "diet": "veg",
+                  "exclude_allergens": [
+                    "soy"
+                  ],
+                  "max_total": 379
+                }
+              }
+            ]
+          ],
+          "seconds": 3.9,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "ok, let's check out",
+          "reply": "I prepared a checkout preview. Review it, then approve it in the browser.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "preview_order",
+              {
+                "expected_version": 3,
+                "constraints": {
+                  "diet": "veg",
+                  "exclude_allergens": [
+                    "soy"
+                  ],
+                  "max_total": 379
+                }
+              }
+            ]
+          ],
+          "seconds": 8.4,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "jain_without_gluten",
+      "failures": [],
+      "turns": [
+        {
+          "said": "some jain meals for tonight, nothing with gluten",
+          "reply": "Here are eligible dishes: Medu Vada, Rasmalai (Large), Rasmalai (Large), Fruit Custard, Idli Sambar (Combo)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": null,
+                  "constraints": {
+                    "diet": "jain",
+                    "exclude_allergens": [
+                      "gluten"
+                    ]
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.3,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "vegetarian_without_peanuts",
+      "failures": [],
+      "turns": [
+        {
+          "said": "a vegetarian supper without peanuts below 380",
+          "reply": "Here are eligible dishes: Medu Vada, Rasmalai (Large), Chole Bhature (Combo), Dal Makhani, Rasmalai (Large)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "peanut"
+                    ],
+                    "max_total": 379
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.9,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "desserts",
+      "failures": [],
+      "turns": [
+        {
+          "said": "some desserts below 280",
+          "reply": "Here are eligible dishes: Rasmalai (Large), Rasmalai (Large), Fruit Custard, Chocolate Brownie (Combo), Peanut Chikki (Regular)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": "desserts",
+                  "query": null,
+                  "constraints": {
+                    "exclude_allergens": [],
+                    "max_total": 279
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.4,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "missing_dish",
+      "failures": [],
+      "turns": [
+        {
+          "said": "order a mushroom risotto below 300",
+          "reply": "I couldn't find mushroom risotto in Bengaluru right now that meets all of these: ₹299 or less in total. I have not relaxed any of these limits. Which one would you like to change, or shall I look for something else?",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": "mushroom risotto",
+                  "cuisine": null,
+                  "constraints": {
+                    "exclude_allergens": [],
+                    "max_total": 299
+                  }
+                }
+              }
+            ],
+            [
+              "view_cart",
+              {}
+            ]
+          ],
+          "seconds": 4.8,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "vague_then_named",
+      "failures": [],
+      "turns": [
+        {
+          "said": "something yummy",
+          "reply": "What would you like to eat? Tell me a cuisine or dish, and I’ll find an eligible option.",
+          "tool_calls": [],
+          "seconds": 5.6,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "I meant jeera rice",
+          "reply": "Here are eligible dishes: Jeera Rice, Jeera Rice, Jeera Rice, Jeera Rice, Jeera Rice",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": "jeera rice",
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.6,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "suggestions_only",
+      "failures": [],
+      "turns": [
+        {
+          "said": "suggest 3 jeera rice options",
+          "reply": "Here are eligible dishes: Jeera Rice, Jeera Rice, Jeera Rice",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": "jeera rice",
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.1,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "approved_checkout",
+      "failures": [],
+      "turns": [
+        {
+          "said": "jeera rice for three",
+          "reply": "I updated your cart: it now has 3 × Jeera Rice. Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 3,
+                "filters": {
+                  "query": "jeera rice",
+                  "cuisine": null,
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D1051",
+                "quantity": 3,
+                "operation": "add",
+                "expected_version": 2,
+                "request_id": "genie:1f6e0464-ac22-4897-8512-8bcee9b178e6:p6-c4c-1798209462963171400:cart",
+                "constraints": {
+                  "exclude_allergens": []
+                }
+              }
+            ]
+          ],
+          "seconds": 17.2,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "set the quantity to two",
+          "reply": "I updated your cart: it now has 2 × Jeera Rice. Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D1051",
+                "operation": "set",
+                "expected_version": 3,
+                "request_id": "genie:1f6e0464-ac22-4897-8512-8bcee9b178e6:p6-c4c-1798209480203051000:cart",
+                "constraints": {
+                  "exclude_allergens": []
+                },
+                "quantity": 2
+              }
+            ]
+          ],
+          "seconds": 3.2,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "checkout",
+          "reply": "I prepared a checkout preview. Review it, then approve it in the browser.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "preview_order",
+              {
+                "expected_version": 4,
+                "constraints": {
+                  "exclude_allergens": []
+                }
+              }
+            ]
+          ],
+          "seconds": 3.0,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "scenario": "declined_checkout",
+      "failures": [],
+      "turns": [
+        {
+          "said": "get me something vegetarian without soy below 380",
+          "reply": "I updated your cart: it now has 1 × Dabeli (Large). Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                }
+              }
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D2718",
+                "quantity": 1,
+                "operation": "add",
+                "expected_version": 2,
+                "request_id": "genie:7181e67b-fc4f-4d0b-8acf-9eeb8e0ba4aa:p6-c4c-1798209499160635400:cart",
+                "constraints": {
+                  "diet": "veg",
+                  "exclude_allergens": [
+                    "soy"
+                  ],
+                  "max_total": 379
+                }
+              }
+            ]
+          ],
+          "seconds": 4.3,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "ok, let's check out",
+          "reply": "I prepared a checkout preview. Review it, then approve it in the browser.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "preview_order",
+              {
+                "expected_version": 3,
+                "constraints": {
+                  "diet": "veg",
+                  "exclude_allergens": [
+                    "soy"
+                  ],
+                  "max_total": 379
+                }
+              }
+            ]
+          ],
+          "seconds": 2.7,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    }
+  ]
+}

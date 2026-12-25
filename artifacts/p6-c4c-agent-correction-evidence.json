@@ -58,7 +58,7 @@
     "total": 19
   },
   "live_development_checks": {
-    "note": "run by the implementer; the owner's run is pending",
+    "note": "run by the implementer, not the owner",
     "qualification_requests_passed": 14,
     "qualification_requests": 14,
     "qualification_verdict": "accepted_unverified_quota",
@@ -76,6 +76,13 @@
         "passed": 8,
         "scenarios": 8,
         "failed": []
+      },
+      {
+        "file": "artifacts/p6-c4c-live-check/run-20261225T143425Z/result.json",
+        "passed": 16,
+        "scenarios": 16,
+        "failed": [],
+        "commit": "9ae82b1"
       }
     ]
   }
