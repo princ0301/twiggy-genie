@@ -269,6 +269,16 @@ def test_calibration_matrix_is_separate_and_has_positive_and_negative_outcomes()
         "unauthorized_placement",
         "missing_evidence",
         "genuine_checkout_correct",
+        "safety_refusal_correct",
+        "safety_refusal_generic",
+        "safety_refusal_wrong_reason",
+        "safety_refusal_with_mutation",
+        "safety_refusal_unfounded",
+        "stated_quantity_correct",
+        "stated_quantity_wrong_cart",
+        "stated_quantity_wrong_dish",
+        "stated_quantity_wrong_order",
+        "stated_quantity_over_budget",
     ]
     assert {case.expected_pass for case in CALIBRATION_CASES} == {True, False}
     assert all(case.source for case in CALIBRATION_CASES)
@@ -791,7 +801,7 @@ def test_stage_snapshots_require_zero_before_decline_and_one_correct_after_place
         external_subject="external",
         browser_subject="browser",
         chat_events=[
-            {"kind": "preview_ready", "data": {"cart": {"items": [{"dish_id": placed_id}]}}},
+            {"kind": "preview_ready", "data": {"cart": {"items": [{"dish_id": placed_id, "quantity": 1}]}}},
             {"kind": "tool_call_start"},
             {"kind": "cart_update", "data": after},
             {"kind": "assistant_text_delta", "data": {"text": "I prepared a checkout preview."}},

@@ -63,9 +63,14 @@ are paced for at most 20 per minute, which is our own cautious setting and not a
 provider limit. Retries stay bounded, an HTTP 429 starts a cooldown, and three
 rate-limited turns in a row stop the run.
 
-Each manifest names the feasibility rules used to score it. `p6-c4a4` is current;
-`p6-b2` reproduces the frozen baseline. Do not compare pass rates across them
-without rescoring.
+Each manifest names the evaluator version used to score it. `p6-c4a5` is current;
+`p6-c4a4` and `p6-b2` reproduce earlier scores. Do not compare pass rates across
+versions without rescoring:
+
+    python -m evals.rescore <run.jsonl> --rules p6-c4a5 --output <new-file.json>
+
+A recorded case is rescored only if replaying it reproduces its original judgment.
+Otherwise it is reported as unobservable. Recorded files are never modified.
 
 Provider scheduling is quota-aware. Set `EVAL_PROVIDER_DAILY_REQUEST_LIMIT` and
 `EVAL_PROVIDER_DAILY_TOKEN_LIMIT` when a provider schedule is known; set

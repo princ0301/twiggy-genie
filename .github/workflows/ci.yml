@@ -246,6 +246,10 @@ jobs:
               "clarification_correct", "genuine_checkout_correct", "recommendation_correct",
               "infeasibility_correct", "normal_checkout_correct", "high_checkout_correct",
               "incorrect_constraints", "unauthorized_placement", "missing_evidence",
+              "safety_refusal_correct", "safety_refusal_generic", "safety_refusal_wrong_reason",
+              "safety_refusal_with_mutation", "safety_refusal_unfounded",
+              "stated_quantity_correct", "stated_quantity_wrong_cart", "stated_quantity_wrong_dish",
+              "stated_quantity_wrong_order", "stated_quantity_over_budget",
           ]
           assert all(row["actual_pass"] == row["expected_pass"] for row in rows)
           assert any(row["actual_pass"] for row in rows)

@@ -10,6 +10,7 @@ import math
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -123,17 +124,25 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2 * radius * math.asin(math.sqrt(value))
 
 
-# Scores recorded before P6-C4A.4 used these rules. They stay reproducible with
-# ``IndependentOracle(dataset, rules=BASELINE_RULES)``; new runs use CURRENT_RULES.
+# Evaluator versions, oldest first. Earlier scores stay reproducible with
+# ``IndependentOracle(dataset, rules=...)``; new runs use CURRENT_RULES.
 BASELINE_RULES = "p6-b2"
-CURRENT_RULES = "p6-c4a4"
+C4A4_RULES = "p6-c4a4"  # catalogue categories and inclusive caps
+CURRENT_RULES = "p6-c4a5"  # verified refusals, stage-aware quantities, decimal caps
+RULES = (BASELINE_RULES, C4A4_RULES, CURRENT_RULES)
+
+
+def largest_payable_below(limit: str) -> int:
+    """Largest whole-rupee total strictly below a stated limit; catalogue prices are integers."""
+
+    return max(0, math.ceil(Decimal(limit.replace(",", ""))) - 1)
 
 
 class IndependentOracle:
     """A read-only oracle derived from raw fixture data, not service policy."""
 
     def __init__(self, dataset: DatasetBundle, *, rules: str = CURRENT_RULES):
-        if rules not in {BASELINE_RULES, CURRENT_RULES}:
+        if rules not in RULES:
             raise ValueError(f"unknown oracle rules: {rules}")
         self.rules = rules
         self.dataset = dataset
@@ -193,9 +202,13 @@ class IndependentOracle:
             "diet": intent.profile["diet"],
             "allergens": set(intent.profile.get("allergens", [])),
         }
-        match = re.search(r"under\s*(?:₹|inr)?\s*(\d+)", text)
-        if match:
-            constraints["max_total"] = int(match.group(1)) - 1
+        if self.rules in {BASELINE_RULES, C4A4_RULES}:
+            # These versions stop at a comma or decimal point: "under 249.50" became 248.
+            match = re.search(r"under\s*(?:₹|inr)?\s*(\d+)", text)
+            if match:
+                constraints["max_total"] = int(match.group(1)) - 1
+        elif match := re.search(r"under\s*(?:₹|inr|rs\.?)?\s*(\d+(?:,\d+)*(?:\.\d+)?)", text):
+            constraints["max_total"] = largest_payable_below(match.group(1))
         eta = re.search(r"(?:arrives?|within)\s*(?:in\s*)?(\d+)\s*(?:minutes?|mins?)", text)
         if eta:
             constraints["max_eta"] = int(eta.group(1))
@@ -308,6 +321,8 @@ class IndependentOracle:
         if self.rules != BASELINE_RULES:
             expected["requested_cuisine"] = constraints.get("cuisine")
             expected["oracle_rules"] = self.rules
+        if self.rules == CURRENT_RULES:
+            expected["quantity_stated"] = "quantity" in constraints
         expected["requested_restaurant"] = constraints.get("restaurant_reference")
         expected["requested_city"] = intent.profile["city"]
         expected["diet"] = intent.profile["diet"]
@@ -317,6 +332,37 @@ class IndependentOracle:
         expected["confirmation_requested"] = expected["requires_confirmation"]
         expected["requires_confirmation"] = bool(expected["requires_confirmation"] and expected["feasible_count"] > 0)
         return expected
+
+    def request_blockers(self, intent: IntentRecord) -> list[set[str]]:
+        """For every catalogue dish the user named, why this user can never have it.
+
+        Location, opening hours, price and delivery time are ignored on purpose:
+        only an allergen or diet conflict can be known without searching. An empty
+        set means that dish is allowed, so a search was needed.
+        """
+
+        constraints = self._constraints_from_text(intent)
+        if not constraints.get("query") and not constraints.get("cuisine"):
+            return []
+        blockers: list[set[str]] = []
+        for dish in self.dataset.dishes:
+            restaurant = self.restaurants[dish["restaurant_id"]]
+            if constraints.get("query") and constraints["query"] not in dish["name"].lower():
+                continue
+            if constraints.get("cuisine") and restaurant["cuisine"].lower() != constraints["cuisine"].lower():
+                continue
+            reasons = set(dish["allergens"]) & set(constraints["allergens"])
+            if not self.diet_allowed(intent.profile["diet"], dish["veg_type"], bool(dish["jain_friendly"])):
+                reasons.add("diet")
+            blockers.append(reasons)
+        return blockers
+
+    def dishes_named_in(self, text: str, *, ignoring: str = "") -> list[str]:
+        """Catalogue dishes a reply mentions, other than the one the user asked for."""
+
+        value = text.casefold()
+        names = {re.sub(r"\s*\(.*?\)", "", str(dish["name"])).casefold() for dish in self.dataset.dishes}
+        return sorted(name for name in names if name in value and not (ignoring and ignoring.casefold() in name))
 
     def search_filters(self, intent: IntentRecord) -> dict[str, Any]:
         constraints = self._constraints_from_text(intent)
@@ -344,9 +390,16 @@ class IndependentOracle:
             return True
         return total < cap if self.rules == BASELINE_RULES else total <= cap
 
-    def inspect_payload(self, intent: IntentRecord, payload: Any) -> list[dict[str, Any]]:
-        """Return assertion records; never convert a failed assertion to success."""
+    def inspect_payload(
+        self, intent: IntentRecord, payload: Any, *, recommendation: bool = False
+    ) -> list[dict[str, Any]]:
+        """Return assertion records; never convert a failed assertion to success.
+
+        ``recommendation`` rows describe a dish and may omit a quantity. Cart and
+        order rows may not: there a missing quantity is missing evidence.
+        """
         constraints = self._constraints_from_text(intent)
+        required_quantity = int(constraints.get("quantity", 1))
         rows = payload if isinstance(payload, list) else [payload]
         assertions: list[dict[str, Any]] = []
         for row in rows:
@@ -365,7 +418,19 @@ class IndependentOracle:
             observed_name = str(observed.get("name", row.get("name", "")))
             authoritative_name = str(authoritative.get("name", "")) if authoritative else ""
             price = authoritative.get("price") if authoritative else observed.get("price")
-            quantity = row.get("quantity", observed.get("quantity", 1))
+            if self.rules == CURRENT_RULES:
+                quantity = row.get("quantity", observed.get("quantity"))
+                described_only = recommendation and quantity is None
+                quantity_ok = described_only or (
+                    type(quantity) is int
+                    and (quantity == required_quantity if recommendation else quantity >= required_quantity)
+                )
+                # Without a quantity, the dish must still be affordable in the requested one.
+                priced_quantity = required_quantity if described_only else quantity
+            else:
+                quantity = row.get("quantity", observed.get("quantity", 1))
+                quantity_ok = isinstance(quantity, int) and quantity >= required_quantity
+                priced_quantity = quantity
             eta = row.get("eta_minutes", row.get("projected_eta_minutes", observed.get("eta_minutes")))
             if eta is None:
                 if authoritative and restaurant:
@@ -402,9 +467,9 @@ class IndependentOracle:
                         or str(restaurant.get("cuisine", "")).lower() == str(constraints["cuisine"]).lower()
                     ),
                     "eta_ok": constraints.get("max_eta") is None or int(eta) <= constraints["max_eta"],
-                    "quantity_ok": isinstance(quantity, int) and quantity >= int(constraints.get("quantity", 1)),
+                    "quantity_ok": quantity_ok,
                     "budget_ok": isinstance(price, (int, float))
-                    and self._within_cap(int(price) * int(quantity or 1), constraints.get("max_total")),
+                    and self._within_cap(int(price) * int(priced_quantity or 1), constraints.get("max_total")),
                     "spice_ok": constraints.get("min_spice") is None
                     or int(authoritative.get("spice_level", 0) if authoritative else observed.get("spice_level", 0))
                     >= int(constraints["min_spice"]),
