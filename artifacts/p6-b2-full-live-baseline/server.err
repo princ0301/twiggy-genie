@@ -1,0 +1,908 @@
+E:\twiggy-genie\.venv\Lib\site-packages\langgraph\cache\base\__init__.py:8: LangChainPendingDeprecationWarning: The default value of `allowed_objects` will change in a future version. Pass an explicit value (e.g., allowed_objects='messages' or allowed_objects='core') to suppress this warning.
+  from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+INFO:     Started server process [26900]
+INFO:     Waiting for application startup.
+twiggy_startup
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+Terminating session: None
+Processing request of type ListToolsRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+HTTP Request: POST https://api.groq.com/openai/v1/chat/completions "HTTP/1.1 429 Too Many Requests"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Terminating session: None

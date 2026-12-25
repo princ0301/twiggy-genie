@@ -40,6 +40,40 @@ mcp = FastMCP(
 )
 
 
+def create_mcp_server() -> FastMCP:
+    """Create an independent MCP server instance for an application lifespan.
+
+    The SDK session manager is intentionally single-use.  A factory keeps test
+    and embedded application instances isolated while the module-level ``mcp``
+    remains available for the frozen contract inspection tools.
+    """
+
+    return FastMCP(
+        "Twiggy Genie",
+        streamable_http_path="/",
+        json_response=True,
+        stateless_http=True,
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=[
+                "127.0.0.1",
+                "127.0.0.1:*",
+                "localhost",
+                "localhost:*",
+                "[::1]",
+                "[::1]:*",
+            ],
+            allowed_origins=[
+                "http://127.0.0.1",
+                "http://127.0.0.1:*",
+                "http://localhost",
+                "http://localhost:*",
+                "http://[::1]",
+                "http://[::1]:*",
+            ],
+        ),
+    )
+
+
 async def _json_error(send: Send, status_code: int, message: str) -> None:
     import json
 
@@ -98,14 +132,20 @@ class AuthenticatedMCPApp:
             db.close()
 
 
-def build_mcp_app(settings: Settings, *, session_factory: sessionmaker = SessionLocal) -> ASGIApp:
+def build_mcp_app(
+    settings: Settings,
+    *,
+    session_factory: sessionmaker = SessionLocal,
+    mcp_server: FastMCP | None = None,
+) -> ASGIApp:
     # The SDK performs its own DNS-rebinding checks before our principal gate.
     # MCP host policy is intentionally independent from browser CORS origins.
+    server = mcp_server or mcp
     hosts = list(settings.mcp_allowed_hosts)
-    security = mcp.settings.transport_security
+    security = server.settings.transport_security
     assert security is not None
     security.allowed_hosts = sorted(hosts)
     security.allowed_origins = list(settings.allowed_origins)
-    register_tools(mcp, session_factory, settings.mcp_cursor_signing_key.get_secret_value())
-    inner = mcp.streamable_http_app()
+    register_tools(server, session_factory, settings.mcp_cursor_signing_key.get_secret_value())
+    inner = server.streamable_http_app()
     return AuthenticatedMCPApp(inner, settings, session_factory)

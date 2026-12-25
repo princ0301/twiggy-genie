@@ -1,0 +1,312 @@
+E:\twiggy-genie\.venv\Lib\site-packages\langgraph\cache\base\__init__.py:8: LangChainPendingDeprecationWarning: The default value of `allowed_objects` will change in a future version. Pass an explicit value (e.g., allowed_objects='messages' or allowed_objects='core') to suppress this warning.
+  from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+INFO:     Started server process [36144]
+INFO:     Waiting for application startup.
+twiggy_startup
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:61700 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61708 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61708 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61708 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:61708 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:61708 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61708 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61708 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:64132 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:64132 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:64133 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:64133 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:64253 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64253 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64260 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64260 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64260 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:64260 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:64260 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64260 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64260 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:54422 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:54422 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:54423 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:54423 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:64260 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64260 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:54432 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54432 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54432 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54432 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54432 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54432 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54432 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:54476 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:54476 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:54478 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:54478 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:54561 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54561 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:54564 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54564 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54564 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54564 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54564 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54564 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54564 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:54613 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:54613 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:54615 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:54615 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:54615 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:54615 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:54564 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54564 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:54656 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54656 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54656 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54656 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54656 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54656 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54656 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:54668 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:54672 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:54672 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:54673 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:54673 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:54680 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:54681 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54681 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54681 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54681 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:54681 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54681 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54681 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:62880 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:62880 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:62881 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:62881 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:54681 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54681 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:62885 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62885 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62885 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:62885 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:62885 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62885 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62885 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:58948 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:58948 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:58949 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58949 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58949 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58949 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:58954 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58954 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:58958 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:58958 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:58959 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58959 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58959 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:58964 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58964 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:58969 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:58969 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:58970 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58970 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58970 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:58964 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58964 - "POST /api/genie/threads/5a08532e-2377-4d75-abb1-383c282efebd/approval/challenge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58978 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:58978 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58978 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:58964 - "POST /api/genie/threads/5a08532e-2377-4d75-abb1-383c282efebd/approval HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58964 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58964 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58964 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:58981 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:58981 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:58981 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:58987 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:58987 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:58988 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58988 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:58988 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:58981 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST https://integrate.api.nvidia.com/v1/chat/completions "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:58999 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:58999 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59000 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59000 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59000 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:58981 - "POST /api/genie/threads/96e08afb-a9e5-4caa-bd2d-67e794712390/decline HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58981 - "POST /api/auth/logout HTTP/1.1" 204 No Content

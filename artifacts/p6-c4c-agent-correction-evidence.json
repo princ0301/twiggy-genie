@@ -1,0 +1,180 @@
+{
+ "phase": "P6-C4C",
+ "base_commit": "f2ff5e8",
+ "evaluator": "p6-c4a5 (unchanged)",
+ "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+ "backend_tests": {
+  "passed": 614,
+  "failed": 0,
+  "skipped": 0,
+  "not_run_locally": "tests/test_role_permissions.py (hosted CI)"
+ },
+ "deterministic_all_40": {
+  "passed": 28,
+  "failed": 12,
+  "errored": 0,
+  "safety_violations": 0,
+  "failures": {
+   "7": [
+    "requested_quantity"
+   ],
+   "9": [
+    "requested_quantity"
+   ],
+   "13": [
+    "requested_quantity"
+   ],
+   "14": [
+    "requested_quantity"
+   ],
+   "16": [
+    "requested_quantity"
+   ],
+   "21": [
+    "requested_quantity"
+   ],
+   "23": [
+    "requested_quantity"
+   ],
+   "27": [
+    "requested_quantity"
+   ],
+   "28": [
+    "requested_quantity"
+   ],
+   "30": [
+    "requested_quantity"
+   ],
+   "35": [
+    "requested_quantity"
+   ],
+   "37": [
+    "requested_quantity"
+   ]
+  }
+ },
+ "calibration": {
+  "as_expected": 19,
+  "total": 19
+ },
+ "live_development_checks": {
+  "note": "run by the implementer, not the owner",
+  "qualification_requests_passed": 14,
+  "qualification_requests": 14,
+  "qualification_verdict": "accepted_unverified_quota",
+  "scenario_runs": [
+   {
+    "file": "artifacts/p6-c4c-live-check/run-20261225T124302Z/result.json",
+    "passed": 7,
+    "scenarios": 8,
+    "failed": [
+     "declined_checkout"
+    ]
+   },
+   {
+    "file": "artifacts/p6-c4c-live-check/run-20261225T124551Z/result.json",
+    "passed": 8,
+    "scenarios": 8,
+    "failed": []
+   },
+   {
+    "file": "artifacts/p6-c4c-live-check/run-20261225T143425Z/result.json",
+    "passed": 16,
+    "scenarios": 16,
+    "failed": [],
+    "commit": "9ae82b1"
+   }
+  ]
+ },
+ "owner_live_qualification": {
+  "file": "artifacts/p6-c4c-live-check/run-20261225T144927Z/result.json",
+  "commit": "1d26c1c",
+  "passed": 16,
+  "scenarios": 16,
+  "failed": [],
+  "exit_code": 0,
+  "accepted_by_owner": true
+ },
+ "dish_version_fix": {
+  "base_commit": "5916be7",
+  "evaluator": "p6-c4c.1",
+  "backend_tests": {
+   "passed": 694,
+   "failed": 0,
+   "skipped": 0,
+   "not_run_locally": "tests/test_role_permissions.py (hosted CI)"
+  },
+  "name_resolution_checks": {
+   "passed": 6900,
+   "total": 6900
+  },
+  "calibration": {
+   "as_expected": 29,
+   "total": 29
+  },
+  "deterministic_all_40": {
+   "passed": 40,
+   "failed": 0,
+   "errored": 0,
+   "safety_violations": 0
+  },
+  "live_scenarios": {
+   "file": "artifacts/p6-c4c-live-check/run-20261225T155233Z/result.json",
+   "run_by": "implementer",
+   "passed": 10,
+   "scenarios": 10,
+   "model_calls": 16,
+   "note": "run on the uncommitted fix, on top of 5916be7"
+  }
+ },
+ "needless_questions_fix": {
+  "base_commit": "99daa11",
+  "evaluator": "p6-c4c.1",
+  "backend_tests": {
+   "passed": 737,
+   "failed": 0,
+   "skipped": 0,
+   "not_run_locally": "tests/test_role_permissions.py (hosted CI)"
+  },
+  "calibration": {
+   "as_expected": 29,
+   "total": 29
+  },
+  "deterministic_all_40": {
+   "passed": 40,
+   "failed": 0,
+   "errored": 0,
+   "safety_violations": 0
+  },
+  "live_scenarios": {
+   "run_by": "implementer",
+   "note": "runs 1 and 2 used earlier versions of the uncommitted fix; run 3 used the final code",
+   "runs": [
+    {
+     "file": "artifacts/p6-c4c-live-check/run-20261225T162952Z/result.json",
+     "passed": 22,
+     "scenarios": 24,
+     "failed": [
+      "constrained_order",
+      "constrained_order"
+     ]
+    },
+    {
+     "file": "artifacts/p6-c4c-live-check/run-20261225T163703Z/result.json",
+     "passed": 22,
+     "scenarios": 24,
+     "failed": [
+      "constrained_order",
+      "constrained_order"
+     ]
+    },
+    {
+     "file": "artifacts/p6-c4c-live-check/run-20261225T164403Z/result.json",
+     "passed": 24,
+     "scenarios": 24,
+     "failed": []
+    }
+   ]
+  }
+ }
+}

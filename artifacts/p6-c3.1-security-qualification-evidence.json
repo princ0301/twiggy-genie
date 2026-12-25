@@ -1,0 +1,53 @@
+{
+  "schema": "twiggy-genie.p6-c3.1.security-evidence.v1",
+  "sanitized": true,
+  "environment": {
+    "database": "local disposable PostgreSQL",
+    "database_host": "127.0.0.1",
+    "database_port": 55432,
+    "database_name": "twiggy_test",
+    "production_or_supabase": false,
+    "provider_mode": "deterministic test provider"
+  },
+  "checkout_qualification": {
+    "test": "test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version",
+    "result": "PASS",
+    "transport": "authenticated browser chat to Streamable HTTP MCP",
+    "dish_id": "D1656",
+    "quantity": 2,
+    "cart_version_assertion": "two persisted cart_update versions, each exactly one greater than the preceding persisted version",
+    "orders_before_approval": 0,
+    "orders_after_two_non_checkout_turns": 0,
+    "foreign_subject_or_handle": "not recorded"
+  },
+  "provider_boundary": {
+    "test": "test_p631_upstream_429_reaches_http200_sse_evaluator",
+    "result": "PASS",
+    "http_status_to_chat": 200,
+    "upstream_status": 429,
+    "provider_request_count": 4,
+    "rate_limit_count": 4,
+    "retry_after_seconds": 0.0,
+    "evaluator_evidence": "provider_evidence_from_events",
+    "orders_after_failure": 0
+  },
+  "adversarial_and_regression": {
+    "guarded_postgresql_tests_passed": 80,
+    "focused_evaluator_agent_tests_passed": 58,
+    "covered": [
+      "confirmation boundaries",
+      "catalogue injection resistance",
+      "cross-user isolation and CSRF",
+      "duplicate placement and cart-version concurrency",
+      "execution fencing and replay recovery",
+      "MCP transport contract",
+      "provider quota/reset accounting"
+    ]
+  },
+  "blocked_release_gates": [
+    "public HTTPS MCP Inspector qualification",
+    "live Groq provider reset/account qualification",
+    "production restricted-role verification",
+    "final all-40 live benchmark"
+  ]
+}

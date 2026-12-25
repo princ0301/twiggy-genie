@@ -1,0 +1,1879 @@
+E:\twiggy-genie\.venv\Lib\site-packages\langgraph\cache\base\__init__.py:8: LangChainPendingDeprecationWarning: The default value of `allowed_objects` will change in a future version. Pass an explicit value (e.g., allowed_objects='messages' or allowed_objects='core') to suppress this warning.
+  from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+INFO:     Started server process [32980]
+INFO:     Waiting for application startup.
+twiggy_startup
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:63691 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63696 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63697 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63696 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63697 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63696 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63698 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63699 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63697 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63696 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63697 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63698 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63699 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63696 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63697 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63696 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63697 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63697 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63696 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63708 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:63709 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:63708 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:63709 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:63710 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63711 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63710 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63711 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63696 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63697 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63710 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63711 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63696 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63697 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63710 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63711 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63716 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63717 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63710 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63717 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:63716 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:63718 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63698 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63719 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63698 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63718 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63719 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59918 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:63699 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59918 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:63719 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+INFO:     127.0.0.1:63718 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63699 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59922 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63719 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63718 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63719 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63718 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63699 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:59922 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:63699 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63719 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59922 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:63697 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:63697 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:59922 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59922 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59928 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59928 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63696 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63699 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:63696 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:59930 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59931 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59931 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63698 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59928 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59928 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:63698 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:59928 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59931 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59935 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59935 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59931 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59928 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59931 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59928 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59935 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59937 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:59930 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59931 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59935 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59937 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:59930 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59931 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59935 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59938 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59939 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:59940 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59935 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59938 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59939 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:59940 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:59935 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59942 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59943 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59944 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59944 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59928 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59942 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59943 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59945 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59928 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59945 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59948 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:59931 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59931 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59948 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59949 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59935 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59935 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59949 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59931 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59930 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59931 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:59951 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:59951 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59952 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59953 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59953 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59935 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59952 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59928 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59935 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59928 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59952 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:59953 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Terminating session: None
+INFO:     127.0.0.1:59956 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59957 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Processing request of type CallToolRequest
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:59953 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:59952 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59956 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59957 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59953 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59952 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59958 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59959 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59952 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59953 - "PUT /api/profile/address HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59958 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59959 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59953 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59958 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59959 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53375 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:59930 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59930 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53375 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:59959 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:59959 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53377 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53378 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59935 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53378 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53377 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:59935 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:59928 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53378 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53380 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53380 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59928 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53378 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53383 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:59953 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53378 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53383 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:59953 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53380 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53378 - "PUT /api/profile/address HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53384 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53378 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53380 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53385 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53384 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53385 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53386 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53380 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53386 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53384 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53388 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53380 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53380 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53384 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53389 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53388 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53391 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53389 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53384 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53388 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53391 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53384 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53389 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53388 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53393 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53389 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53388 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53393 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:59928 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53389 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59928 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53393 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53388 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53396 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53389 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53396 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53393 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53389 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53396 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:59953 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53393 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53396 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53378 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53396 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53378 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59953 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53396 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53399 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53400 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53399 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53400 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53396 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53380 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53402 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53403 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53403 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53380 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53402 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53400 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53405 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53404 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53405 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53402 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53400 - "POST /api/addresses HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53404 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53402 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53400 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53405 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53404 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53402 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53405 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53400 - "PUT /api/profile/address HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53404 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53400 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53405 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53404 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53409 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53405 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53378 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53409 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53405 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53410 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53412 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53396 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53412 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53378 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53396 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53410 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53414 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53413 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53414 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53415 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:53410 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53413 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53415 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+Terminating session: None
+INFO:     127.0.0.1:53414 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53410 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53419 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53410 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53414 - "POST /api/addresses HTTP/1.1" 201 Created
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53419 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53414 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53405 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53405 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53419 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:53400 - "GET /api/cart HTTP/1.1" 200 OK
+Terminating session: None
+INFO:     127.0.0.1:53414 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53400 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53414 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53421 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53422 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53423 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53421 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:53396 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53422 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53423 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53396 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53425 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53426 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53428 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53425 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53426 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53428 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53425 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53430 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53414 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53430 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53414 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53400 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53430 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53400 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53430 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53434 - "GET /health/live HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53424 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53414 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53434 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53414 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53396 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53436 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53436 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53405 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53396 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53405 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53437 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53434 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53438 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53439 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53438 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53434 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53439 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53437 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53434 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53441 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53437 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53437 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53434 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53441 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "POST /api/addresses HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53437 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53434 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53441 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53437 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53444 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53441 - "POST /mcp HTTP/1.1" 200 OK
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53444 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53441 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53446 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53447 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53414 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53447 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53446 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53414 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53449 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53450 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53450 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53405 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53449 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53434 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53434 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53405 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53450 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53453 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53453 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53454 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53450 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53438 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53454 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53450 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53453 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53457 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53450 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53453 - "POST /api/addresses HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53457 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53450 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53453 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53459 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53453 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53459 - "POST /mcp HTTP/1.1" 202 Accepted
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53453 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53461 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53462 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53461 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53462 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53464 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53464 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53456 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53450 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53464 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53450 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53467 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53464 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53434 - "GET /api/cart HTTP/1.1" 200 OK
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53467 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53434 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53464 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53468 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53470 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53464 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53470 - "POST /mcp HTTP/1.1" 202 Accepted
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53468 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53471 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53468 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53438 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53453 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53471 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53453 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53472 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:53468 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53471 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53472 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53474 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53468 - "POST /mcp HTTP/1.1" 200 OK
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53471 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53475 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53474 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53471 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53477 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53475 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53477 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53471 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53450 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53475 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53477 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53450 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53475 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53479 - "GET /health/live HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53477 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53434 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53479 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53475 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53434 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53477 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53479 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53475 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53482 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53482 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53479 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53453 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53479 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53479 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53479 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53453 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53482 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53484 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53484 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53485 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53438 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53482 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53485 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53482 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53487 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53438 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53484 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53482 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53487 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53488 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53488 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53482 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53484 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53491 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53484 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53479 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53491 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53479 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53484 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53488 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53492 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53484 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53488 - "POST /api/addresses HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53493 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53492 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53493 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53494 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53488 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53494 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53495 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53488 - "PUT /api/profile/address HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53496 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53488 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53495 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53496 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53482 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53498 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53495 - "POST /mcp HTTP/1.1" 200 OK
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53482 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53498 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53495 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53499 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53500 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53484 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53495 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53499 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53484 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53500 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53502 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53495 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53503 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53503 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53502 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53488 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53504 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53488 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53502 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53479 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53479 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53504 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53506 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:53502 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53507 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53506 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+Terminating session: None
+INFO:     127.0.0.1:53504 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53507 - "GET /health/ready HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53502 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53508 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53504 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53502 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53507 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53508 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53504 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53507 - "POST /api/addresses HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53504 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53508 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53507 - "GET /api/profile HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53482 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53507 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53507 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53482 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53512 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53512 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53513 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53514 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53484 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53488 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53488 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53484 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53513 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53516 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53516 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53518 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53518 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53514 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53520 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53514 - "POST /api/addresses HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53520 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53516 - "POST /api/auth/signup HTTP/1.1" 201 Created
+INFO:     127.0.0.1:53514 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53507 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53520 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:53516 - "POST /api/addresses HTTP/1.1" 201 Created
+Terminating session: None
+INFO:     127.0.0.1:53507 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "PUT /api/profile/address HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53516 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53520 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53514 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53521 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53516 - "PUT /api/profile/address HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53520 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53521 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53516 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53523 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53520 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53523 - "POST /mcp HTTP/1.1" 202 Accepted
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53524 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:53525 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53525 - "POST /mcp HTTP/1.1" 202 Accepted
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53526 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53524 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53527 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53526 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53488 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53527 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53488 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53507 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53507 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53533 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53532 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53516 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53533 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53532 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53516 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type ListToolsRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53535 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53536 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53537 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53530 - "POST /api/addresses HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53535 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53537 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53536 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53530 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53538 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53535 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53536 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "PUT /api/profile/address HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53538 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53530 - "POST /api/chat/turns HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53535 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53536 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53538 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53540 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:53535 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+INFO:     127.0.0.1:53536 - "POST /mcp HTTP/1.1" 200 OK
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53538 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53540 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53536 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53535 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53538 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53543 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53538 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53543 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53538 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53507 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53530 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53507 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53514 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "GET /health/live HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "GET /health/ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53548 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53549 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53516 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53548 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53549 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53516 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53552 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53551 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53516 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "POST /api/auth/signup HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53552 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53551 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53553 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53547 - "POST /api/addresses HTTP/1.1" 201 Created
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53553 - "POST /mcp HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:53551 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53552 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Terminating session: None
+Terminating session: None
+INFO:     127.0.0.1:53547 - "GET /api/profile HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53554 - "POST /mcp HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53551 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53547 - "PUT /api/profile/address HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53547 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53551 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53554 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "GET /api/orders HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53551 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53556 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53554 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53514 - "POST /api/genie/threads/8bb3a9b8-892c-4c79-ba5e-19a4eb5fe827/approval/challenge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53556 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53514 - "POST /api/genie/threads/8bb3a9b8-892c-4c79-ba5e-19a4eb5fe827/approval HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53558 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53514 - "GET /api/orders HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53558 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "GET /api/cart HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53516 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53514 - "POST /api/genie/threads/8bb3a9b8-892c-4c79-ba5e-19a4eb5fe827/approval/challenge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53516 - "POST /api/genie/threads/b629d701-5dc6-4ab5-aec8-137d8eedf99c/approval/challenge HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53559 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "POST /api/chat/turns HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53560 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53559 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53561 - "POST /mcp HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53560 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53547 - "GET /api/cart HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53559 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53514 - "POST /api/genie/threads/8bb3a9b8-892c-4c79-ba5e-19a4eb5fe827/approval HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53561 - "POST /mcp HTTP/1.1" 202 Accepted
+Processing request of type CallToolRequest
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:53560 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53547 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53516 - "POST /api/genie/threads/b629d701-5dc6-4ab5-aec8-137d8eedf99c/approval HTTP/1.1" 200 OK
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53514 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53562 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53564 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53516 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53564 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53562 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53566 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53514 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53562 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53516 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53566 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53566 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53530 - "GET /api/orders HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53566 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53530 - "POST /api/genie/threads/3cedad70-5cce-47ff-b37d-6b7bc6c0de88/decline HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53566 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53530 - "GET /api/orders HTTP/1.1" 200 OK
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53566 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53530 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53530 - "POST /api/auth/logout HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53547 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "POST /api/chat/turns HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53570 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:53570 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:53571 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53571 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:53571 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:8000/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:53547 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "POST /api/genie/threads/ea491bd7-c8d9-4200-8488-c6318e236869/decline HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "GET /api/cart HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53547 - "POST /api/auth/logout HTTP/1.1" 204 No Content

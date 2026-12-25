@@ -1,0 +1,31 @@
+{
+  "phase": "P6-C4A.1",
+  "evidence_kind": "sanitized_provider_qualification",
+  "provider": "openai_compatible",
+  "endpoint_host": "integrate.api.nvidia.com",
+  "configured_model": "qwen/qwen4-35b-a3b",
+  "secret_value_recorded": false,
+  "reasoning_content_recorded": false,
+  "live_smoke": {
+    "status": "blocked",
+    "novel_requests_attempted": 1,
+    "request_count": 1,
+    "retry_count": 0,
+    "rate_limit_count": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "response_model": null,
+    "last_status": null,
+    "rate_limit_headers": {},
+    "failure_code": "UPSTREAM_NETWORK_ERROR",
+    "elapsed_ms": 15276.83,
+    "reason": "NVIDIA endpoint did not return an HTTP response within the bounded client timeout"
+  },
+  "regressions": {
+    "provider_and_oracle_focused": "64 passed",
+    "ruff": "passed",
+    "mypy": "passed"
+  },
+  "all_40_started": false,
+  "supabase_used": false
+}

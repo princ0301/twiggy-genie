@@ -1,0 +1,14 @@
+{
+  "phase": "P6-C4F",
+  "mode": "offline",
+  "set": "development",
+  "started_at": "2026-12-25T19:13:44.383001+00:00",
+  "head_commit": "5e86e4432a8bf8ce1b617fd53476ab537a50ec8c",
+  "uncommitted_changes": [],
+  "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+  "model": "deterministic",
+  "database": "localhost:55432/twiggy_test",
+  "scenarios": 28,
+  "passed": 28,
+  "failed": []
+}

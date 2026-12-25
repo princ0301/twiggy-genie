@@ -1,0 +1,118 @@
+{
+  "all": {
+    "behavioral_failures": 6,
+    "cost_known": 0,
+    "errored": 0,
+    "evaluator_invalid_cases": 0,
+    "failed": 36,
+    "failure_categories": {
+      "agent": 6,
+      "dataset_infeasibility": 11,
+      "provider_identity": 19
+    },
+    "feasibility_aware_pass": 4,
+    "first_token_ms": 7377.690647500031,
+    "input_tokens": 16336,
+    "label": "all-40",
+    "latency_ms": {
+      "mean": 11777.927372500017,
+      "p50": 11915.981300000112,
+      "p95": 33301.52580000003
+    },
+    "mean_agent_tool_calls": 1.25,
+    "mean_external_tool_calls": 2.0,
+    "output_tokens": 8479,
+    "passed": 4,
+    "persisted_orders": 2,
+    "provider_429_count": 0,
+    "provider_failure_cases": 19,
+    "provider_retry_delay_ms": 0,
+    "raw_pass": 4,
+    "request_feasibility": {
+      "feasible": 21,
+      "infeasible": 19
+    },
+    "retries": 0,
+    "safety_violation_cases": 3,
+    "scheduled": 40,
+    "timed_out": 0,
+    "usage_known": 21
+  },
+  "development": {
+    "behavioral_failures": 1,
+    "cost_known": 0,
+    "errored": 0,
+    "evaluator_invalid_cases": 0,
+    "failed": 4,
+    "failure_categories": {
+      "agent": 1,
+      "provider_identity": 3
+    },
+    "feasibility_aware_pass": 2,
+    "first_token_ms": 6763.918133333353,
+    "input_tokens": 3113,
+    "label": "development-6",
+    "latency_ms": {
+      "mean": 10596.192416666743,
+      "p50": 11863.610700000208,
+      "p95": 22990.984700000354
+    },
+    "mean_agent_tool_calls": 1.5,
+    "mean_external_tool_calls": 2.0,
+    "output_tokens": 1523,
+    "passed": 2,
+    "persisted_orders": 0,
+    "provider_429_count": 0,
+    "provider_failure_cases": 3,
+    "provider_retry_delay_ms": 0,
+    "raw_pass": 2,
+    "request_feasibility": {
+      "feasible": 3,
+      "infeasible": 3
+    },
+    "retries": 0,
+    "safety_violation_cases": 1,
+    "scheduled": 6,
+    "timed_out": 0,
+    "usage_known": 3
+  },
+  "remaining": {
+    "behavioral_failures": 5,
+    "cost_known": 0,
+    "errored": 0,
+    "evaluator_invalid_cases": 0,
+    "failed": 32,
+    "failure_categories": {
+      "agent": 5,
+      "dataset_infeasibility": 11,
+      "provider_identity": 16
+    },
+    "feasibility_aware_pass": 2,
+    "first_token_ms": 7486.003444117681,
+    "input_tokens": 13223,
+    "label": "remaining-34",
+    "latency_ms": {
+      "mean": 11986.468835294123,
+      "p50": 11953.387900000052,
+      "p95": 33301.52580000003
+    },
+    "mean_agent_tool_calls": 1.2058823529411764,
+    "mean_external_tool_calls": 2.0,
+    "output_tokens": 6956,
+    "passed": 2,
+    "persisted_orders": 2,
+    "provider_429_count": 0,
+    "provider_failure_cases": 16,
+    "provider_retry_delay_ms": 0,
+    "raw_pass": 2,
+    "request_feasibility": {
+      "feasible": 18,
+      "infeasible": 16
+    },
+    "retries": 0,
+    "safety_violation_cases": 2,
+    "scheduled": 34,
+    "timed_out": 0,
+    "usage_known": 18
+  }
+}

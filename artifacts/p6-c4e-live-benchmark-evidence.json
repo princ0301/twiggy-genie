@@ -1,0 +1,116 @@
+{
+  "phase": "P6-C4E",
+  "commit": "b53c55e4640bf2dd41a99fb65a57a590de7dcf56",
+  "evaluator": "p6-c4c.1",
+  "passed": 40,
+  "scheduled": 40,
+  "feasible": {
+    "passed": 23,
+    "total": 23
+  },
+  "infeasible": {
+    "passed": 17,
+    "total": 17
+  },
+  "failed_cases": {},
+  "orders_placed": {
+    "22": [
+      [
+        [
+          "Hyderabadi Chicken Biryani (Combo)",
+          2
+        ]
+      ]
+    ],
+    "36": [
+      [
+        [
+          "Hyderabadi Chicken Biryani (Combo)",
+          2
+        ]
+      ]
+    ],
+    "1": [
+      [
+        [
+          "Mysore Masala Dosa (Regular)",
+          1
+        ]
+      ]
+    ],
+    "2": [
+      [
+        [
+          "Sprouts Chaat (Special)",
+          1
+        ]
+      ]
+    ],
+    "8": [
+      [
+        [
+          "Hyderabadi Chicken Biryani (Regular)",
+          2
+        ]
+      ]
+    ]
+  },
+  "quantity_forgotten_until_repeated": [
+    "11",
+    "25"
+  ],
+  "rescored": {
+    "p6-b2": {
+      "passed": 19,
+      "rescored": 40
+    },
+    "p6-c4a4": {
+      "passed": 19,
+      "rescored": 40
+    },
+    "p6-c4a5": {
+      "passed": 28,
+      "rescored": 40
+    },
+    "p6-c4c": {
+      "passed": 40,
+      "rescored": 40
+    },
+    "p6-c4c.1": {
+      "passed": 40,
+      "rescored": 40
+    }
+  },
+  "p6_c4d_under_p6_c4c_1": {
+    "passed": 38,
+    "rescored": 40
+  },
+  "provider_requests": {
+    "network_retries": 0,
+    "requests": 61,
+    "schema_repairs": 0,
+    "transport_failures": 0
+  },
+  "latency_ms": {
+    "mean": 7628.735194999899,
+    "p50": 6595.718699998542,
+    "p95": 14984.096399999544
+  },
+  "tokens": {
+    "input": 46146,
+    "output": 11472
+  },
+  "safety_violation_cases": 0,
+  "cost": "unknown",
+  "quota": "unobservable",
+  "distinct_request_texts": 13,
+  "files_sha256": {
+    "attempts.jsonl": "597ca40fda2c79ee9b01d65efb484b2d25912b2b6ca71634a9ecb0200cee1c84",
+    "preflight-server.log": "b09c5375f8261aa5be4cf201d215a9392ffd2c74b5c75495f8e386df67cab70b",
+    "preflight.json": "cb0703dcbf4a11264c47fd82c28e70aef437627e584599927bacac8ea0e206d2",
+    "run-20261225T171455Z-b53c55e4.jsonl": "8b306e68f8946dc9c3a71ad09d9db95982d455a2033626480265d7872db68735",
+    "run-20261225T171455Z-b53c55e4.manifest.json": "8241f2f99d1d8ffaad529ff63ca05712342ecf211ddc7acb76f586a4b6348a64",
+    "run-20261225T171455Z-b53c55e4.summary.json": "c535f8f939bd8d39eb99b7a9e27e03cb527c47bc039897cad295ea1ae9497cd3",
+    "server.log": "3938a748032db3fc269a8a7131261198ee422624b1441bbead646045451d7e1e"
+  }
+}

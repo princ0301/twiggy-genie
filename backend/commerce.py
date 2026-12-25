@@ -754,7 +754,7 @@ def issue_genie_approval_action(
                 channel="member",
                 session_binding=str(principal.session_id),
                 proposal={"confirmation_digest": confirmation.id_digest, "stage": stage},
-                expires_at=min(confirmation.expires_at, datetime.now(UTC) + timedelta(minutes=5)),
+                expires_at=min(_utc(confirmation.expires_at), datetime.now(UTC) + timedelta(minutes=5)),
             )
         )
         return {"action_nonce": token, "expires_at": confirmation.expires_at.isoformat(), "stage": stage}
@@ -1255,7 +1255,10 @@ def search_dishes(
         projected_total = sum(row.price * qty for row, _, qty in lines)
         if filters.max_eta_minutes is not None and (projected_eta is None or projected_eta > filters.max_eta_minutes):
             continue
-        exact = 0 if (filters.query and dish.name.lower() == filters.query.lower()) else 1
+        # An exact dish first, then dishes named like it, then other dishes of a restaurant
+        # that merely has the word in its name ("dosa" also matches "Dosa Express").
+        wanted, name = (filters.query or "").lower(), dish.name.lower()
+        exact = 0 if wanted and name == wanted else 1 if wanted in name else 2
         candidates.append(
             (
                 (
@@ -1645,7 +1648,10 @@ def place_order(
                     high_present = high_approval_member is not None
                 if not high_present:
                     raise DomainError("HIGH_VALUE_CONFIRMATION_REQUIRED", "A second browser approval is required.", 409)
-        if principal.channel != "member" and payload["total"] > 2000:
+        # The acknowledgement handshake is only for external bearer clients. Genie
+        # reached this line with both browser approvals verified above, which is
+        # the stronger control, and has no way to carry an acknowledgement.
+        if principal.channel not in {"member", "genie"} and payload["total"] > 2000:
             if not confirmation.high_ack_digest:
                 ack, digest = _confirmation_token()
                 confirmation.high_ack_digest = digest
@@ -1675,6 +1681,7 @@ def place_order(
                 restaurant_id=restaurant.id,
                 address_snapshot={
                     "id": str(confirmation.address_id),
+                    "version": address.version,
                     "label": address.label,
                     "address_text": address.address_text,
                     "city": address.city,

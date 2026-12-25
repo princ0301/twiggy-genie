@@ -1,0 +1,27 @@
+{
+  "address_fixture": "median-seed-coordinate",
+  "base_url": "http://127.0.0.1:8000",
+  "base_url_remote": false,
+  "clock": "server",
+  "commit": "5ea2527ddf8885396b000de9fec6465e06cf4f55",
+  "concurrency": 1,
+  "created_at": "2026-12-25T11:58:11.911638+00:00",
+  "dataset_sha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "oracle_rules": "p6-c4a5",
+  "prompt_sha256": null,
+  "provider": "live",
+  "provider_quota": {
+    "basis": "operator_override",
+    "declared_source": null,
+    "override_reason": "Owner accepted unverified NVIDIA quota for P6-C4B",
+    "pacing_requests_per_minute": 20,
+    "provider_limit_observed": false
+  },
+  "provider_usage_is_measured": true,
+  "sampling": {
+    "seed": 42
+  },
+  "schema_version": 1,
+  "timeout_seconds": 240.0
+}

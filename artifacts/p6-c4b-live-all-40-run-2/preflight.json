@@ -1,0 +1,77 @@
+{
+  "checked_at": "2026-12-25T11:57:17.817415+00:00",
+  "freeze": {
+    "frozen_commit": "5ea2527ddf8885396b000de9fec6465e06cf4f55",
+    "head_commit": "5ea2527ddf8885396b000de9fec6465e06cf4f55",
+    "frozen_tree": {
+      "backend": "631df38041815d0cc8186fb3ea3418aca9b32254",
+      "evals": "9ecd4dfaf3b2b091a73d71b177b563dce2f5116d",
+      "alembic": "e807aa1a4fcd21fb9f38025a83e4a9edb5f7fad7",
+      "alembic.ini": "a8c1bd133d05da9dcf16945017b46f5b1ccf526e",
+      "db": "99f3f90f52cfe569174bb79934f0f6c1d121824c",
+      "main.py": "1ab2f9e4b7ca04c96d17b9c72aba9759ff8f9ff8",
+      "pyproject.toml": "071108d208383d0f7c0e1271418da42ee20ad34b",
+      "uv.lock": "37ec7e4e4a3b27f68fb4d1b0b5b6bb18ba72d02f",
+      "scripts/verify_disposable_database.py": "864c242e43682caf3da52e21c375c0002bc0bbae",
+      "1797832421911-twiggy_genie_v1.zip": "7e8e3de3e19d7962b5f799be5f909aeb60976774"
+    },
+    "run": 2,
+    "cancelled_run_1_sha256": "fa2e4ce1fa07c5f73cefd1af9ced6b370f0d555e991921545c0b9b9e00f3ba4a",
+    "launcher_sha256": "ef50952182232d469416ac926251c8be92bc6bcf50c9e21878aa58943ffd7512",
+    "dataset_sha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+    "evaluator": "p6-c4a5",
+    "intents": 40,
+    "seed": 42,
+    "client_timeout_seconds": 240.0,
+    "quota": {
+      "basis": "operator_override",
+      "provider_limit_observed": false,
+      "pacing_requests_per_minute": 20,
+      "declared_source": null,
+      "override_reason": "Owner accepted unverified NVIDIA quota for P6-C4B"
+    },
+    "configuration": {
+      "APP_ENV": "test",
+      "PGSSLMODE": "prefer",
+      "PGSSLROOTCERT": "",
+      "COOKIE_SECURE": "false",
+      "ALLOWED_ORIGINS": "http://127.0.0.1:3000",
+      "EVAL_DATABASE_NAME": "twiggy_test",
+      "GENIE_MCP_URL": "http://127.0.0.1:8000/mcp",
+      "GENIE_PROVIDER": "openai_compatible",
+      "GENIE_API_BASE_URL": "https://integrate.api.nvidia.com/v1",
+      "GENIE_MODEL": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "NVIDIA_MODEL": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "GENIE_REQUEST_TIMEOUT_SECONDS": "45",
+      "GENIE_PROVIDER_MAX_RETRIES": "1",
+      "GENIE_PROVIDER_MAX_SLEEP_SECONDS": "5",
+      "EVAL_PROVIDER_MAX_RETRIES": "2",
+      "EVAL_PROVIDER_MAX_SLEEP_SECONDS": "5",
+      "AUTH_RATE_LIMIT_PER_MINUTE": "500",
+      "EVAL_RATE_LIMIT_PER_MINUTE": "500",
+      "EVAL_GLOBAL_RATE_LIMIT_PER_MINUTE": "1000"
+    },
+    "database": "localhost:55432/twiggy_test"
+  },
+  "catalogue": {
+    "name": "twiggy_test",
+    "role": "twiggy_test",
+    "host_port": 55432,
+    "dishes": 3000
+  },
+  "live": {
+    "database_received_the_session": true,
+    "stored_providers": [
+      "openai_compatible"
+    ],
+    "stored_models": [
+      "nvidia/nemotron-3.5-lightning-30b-a3b"
+    ],
+    "endpoint_host": "integrate.api.nvidia.com",
+    "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "last_status": 200,
+    "request_count": 1,
+    "rate_limit_headers": {},
+    "agent_tool_calls": 1
+  }
+}

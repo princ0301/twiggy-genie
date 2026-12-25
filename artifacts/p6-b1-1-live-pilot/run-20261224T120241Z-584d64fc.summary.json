@@ -1,0 +1,35 @@
+{
+  "attempted": 6,
+  "case_ids": [
+    5,
+    3,
+    4,
+    6,
+    1,
+    11
+  ],
+  "errored": 0,
+  "failed": 4,
+  "failure_categories": {
+    "agent": 3,
+    "dataset_infeasibility": 1
+  },
+  "feasibility_aware_success_rate": 0.3333333333333333,
+  "latency_ms": {
+    "mean": 3161.5781166674424,
+    "p50": 3400.959200000216,
+    "p95": 4440.731400001823
+  },
+  "manifest_commit": "584d64fc0b7d006a86e50156500dab261f6ac755",
+  "mean_agent_tool_calls": 1.0,
+  "mean_external_tool_calls": 2.0,
+  "mean_tool_calls": 3.0,
+  "passed": 2,
+  "raw_success_rate": 0.3333333333333333,
+  "scheduled": 6,
+  "schema_version": 1,
+  "task_success_rate": 0.3333333333333333,
+  "timed_out": 0,
+  "unknown_cost_cases": 6,
+  "unknown_usage_cases": 0
+}

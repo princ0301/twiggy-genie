@@ -1,7 +1,7 @@
 import asyncio
 
 from backend.config import Settings
-from backend.genie_agent import DeterministicProvider, GenieAgent
+from backend.genie_agent import DeterministicProvider, GenieAgent, _normalize_intent
 
 
 def test_deterministic_provider_preserves_strict_budget_and_allergen() -> None:
@@ -9,6 +9,12 @@ def test_deterministic_provider_preserves_strict_budget_and_allergen() -> None:
     assert intent["budget"] == 399
     assert intent["allergens"] == ["peanut"]
     assert intent["spicy"] is True
+
+
+def test_agent_normalization_does_not_double_apply_strict_budget() -> None:
+    provider_intent = asyncio.run(DeterministicProvider().extract("paneer under ₹400", {}))
+    normalized = _normalize_intent(provider_intent, "paneer under ₹400")
+    assert normalized.budget == 399
 
 
 def test_langgraph_asks_one_question_for_vague_request() -> None:

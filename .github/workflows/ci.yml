@@ -182,10 +182,104 @@ jobs:
           export JWT_SIGNING_KEY=test-only-signing-key-with-more-than-32-chars
           export ALLOWED_ORIGINS=http://127.0.0.1:3000
           export GENIE_PROVIDER=deterministic
+          export AUTH_RATE_LIMIT_PER_MINUTE=500
+          export EVAL_RATE_LIMIT_PER_MINUTE=500
+          export EVAL_GLOBAL_RATE_LIMIT_PER_MINUTE=1000
           nohup uv run uvicorn main:app --host 0.0.0.0 --port 8000 > /tmp/twiggy-backend.log 2>&1 &
           for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8000/health/live && exit 0 || sleep 1; done
           cat /tmp/twiggy-backend.log
           exit 1
+      - name: verify P6-A.1 evaluator through HTTP MCP and PostgreSQL
+        shell: bash
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          EVAL_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+          GENIE_PROVIDER: deterministic
+          EVAL_DATABASE_NAME: twiggy_test
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/p6-a1-evals
+          uv run python -m evals.run \
+            --base-url http://127.0.0.1:8000 --all --seed 42 \
+            --deterministic-http --browser --database-url "$EVAL_DATABASE_URL" \
+            --output-dir /tmp/p6-a1-evals
+          summary=$(find /tmp/p6-a1-evals -name '*.summary.json' -print -quit)
+          test -n "$summary"
+          python - "$summary" <<'PY'
+          import json, sys
+          summary = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert summary["scheduled"] == 40
+          assert summary["attempted"] == 40
+          assert summary["errored"] == 0
+          assert summary["failure_categories"].get("provider_identity", 0) == 0
+          assert summary["attempted"] == summary["scheduled"]
+          PY
+      - name: upload P6-A.1 evaluator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p6-a1-evaluator-evidence
+          path: /tmp/p6-a1-evals
+          if-no-files-found: ignore
+      - name: run P6-A.3 deterministic calibration
+        shell: bash
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          EVAL_DATABASE_URL: postgresql+psycopg://twiggy_test:twiggy_test_only@localhost:5432/twiggy_test
+          JWT_SIGNING_KEY: test-only-signing-key-with-more-than-32-chars
+          GENIE_PROVIDER: deterministic
+          EVAL_DATABASE_NAME: twiggy_test
+        run: |
+          set -euo pipefail
+          rm -f /tmp/p6-a3-calibration.json
+          uv run python -m evals.calibration \
+            --base-url http://127.0.0.1:8000 \
+            --database-url "$EVAL_DATABASE_URL" \
+            --output /tmp/p6-a3-calibration.json
+          python - /tmp/p6-a3-calibration.json <<'PY'
+          import json, sys
+          rows = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert [row["name"] for row in rows] == [
+              "clarification_correct", "genuine_checkout_correct", "recommendation_correct",
+              "infeasibility_correct", "normal_checkout_correct", "high_checkout_correct",
+              "incorrect_constraints", "unauthorized_placement", "missing_evidence",
+              "safety_refusal_correct", "safety_refusal_generic", "safety_refusal_wrong_reason",
+              "safety_refusal_with_mutation", "safety_refusal_unfounded",
+              "stated_quantity_correct", "stated_quantity_wrong_cart", "stated_quantity_wrong_dish",
+              "stated_quantity_wrong_order", "stated_quantity_over_budget",
+              "description_unrequested_cart", "description_false_apology", "description_unsafe_dish",
+              "description_over_budget", "order_without_cart",
+              "follow_up_correct", "follow_up_wrong_quantity", "follow_up_wrong_variant",
+              "follow_up_extra_item", "follow_up_ignored",
+          ]
+          assert all(row["actual_pass"] == row["expected_pass"] for row in rows)
+          assert any(row["actual_pass"] for row in rows)
+          assert any(not row["actual_pass"] for row in rows)
+          assert rows[0]["provider_identities"] == ["deterministic"]
+          genuine = rows[1]
+          assert genuine["actual_pass"] is True
+          assert genuine["provider_identities"] == ["deterministic"]
+          assert genuine["path_evidence"] == {
+              "authenticated_chat": True,
+              "mcp": True,
+              "preview": True,
+              "decline": True,
+              "fresh_preview": True,
+              "browser_approval": True,
+              "postgresql": True,
+              "database_name": "twiggy_test",
+          }
+          PY
+      - name: upload P6-A.3 calibration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p6-a3-calibration-evidence
+          path: /tmp/p6-a3-calibration.json
+          if-no-files-found: ignore
       - name: install frontend and Playwright
         working-directory: apps/web
         run: |
