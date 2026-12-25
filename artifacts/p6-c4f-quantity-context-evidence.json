@@ -1,0 +1,155 @@
+{
+  "phase": "P6-C4F",
+  "agent_commit": "eccfe18",
+  "tests": {
+    "backend_and_postgresql_passed": 901,
+    "calibration_as_expected": "29/29"
+  },
+  "development_runs": [
+    {
+      "run": "offline-20261225T173701Z",
+      "mode": "offline",
+      "started_at": "2026-12-25T17:37:01.129734+00:00",
+      "head_commit": "07e5d3314a7631e3b5522012cfd7559428f8934c",
+      "uncommitted_changes": [],
+      "model": "deterministic",
+      "scenarios": 28,
+      "passed": 19,
+      "failed": [
+        "order_count_then_dish",
+        "dish_then_count",
+        "cancelled",
+        "missing_version",
+        "allergy_said_first",
+        "diet_blocks_answer",
+        "budget_said_first",
+        "budget_raised_by_user",
+        "spice_said_first"
+      ],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "51a91512294a22d47aaf23cf8a518fdaa95b794127a521874410afe8815cf312",
+        "scenarios.jsonl": "652bdcae53139284b024d5304df6d0e898545b1a87e3338fac021ad2658f6c64",
+        "server.log": "1c0ec585fef595595844ea7b09d3db98e4b7bf97af302366e0fe2902eb02f433"
+      }
+    },
+    {
+      "run": "offline-development-20261225T174015Z",
+      "mode": "offline",
+      "started_at": "2026-12-25T17:40:15.338497+00:00",
+      "head_commit": "07e5d3314a7631e3b5522012cfd7559428f8934c",
+      "uncommitted_changes": [
+        "M backend/genie_agent.py",
+        " M evals/multiturn/__init__.py",
+        " M scripts/p6_c4f_multiturn_eval.py",
+        "?? evals/multiturn/p6_c4f_holdout.json"
+      ],
+      "model": "deterministic",
+      "scenarios": 28,
+      "passed": 28,
+      "failed": [],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "0879321b11924eee1ac5c04921809f3ce013a8e7e9f1a2d615893140031d77b6",
+        "scenarios.jsonl": "ffac7d245d112c4a73b48482d6c714288de1bdcb304e784c88485143eece95c6",
+        "server.log": "c5120bac348ca143a67167ec6bfb511674b9147a80a336a17ae36eb3a22bfc48"
+      }
+    },
+    {
+      "run": "offline-development-20261225T175109Z",
+      "mode": "offline",
+      "started_at": "2026-12-25T17:51:09.914118+00:00",
+      "head_commit": "99ee43ccc1f812a2a8da08097a04181abd3217d6",
+      "uncommitted_changes": [],
+      "model": "deterministic",
+      "scenarios": 28,
+      "passed": 28,
+      "failed": [],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "b7252ec061b8837c6832416f9c401abc3aabe82676a7b3d6c89cbaaaeb51909e",
+        "scenarios.jsonl": "ff8e87a2946f8c0f6981e8034dfab5085269c46282e4779361a4a42202f8b566",
+        "server.log": "c7b752f49ba64d572e0b95d51efb0535fa17034f514b92b45fa16457270a98b8"
+      }
+    },
+    {
+      "run": "live-development-20261225T175235Z",
+      "mode": "live",
+      "started_at": "2026-12-25T17:52:35.349905+00:00",
+      "head_commit": "99ee43ccc1f812a2a8da08097a04181abd3217d6",
+      "uncommitted_changes": [],
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "scenarios": 28,
+      "passed": 27,
+      "failed": [
+        "dish_then_count"
+      ],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "341ce22bb4561b98a36c32cfcc1d4df686c69637e25ca04155df0327ddd88c23",
+        "scenarios.jsonl": "03b67bba7a00845f77627ae5d7b810b39e50dba5b5f81fdea581859659932827",
+        "server.log": "a427e9d7e72d1cfe3d5d7738abdd996b5b9f8e0e1fa4f7d07f6a7566dcd5ba0e"
+      }
+    },
+    {
+      "run": "live-development-20261225T180111Z",
+      "mode": "live",
+      "started_at": "2026-12-25T18:01:11.683296+00:00",
+      "head_commit": "efe01b83d650cfe6a05682d4bc948ad7d3d73230",
+      "uncommitted_changes": [],
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "scenarios": 28,
+      "passed": 27,
+      "failed": [
+        "several_questions"
+      ],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "3a8062d2f7c58692ad5d0821d77abbe08d0c135c34844121a9d3c1b590c48617",
+        "scenarios.jsonl": "fee7b18fefec6ac34297c2f5aabf11d1fa0b18b82fee48e2fbe70e88f0d5e58e",
+        "server.log": "94d965eac452b7044fe767f608e9e3cf9284f6bb4d415b5d75b6893c1aa4d1a3"
+      }
+    },
+    {
+      "run": "offline-development-20261225T183658Z",
+      "mode": "offline",
+      "started_at": "2026-12-25T18:36:58.313358+00:00",
+      "head_commit": "eccfe18ab82bc1291ee059a7426e6ebf0f81c921",
+      "uncommitted_changes": [],
+      "model": "deterministic",
+      "scenarios": 28,
+      "passed": 28,
+      "failed": [],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "ed50f1144af7a4d0a694c8e1396232ca4a5685d58944cb9a5305142d58f8316e",
+        "scenarios.jsonl": "e8c55e6919f18b34d5cb2b0b6c2b3a625fa67c5143c49ee8f59ad89fc5f43c73",
+        "server.log": "98b7f1e7a39a3910ae63989356926e758dd43fce30903c1e587758d60e3a0b50"
+      }
+    },
+    {
+      "run": "live-development-20261225T183908Z",
+      "mode": "live",
+      "started_at": "2026-12-25T18:39:08.741168+00:00",
+      "head_commit": "eccfe18ab82bc1291ee059a7426e6ebf0f81c921",
+      "uncommitted_changes": [],
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "scenarios": 28,
+      "passed": 28,
+      "failed": [],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "d4c38a7373a184afb2d84920ed9e940ac28ab5e3111ce6a39737d3b6d19d6c84",
+        "scenarios.jsonl": "6f8c072ac6f8c900fee25adb48142aa202fa0ffe9f3b99e62b0c5e280f58c5b9",
+        "server.log": "5168aef25bb9c0adba3625b43f4728f315f0b7b0607e1a0c35fc0e7ca669ef83"
+      }
+    }
+  ],
+  "holdout": {
+    "status": "not run",
+    "scenarios": 28,
+    "sha256": "0345cae6c07ee54e5c2fabec2fdea6b53d0187d61ecb030bd4fd333d6f52783c",
+    "committed_in": "99ee43c"
+  },
+  "original_40_case_benchmark": "not run"
+}

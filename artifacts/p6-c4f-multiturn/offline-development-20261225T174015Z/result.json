@@ -1,0 +1,19 @@
+{
+  "phase": "P6-C4F",
+  "mode": "offline",
+  "set": "development",
+  "started_at": "2026-12-25T17:40:15.338497+00:00",
+  "head_commit": "07e5d3314a7631e3b5522012cfd7559428f8934c",
+  "uncommitted_changes": [
+    "M backend/genie_agent.py",
+    " M evals/multiturn/__init__.py",
+    " M scripts/p6_c4f_multiturn_eval.py",
+    "?? evals/multiturn/p6_c4f_holdout.json"
+  ],
+  "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+  "model": "deterministic",
+  "database": "localhost:55432/twiggy_test",
+  "scenarios": 28,
+  "passed": 28,
+  "failed": []
+}
