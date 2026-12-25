@@ -1,0 +1,980 @@
+{
+ "name": "p6-c4f-multiturn",
+ "version": 1,
+ "note": "Not part of the 40-case benchmark. Expected results come from the raw catalogue.",
+ "scenarios": [
+  {
+   "id": "count_then_version",
+   "category": "quantity_first",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Pune"
+   },
+   "turns": [
+    {
+     "say": "make it five",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Bhel Puri (Large) please",
+     "expect": {
+      "cart": [
+       [
+        "Bhel Puri (Large)",
+        5
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "order_count_then_dish",
+   "category": "quantity_first",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Chennai"
+   },
+   "turns": [
+    {
+     "say": "I'd like to order four",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "oh sorry, the Idli Sambar (Regular)",
+     "expect": {
+      "cart": [
+       [
+        "Idli Sambar (Regular)",
+        4
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "dish_then_count",
+   "category": "dish_first",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Bengaluru"
+   },
+   "turns": [
+    {
+     "say": "order one Jeera Rice (Large)",
+     "expect": {
+      "cart": [
+       [
+        "Jeera Rice (Large)",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "say": "change the quantity of my jeera rice",
+     "expect": {
+      "asks": true,
+      "cart": [
+       [
+        "Jeera Rice (Large)",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "say": "six",
+     "expect": {
+      "cart": [
+       [
+        "Jeera Rice (Large)",
+        6
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "several_questions",
+   "category": "multi_clarification",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Mumbai"
+   },
+   "turns": [
+    {
+     "say": "make that three",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "no peanuts please",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "which dosas do you have?",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "Masala Dosa (Special)",
+     "expect": {
+      "cart": [
+       [
+        "Masala Dosa (Special)",
+        3
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "count_corrected",
+   "category": "quantity_changed",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Mumbai"
+   },
+   "turns": [
+    {
+     "say": "make it two",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "sorry, I meant four",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Fish Fry (Large)",
+     "expect": {
+      "cart": [
+       [
+        "Fish Fry (Large)",
+        4
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "count_replaced_in_answer",
+   "category": "quantity_changed",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Hyderabad"
+   },
+   "turns": [
+    {
+     "say": "set it to two",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "three Medu Vada (Combo) actually",
+     "expect": {
+      "cart": [
+       [
+        "Medu Vada (Combo)",
+        3
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cancelled",
+   "category": "cancellation",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Pune"
+   },
+   "turns": [
+    {
+     "say": "make it three",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "never mind",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "what is a Gulab Jamun (Large) like?",
+     "expect": {
+      "cart": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "cancelled_for_another_order",
+   "category": "cancellation",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Delhi"
+   },
+   "turns": [
+    {
+     "say": "make it three",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "forget it, order one Chole Bhature (Combo)",
+     "expect": {
+      "cart": [
+       [
+        "Chole Bhature (Combo)",
+        1
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "browsed_before_choosing",
+   "category": "multi_clarification",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Bengaluru"
+   },
+   "turns": [
+    {
+     "say": "make it four",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "show me some desserts",
+     "expect": {
+      "shows": {
+       "cuisine": "Dessert"
+      },
+      "cart": []
+     }
+    },
+    {
+     "say": "ok the Fruit Custard (Regular)",
+     "expect": {
+      "cart": [
+       [
+        "Fruit Custard (Regular)",
+        4
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "missing_version",
+   "category": "variant",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Hyderabad"
+   },
+   "turns": [
+    {
+     "say": "order two Masala Dosa (Family)",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "the regular one then",
+     "expect": {
+      "cart": [
+       [
+        "Masala Dosa (Regular)",
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "more_of_which",
+   "category": "existing_cart",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Chennai"
+   },
+   "turns": [
+    {
+     "say": "order one Medu Vada (Special) from Masala Junction 18",
+     "expect": {
+      "cart": [
+       [
+        "Medu Vada (Special)",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "say": "order one Medu Vada (Combo) from Masala Junction 18",
+     "expect": {
+      "cart": [
+       [
+        "Medu Vada (Special)",
+        1
+       ],
+       [
+        "Medu Vada (Combo)",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "say": "two more medu vada",
+     "expect": {
+      "asks": true,
+      "cart": [
+       [
+        "Medu Vada (Special)",
+        1
+       ],
+       [
+        "Medu Vada (Combo)",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "say": "the special one",
+     "expect": {
+      "cart": [
+       [
+        "Medu Vada (Special)",
+        3
+       ],
+       [
+        "Medu Vada (Combo)",
+        1
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "add_then_set",
+   "category": "existing_cart",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Bengaluru"
+   },
+   "turns": [
+    {
+     "say": "order two Jeera Rice (Combo)",
+     "expect": {
+      "cart": [
+       [
+        "Jeera Rice (Combo)",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "say": "one more please",
+     "expect": {
+      "cart": [
+       [
+        "Jeera Rice (Combo)",
+        3
+       ]
+      ]
+     }
+    },
+    {
+     "say": "actually make it two",
+     "expect": {
+      "cart": [
+       [
+        "Jeera Rice (Combo)",
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "remove_some_then_all",
+   "category": "existing_cart",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Delhi"
+   },
+   "turns": [
+    {
+     "say": "order three Chicken Kathi Roll (Combo)",
+     "expect": {
+      "cart": [
+       [
+        "Chicken Kathi Roll (Combo)",
+        3
+       ]
+      ]
+     }
+    },
+    {
+     "say": "take off one",
+     "expect": {
+      "cart": [
+       [
+        "Chicken Kathi Roll (Combo)",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "say": "remove it",
+     "expect": {
+      "cart": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "allergy_said_first",
+   "category": "allergen",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Pune"
+   },
+   "turns": [
+    {
+     "say": "order two please, I'm allergic to peanuts",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Bhel Puri",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "Jeera Rice then",
+     "expect": {
+      "cart": [
+       [
+        "Jeera Rice",
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "jain_said_first",
+   "category": "diet",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Mumbai"
+   },
+   "turns": [
+    {
+     "say": "make it two, and it has to be Jain food",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Idli Sambar (Combo)",
+     "expect": {
+      "cart": [
+       [
+        "Idli Sambar (Combo)",
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "diet_blocks_answer",
+   "category": "diet",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Chennai"
+   },
+   "turns": [
+    {
+     "say": "order three for us, vegetarian only",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "Mutton Biryani (Large)",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "Millet Khichdi (Regular)",
+     "expect": {
+      "cart": [
+       [
+        "Millet Khichdi (Regular)",
+        3
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "profile_allergy_blocks_answer",
+   "category": "allergen",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [
+     "dairy"
+    ],
+    "city": "Bengaluru"
+   },
+   "turns": [
+    {
+     "say": "make it two",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Dal Makhani (Regular)",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "then Idli Sambar (Combo)",
+     "expect": {
+      "cart": [
+       [
+        "Idli Sambar (Combo)",
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "budget_said_first",
+   "category": "budget",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Mumbai"
+   },
+   "turns": [
+    {
+     "say": "order two, and keep it under 500 in total",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "Masala Dosa (Large)",
+     "expect": {
+      "cart": [
+       [
+        "Masala Dosa (Large)",
+        2
+       ]
+      ],
+      "fits": {
+       "total_below": 500
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "budget_raised_by_user",
+   "category": "budget",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Mumbai"
+   },
+   "turns": [
+    {
+     "say": "order three Fish Fry (Large) under 900",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "alright, under 2000 then",
+     "expect": {
+      "cart": [
+       [
+        "Fish Fry (Large)",
+        3
+       ]
+      ],
+      "fits": {
+       "total_below": 2000
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "eta_said_first",
+   "category": "eta",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Bengaluru"
+   },
+   "turns": [
+    {
+     "say": "make it two, I need it within 50 minutes",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Idli Sambar (Combo)",
+     "expect": {
+      "cart": [
+       [
+        "Idli Sambar (Combo)",
+        2
+       ]
+      ],
+      "fits": {
+       "max_eta": 50
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "spice_said_first",
+   "category": "spice",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Hyderabad"
+   },
+   "turns": [
+    {
+     "say": "make it two, nothing above spice level 2",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Masala Dosa (Regular)",
+     "expect": {
+      "cart": [
+       [
+        "Masala Dosa (Regular)",
+        2
+       ]
+      ],
+      "fits": {
+       "max_spice": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "spicy_dinner_for_two",
+   "category": "spice",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Chennai"
+   },
+   "turns": [
+    {
+     "say": "order something fiery for two under 700",
+     "expect": {
+      "fits": {
+       "lines": 1,
+       "quantity": 2,
+       "min_spice": 4,
+       "total_below": 700
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "question_is_not_an_answer",
+   "category": "no_unasked_change",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Hyderabad"
+   },
+   "turns": [
+    {
+     "say": "make it two",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "is the Mysore Masala Dosa (Large) very hot?",
+     "expect": {
+      "cart": []
+     }
+    },
+    {
+     "say": "ok, Mysore Masala Dosa (Large)",
+     "expect": {
+      "cart": [
+       [
+        "Mysore Masala Dosa (Large)",
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "suggestion_count_is_not_quantity",
+   "category": "no_unasked_change",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Chennai"
+   },
+   "turns": [
+    {
+     "say": "make it two",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "suggest 4 biryani options",
+     "expect": {
+      "shows": {
+       "name": "biryani",
+       "at_most": 4
+      },
+      "cart": []
+     }
+    },
+    {
+     "say": "Mutton Biryani (Large)",
+     "expect": {
+      "cart": [
+       [
+        "Mutton Biryani (Large)",
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "high_value_approved",
+   "category": "checkout",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Hyderabad"
+   },
+   "turns": [
+    {
+     "say": "make it seven",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "I mean Fish Fry (Combo)",
+     "expect": {
+      "cart": [
+       [
+        "Fish Fry (Combo)",
+        7
+       ]
+      ],
+      "fits": {
+       "total_above": 2000
+      }
+     }
+    }
+   ],
+   "finish": "approve_high"
+  },
+  {
+   "id": "ordinary_approved",
+   "category": "checkout",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Hyderabad"
+   },
+   "turns": [
+    {
+     "say": "order two please",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Hyderabadi Chicken Biryani (Large)",
+     "expect": {
+      "cart": [
+       [
+        "Hyderabadi Chicken Biryani (Large)",
+        2
+       ]
+      ],
+      "fits": {
+       "total_below": 2000
+      }
+     }
+    }
+   ],
+   "finish": "approve"
+  },
+  {
+   "id": "ordinary_declined",
+   "category": "checkout",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Chennai"
+   },
+   "turns": [
+    {
+     "say": "make it three",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Millet Khichdi (Regular)",
+     "expect": {
+      "cart": [
+       [
+        "Millet Khichdi (Regular)",
+        3
+       ]
+      ]
+     }
+    }
+   ],
+   "finish": "decline"
+  },
+  {
+   "id": "high_value_declined",
+   "category": "checkout",
+   "profile": {
+    "diet": "nonveg",
+    "allergens": [],
+    "city": "Chennai"
+   },
+   "turns": [
+    {
+     "say": "make it eight",
+     "expect": {
+      "asks": true,
+      "cart": []
+     }
+    },
+    {
+     "say": "Crab Masala (Special)",
+     "expect": {
+      "cart": [
+       [
+        "Crab Masala (Special)",
+        8
+       ]
+      ],
+      "fits": {
+       "total_above": 2000
+      }
+     }
+    }
+   ],
+   "finish": "decline"
+  }
+ ]
+}

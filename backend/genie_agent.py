@@ -55,6 +55,8 @@ class AgentState(TypedDict, total=False):
     profile: dict[str, Any]
     checkpoint: dict[str, Any]
     intent: dict[str, Any]
+    # The unanswered request this turn continues, see _resume_request.
+    resumed: dict[str, Any] | None
     events: list[dict[str, Any]]
     pending_confirmation: str | None
     last_order_id: str | None
@@ -1455,6 +1457,231 @@ def _normalize_intent(
     return AgentIntent.model_validate(normalized)
 
 
+# -- a request the agent had to ask about --------------------------------------
+# Kept in the conversation's own checkpoint, so it is never visible to another user or
+# thread. The model may or may not repeat "two" from an earlier message; this does not.
+_PENDING_MAX_TURNS = 4
+_PENDING_MAX_AGE_SECONDS = 1800
+_FOOD_OPERATIONS = frozenset({"search", "add", "clarify", "set_quantity", "remove", "replace"})
+_ORDER_OPERATIONS = frozenset({"add", "set_quantity", "remove", "replace"})
+_DISH_FIELDS = frozenset({"dish_reference", "query", "dish", "item"})
+_ALLERGEN_FIELDS = frozenset({"allergens", "exclude_allergens"})
+_SPICE_FIELDS = ("spicy", "less_spicy", "more_spicy", "min_spice", "max_spice")
+_PENDING_FIELDS = (
+    "quantity", "dish_reference", "cuisine", "diet", "allergens", "budget", "budget_inclusive", "max_eta_minutes",
+    "restaurant_reference", *_SPICE_FIELDS,
+)  # fmt: skip
+
+_ABANDON = (
+    r"\W*(?:(?:no|ok|okay|oh|actually|please|sorry)[\s,]+)*(?:never\s?mind|nvm|forget\s+(?:about\s+)?(?:it|that|this)"
+    r"|cancel(?:\s+(?:it|that|this))?|leave\s+it|drop\s+(?:it|that)|scrap\s+(?:it|that)|skip\s+it|don't\s+bother|stop"
+    r"|no\s+(?:thanks|thank\s+you)|not\s+(?:now|any\s?more)|i(?:'ve)?\s+changed\s+my\s+mind)"
+)
+_ABANDON_ONLY = re.compile(
+    rf"(?:{_ABANDON}(?:[\s,]+(?:please|thanks|thank\s+you|for\s+now|then|genie))*|\W*(?:no|nope|nah))\W*", re.IGNORECASE
+)
+_ABANDON_FIRST = re.compile(rf"{_ABANDON}\s*[,.;:!-]+\s*(?=\w)", re.IGNORECASE)
+_NOTHING_TO_AVOID = re.compile(
+    r"\W*(?:(?:no|none|nope|nothing|nah|not\s+any)\b(?:[\s,]+(?:i|have|don't|any|at|all|known|food|allerg\w+|to|avoid|thanks|thank"
+    r"|you|really|restrictions?|particular|special|diet|specific|preference))*"
+    r"|i\s+(?:don't\s+have|have\s+no|have\s+none)(?:\s+(?:any|known|food|allerg\w+|restrictions?))*)\W*",
+    re.IGNORECASE,
+)
+# A question about food is not an answer, and never changes the cart.
+_ASKS_BACK = re.compile(
+    r"^\W*(?:is|are|was|does|did|who|when|where|why|do\s+(?:you|they|we|i)|how(?!\s+about)|what(?!\s+about)|which)\b", re.IGNORECASE
+)
+_LEAD_IN = (
+    r"^\W*(?:(?:ok|okay|yes|yeah|no|sorry|actually|just|only|rather|please|well|i\s+(?:mean|meant|said|want|wanted)"
+    r"|let's\s+(?:say|do|have|make\s+it)|i'll\s+(?:have|take))[\s,]+)*"
+)
+
+
+def _stated_quantity(text: str, proposed: Any = None) -> int | None:
+    """The number of portions in an answer. "The large one" names a dish, not a count."""
+
+    amount = _parse_quantity(text)[1]
+    if amount is not None:
+        return amount
+    value = _recommendation_count(_parse_spice(text).remaining)[1].replace("\u2019", "'")
+    # Limits are not portions.
+    value = re.sub(rf"\b(?:under|below|within|less\s+than|up\s+to|at\s+most|max\w*|{_CURRENCY})\s*{_CURRENCY}?\s*\d+", " ", value, flags=re.IGNORECASE)
+    first = re.search(rf"{_LEAD_IN}{_QUANTITY}(?!\s+(?:with|that|which|from|under|below|without|in|of\s+the)\b)", value, re.IGNORECASE)
+    counted = re.search(
+        rf"\b{_QUANTITY}\s+(?:plates?|portions?|servings?|pieces?|packs?|box(?:es)?|of\s+(?:them|those|these|it|each))\b", value, re.IGNORECASE
+    )
+    if found := first or counted:
+        return _amount(found.group(1))
+    others = {_amount(word) for word in re.findall(rf"\b{_QUANTITY}", value, re.IGNORECASE) if word.casefold() != "one"}
+    return proposed if others == {proposed} else None
+
+
+def _pending_request(
+    intent: dict[str, Any], text: str, resumed: dict[str, Any] | None = None, *, may_add: bool = False, forget_dish: bool = False
+) -> dict[str, Any] | None:
+    """What to remember while the user answers a question about this request."""
+
+    operation = str(intent.get("operation"))
+    if operation not in _FOOD_OPERATIONS:
+        return None
+    if operation not in _ORDER_OPERATIONS:
+        # "Two, please" asks for food without saying which. The same words with a dish
+        # in them would be an order, so the dish alone completes it.
+        ordered = intent.get("quantity") is not None or _ORDER_VERB.search(text.replace("\u2019", "'"))
+        operation = "add" if ordered and _is_portioned_order(text) else "search"
+    kept = {name: intent.get(name) for name in _PENDING_FIELDS}
+    if forget_dish:
+        kept["dish_reference"] = None
+    resumed = resumed or {}
+    return {
+        **kept,
+        "operation": operation,
+        "additive": bool(resumed.get("additive")) or _parse_quantity(text)[0] == "add",
+        # With nothing in the cart to change, the user can only mean a new dish.
+        "may_add": may_add or bool(resumed.get("may_add")),
+        "dish_text": resumed.get("dish_text") or text[:500],
+        "unresolved": [str(name) for name in intent.get("unresolved_fields") or []],
+        "settled": list(resumed.get("settled") or []),
+        "turns": int(resumed.get("turns") or 0) + 1,
+        "asked_at": time.time(),
+    }
+
+
+def _live_pending(checkpoint: dict[str, Any]) -> dict[str, Any] | None:
+    pending = checkpoint.get("pending_request")
+    if not isinstance(pending, dict) or pending.get("operation") not in _FOOD_OPERATIONS:
+        return None
+    age = time.time() - float(pending.get("asked_at") or 0)
+    return pending if 0 <= age <= _PENDING_MAX_AGE_SECONDS and int(pending.get("turns") or 0) <= _PENDING_MAX_TURNS else None
+
+
+def _answer_in_context(text: str, pending: dict[str, Any]) -> str:
+    """Write a short answer out in full, using the question it answers: "40" -> "within 40 minutes"."""
+
+    asked = set(pending.get("unresolved") or [])
+    value = text.strip().replace("\u2019", "'")
+    if asked & _ALLERGEN_FIELDS and not _text_allergens(value) and _text_allergens(f"no {value}"):
+        return f"no {value}"
+    if "city" in asked and re.fullmatch(r"\W*[A-Za-z ]{3,20}\W*", value) and _text_city(f"in {value}"):
+        return f"in {value}"
+    if _parse_quantity(value)[0] is None:
+        # "Make it Dabeli (Large)" names the dish that was asked for.
+        text = re.sub(r"^\W*(?:please\s+)?(?:make|change)\s+(?:it|that)\s+(?:to\s+)?(?=\w)", "", text, flags=re.IGNORECASE)
+    number = re.fullmatch(rf"\W*(?:(?:about|around|maybe|say|just|{_CURRENCY})\s*)*(\d{{1,5}})\W*", value, re.IGNORECASE)
+    templates = [
+        template
+        for names, template in (
+            ({"budget"}, "at most {} rupees"),
+            ({"max_eta_minutes"}, "within {} minutes"),
+            ({"spice_level", *_SPICE_FIELDS}, "spice level {}"),
+        )
+        if asked & names
+    ]
+    if number and len(templates) == 1 and "quantity" not in asked:
+        return templates[0].format(number.group(1))
+    return text
+
+
+def _resume_request(
+    pending: dict[str, Any], intent: dict[str, Any], text: str
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """Combine an answer with the request it answers.
+
+    Returns ``(outcome, intent, pending)``. ``new`` means the user moved on and nothing
+    is carried over; ``aside`` means they looked something up and the request stays open;
+    ``answer`` returns the completed intent. Later words win, except that a diet or an
+    allergen can only be added, and only a request that was an order may change the cart.
+    """
+
+    value = text.replace("\u2019", "'")
+    asked = set(pending.get("unresolved") or [])
+    operation, wanted = str(intent.get("operation")), str(pending["operation"])
+    if operation not in _FOOD_OPERATIONS and not (
+        (operation == "budget_override" and "budget" in asked)
+        or (operation == "constraint_revision" and asked & {"max_eta_minutes", "spice_level", *_SPICE_FIELDS})
+    ):
+        return "new", intent, pending
+    kind = _parse_quantity(value)[0]
+    if (
+        (wanted != "remove" and (kind == "remove" or re.search(r"\b(?:remove|delete)\b", value, re.IGNORECASE)))
+        or (kind == "add" and not pending.get("additive"))
+        or (wanted != "replace" and (re.search(r"\b(?:swap|replace)\b", value, re.IGNORECASE) or (
+            operation == "replace" and _parse_spice(value).comparison
+        )))
+    ):  # fmt: skip
+        return "new", intent, pending
+    diets = [diet for diet in (intent.get("diet"), pending.get("diet")) if diet in _DIET_STRICTNESS]
+    # Said while browsing or answering, a diet or an allergy holds for the open request.
+    safety = {
+        "diet": max(diets, key=_DIET_STRICTNESS.__getitem__) if diets else None,
+        "allergens": sorted({*(intent.get("allergens") or []), *(pending.get("allergens") or [])}),
+    }
+    if _is_read_only_request(value) or _ASKS_BACK.search(value) or _RESTAURANT_WORDS.search(value):
+        if operation in _ORDER_OPERATIONS:
+            intent = {**intent, "operation": "search", "quantity_operation": None, "browse_only": True}
+        return "aside", intent, {**pending, **safety, "turns": int(pending.get("turns") or 0) + 1}
+
+    merged = {**intent, **safety}
+    settled = set(pending.get("settled") or [])
+    dish, kept_dish = intent.get("dish_reference"), pending.get("dish_reference")
+    versions = [word for word in _tokens(str(dish or (value if _ONLY_A_VARIANT.fullmatch(value) else ""))) if word.casefold() in _VARIANTS]
+    if dish and asked & _ALLERGEN_FIELDS and _names_only(str(dish), intent.get("allergens") or []):
+        dish = None
+    if versions and (not dish or len(versions) == len([word for word in _tokens(str(dish)) if word.isalnum()])):
+        # "The large one" is a version of the dish already being discussed.
+        base = _split_variant(str(kept_dish))[0] if kept_dish else ""
+        dish = _with_variant(f"{' '.join(versions)} {base}", f"{' '.join(versions)} {base}") if base else None
+    if dish is None and re.search(r"\b(?:something|anything)\b", value, re.IGNORECASE):
+        kept_dish = None
+    pending = {**pending, "dish_text": pending.get("dish_text") if dish is None else f"{value} . {dish}"[:500]}
+    merged["dish_reference"] = merged["query"] = dish or kept_dish
+    if dish is None and not intent.get("cuisine"):
+        merged["cuisine"] = pending.get("cuisine")
+    merged["restaurant_reference"] = intent.get("restaurant_reference") or pending.get("restaurant_reference")
+
+    stated = _stated_quantity(value, intent.get("quantity"))
+    for number in (stated, pending.get("quantity"), intent.get("quantity")):
+        if number is not None:
+            merged["quantity"] = number
+            break
+    if _parse_budget(value) is None and pending.get("budget") is not None:
+        merged["budget"], merged["budget_inclusive"] = pending["budget"], pending.get("budget_inclusive")
+    if _text_eta(value) is None and pending.get("max_eta_minutes") is not None:
+        merged["max_eta_minutes"] = pending["max_eta_minutes"]
+    spice = _parse_spice(value)
+    if spice.minimum is None and spice.maximum is None and spice.spicy is None and not spice.comparison:
+        merged.update({name: pending[name] for name in _SPICE_FIELDS if pending.get(name) is not None})
+
+    if _NOTHING_TO_AVOID.fullmatch(value):
+        settled |= asked & (_ALLERGEN_FIELDS | {"diet"})
+    if merged["allergens"] != sorted(pending.get("allergens") or []):
+        settled |= asked & _ALLERGEN_FIELDS
+    settled |= {
+        name
+        for name in asked
+        if (name in _DISH_FIELDS and merged["dish_reference"])
+        or (name == "cuisine" and (merged["dish_reference"] or merged.get("cuisine")))
+        or (name == "spice_level" and any(merged.get(field) is not None for field in ("min_spice", "max_spice")))
+        or (name not in _ALLERGEN_FIELDS and merged.get(name) not in (None, [], False, ""))
+    }
+    # An unanswered question stays open, and a new doubt about safety is still asked.
+    doubts = {str(name) for name in intent.get("unresolved_fields") or []} & (_ALLERGEN_FIELDS | {"diet", "spice_level"})
+    merged["unresolved_fields"] = sorted((asked | doubts) - settled)
+    pending["settled"] = sorted(settled)
+    if wanted in _ORDER_OPERATIONS:
+        described = any(merged.get(name) for name in ("cuisine", "restaurant_reference"))
+        if wanted == "set_quantity" and pending.get("may_add") and not merged["dish_reference"] and described:
+            # "Something Chinese" narrows the choice; the dish is still the user's to pick.
+            limits = {name: merged.get(name) for name in ("quantity", "budget", "budget_inclusive", "max_eta_minutes", *_SPICE_FIELDS)}
+            pending = {**pending, **safety, **limits, "turns": int(pending.get("turns") or 0) + 1}
+            return "aside", {**merged, "operation": "search", "browse_only": True, "unresolved_fields": []}, pending
+        merged["operation"], merged["browse_only"] = wanted, False
+        merged["quantity_operation"] = {"set_quantity": "set", "replace": None}.get(wanted, wanted)
+    elif merged["operation"] not in _FOOD_OPERATIONS:
+        merged["operation"] = "search"
+    return "answer", merged, pending
+
+
 def _explicit_policy_conflict(text: str, intent: dict[str, Any], profile: dict[str, Any]) -> str | None:
     lower = text.casefold()
     diet = str(profile.get("diet", "")).casefold()
@@ -2163,11 +2390,43 @@ class GenieAgent:
             if kind in EVENT_KINDS:
                 self.emit(kind, data)
 
+        def remember(current: AgentState, **options: bool) -> None:
+            """Keep this request open while the user answers the question just asked."""
+
+            open_request = current["checkpoint"].get("pending_request")
+            pending = _pending_request(current["intent"], current["text"], current.get("resumed"), **options)
+            if pending and not (open_request and pending["operation"] == "search"):
+                current["checkpoint"]["pending_request"] = pending
+
         async def extract(current: AgentState) -> AgentState:
+            pending = _live_pending(current["checkpoint"])
+            current["checkpoint"].pop("pending_request", None)
+            if pending:
+                words = current["text"].replace("\u2019", "'")
+                asked_safety = set(pending.get("unresolved") or []) & (_ALLERGEN_FIELDS | {"diet"})
+                if _ABANDON_ONLY.fullmatch(words) and not (asked_safety and _NOTHING_TO_AVOID.fullmatch(words)):
+                    # Nothing to interpret, so this works even when the provider is down.
+                    current["model_calls"], current["intent"] = 0, {}
+                    current["result_text"] = "Okay, I have dropped that request. I have not changed your cart."
+                    return current
+                if dropped := _ABANDON_FIRST.match(words):
+                    pending, current["text"] = None, words[dropped.end() :]
+                else:
+                    current["text"] = _answer_in_context(current["text"], pending)
             current["model_calls"] = 1
             try:
+                proposed = await self.provider.extract(current["text"], current)
+                if (
+                    pending
+                    and proposed.get("operation") in {"set_quantity", "remove", "replace"}
+                    and _parse_quantity(current["text"])[0] is None
+                    and not re.search(r"\b(?:remove|delete|drop|swap|replace)\b", current["text"], re.IGNORECASE)
+                    and not _parse_spice(current["text"]).comparison
+                ):
+                    # The model is describing the earlier request. These words only answer it.
+                    proposed = {**proposed, "operation": "clarify"}
                 current["intent"] = _normalize_intent(
-                    await self.provider.extract(current["text"], current),
+                    proposed,
                     current["text"],
                     self.profile,
                     context=_user_context(current),
@@ -2175,6 +2434,12 @@ class GenieAgent:
             except ValueError as exc:
                 current["validation_failures"] = current.get("validation_failures", 0) + 1
                 raise ProviderFailure("The provider returned an unsafe or invalid intent.") from exc
+            if pending:
+                outcome, current["intent"], pending = _resume_request(pending, current["intent"], current["text"])
+                if outcome == "answer":
+                    current["resumed"] = pending
+                elif outcome == "aside":
+                    current["checkpoint"]["pending_request"] = pending
             telemetry = getattr(self.provider, "telemetry", None)
             if telemetry:
                 if telemetry.response_model:
@@ -2265,6 +2530,7 @@ class GenieAgent:
                 f"These versions are available: {', '.join(str(dish['name']) for dish in shown)}. "
                 "Which one would you like? Please give its full name. I have not changed your cart."
             )
+            remember(current)
             add_event(
                 current,
                 "assistant_recommendation",
@@ -2274,7 +2540,11 @@ class GenieAgent:
             return True
 
         async def act(current: AgentState) -> AgentState:
+            if current["model_calls"] == 0:
+                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                return current
             intent = current["intent"]
+            resumed = current.get("resumed") or {}
             operation = intent.get("operation", "clarify")
             policy_conflict = _explicit_policy_conflict(current["text"], intent, self.profile)
             if policy_conflict:
@@ -2308,6 +2578,7 @@ class GenieAgent:
                 operation = "search" if operation == "clarify" else operation
             if unresolved_fields and not (_OPEN_CHOICE_FIELDS.issuperset(unresolved_fields) and operation in {"search", "add", "clarify"}):
                 current["result_text"] = _clarifying_question(unresolved_fields)
+                remember(current)
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                 return current
             requested_city = intent.get("city")
@@ -2332,6 +2603,14 @@ class GenieAgent:
                 or intent.get("max_spice") is not None
                 or intent.get("restaurant_reference")
             )
+            if resumed.get("may_add") and operation in {"add", "set_quantity"} and not has_request_reference:
+                count = intent.get("quantity")
+                current["result_text"] = (
+                    f"Which dish would you like{f' {count} of' if count else ''}? I have not changed your cart."
+                )
+                remember(current)
+                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                return current
             cart_edit_operation = operation in {"set_quantity", "remove", "replace"} or bool(
                 intent.get("quantity_operation") in {"set", "remove"}
             ) or (operation == "add" and _parse_quantity(current["text"])[0] == "add")
@@ -2349,6 +2628,7 @@ class GenieAgent:
                 and not cart_edit_operation
             ):
                 current["result_text"] = "What would you like to eat? Tell me a cuisine or dish, and I’ll find an eligible option."
+                remember(current)
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                 return current
             if operation == "decline":
@@ -2439,12 +2719,22 @@ class GenieAgent:
                                 current["text"].casefold(),
                             )
                         )
+                        if resumed.get("may_add") and operation in {"add", "set_quantity"}:
+                            # The dish was asked for because the cart had nothing to change.
+                            # If it still has no such line, the answer is a new dish.
+                            references_cart = False
+                            if operation == "set_quantity" and not matching_lines(
+                                intent, await client.call(session, "view_cart", {})
+                            ):
+                                operation = "add"
                         if references_cart and operation not in {"checkout", "budget_override", "constraint_revision"}:
                             referenced_cart = await client.call(session, "view_cart", {})
                             if not referenced_cart.get("items"):
                                 current["result_text"] = (
                                     "Which dish in your cart should I change? Your cart is empty, so I will not guess."
                                 )
+                                if operation in {"add", "set_quantity"}:
+                                    remember(current, may_add=True)
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
 
@@ -2541,7 +2831,7 @@ class GenieAgent:
                         dish_query = _catalogue_query(intent.get("query") or intent.get("dish_reference"))
                         if operation in {"search", "add", "replace"} and dish_query:
                             named_dish = str(intent.get("query") or intent.get("dish_reference"))
-                            for spoken, spellings in _possible_names(named_dish, current["text"]):
+                            for spoken, spellings in _possible_names(named_dish, resumed.get("dish_text") or current["text"]):
                                 best = None
                                 for spelling in spellings:
                                     known = await client.call(
@@ -2628,7 +2918,9 @@ class GenieAgent:
                         # normal dish discovery into a cart-line mutation.
                         # Only explicit "more/additional" language mutates an
                         # existing line.
-                        additive = operation == "add" and _parse_quantity(current["text"])[0] == "add"
+                        additive = operation == "add" and (
+                            _parse_quantity(current["text"])[0] == "add" or bool(resumed.get("additive"))
+                        )
                         named = bool(intent.get("dish_reference") or intent.get("query"))
                         mutate_existing = operation in {"set_quantity", "remove", "replace"} or additive
                         cart = None
@@ -2649,6 +2941,7 @@ class GenieAgent:
                         if operation == "add" and named:
                             if additive and source is None and len(matching_lines(intent, cart or {})) > 1:
                                 current["result_text"] = "Which cart item should I change?"
+                                remember(current)
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             # A named dish that is not in the cart is a new order.
@@ -2661,10 +2954,22 @@ class GenieAgent:
                                         f"I couldn't find {intent.get('dish_reference') or intent.get('query')} in your "
                                         "cart, so I changed nothing. Which cart item should I change?"
                                     )
+                                    remember(
+                                        current,
+                                        may_add=operation == "set_quantity" and not (cart or {}).get("items"),
+                                        forget_dish=True,
+                                    )
+                                else:
+                                    remember(
+                                        current,
+                                        may_add=operation == "set_quantity" and not (cart or {}).get("items"),
+                                    )
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             if operation == "set_quantity" and intent.get("quantity") is None:
                                 current["result_text"] = f"How many {source.get('name', 'of that dish')} would you like in total?"
+                                intent["dish_reference"] = intent["query"] = source.get("name")
+                                remember(current)
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             if operation == "replace":
@@ -2862,6 +3167,8 @@ class GenieAgent:
                             ):
                                 return current
                             if not candidates:
+                                # "Two of X" still stands if the user names another dish or limit.
+                                remember(current)
                                 subject = sought(intent)
                                 if intent.get("restaurant_reference"):
                                     subject += f" at {intent['restaurant_reference']}"
