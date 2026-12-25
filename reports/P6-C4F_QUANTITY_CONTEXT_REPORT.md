@@ -1,11 +1,11 @@
 # P6-C4F: Keep the Quantity Through a Clarifying Question
 
-**Status: fixed and tested; the first live run on unseen requests is still pending.**
+**Result on unseen requests: 25 of 28 passed live (89%).** The three failures are described below.
 
 - "Make it two", then "I mean Dabeli (Large)", now puts exactly two Dabeli (Large) in the cart. This no longer depends on the model remembering the "two".
 - All 901 backend and PostgreSQL tests pass, as do the 29 evaluator calibration cases.
 - The 28 development scenarios pass live with Nemotron, but **they are not unseen**: they were used to correct the agent. The first run passed 19 of 28.
-- A second set of 28 was committed before any run. Its first live run will be the fair measurement.
+- A second set of 28 was committed before any run. The owner ran it once, live, on `3a2dc89`: 25 passed. This is the fair measurement.
 - This is not a claim of production readiness. The original 40-case benchmark was not run, live or offline.
 
 ## Cause
@@ -63,9 +63,19 @@ There are two sets of 28 in [evals/multiturn](../evals/multiturn/), separate fro
 | Development, live | `efe01b8` | 27 of 28 | Repeated an allergen question that had been answered |
 | Development, offline | `eccfe18` | 28 of 28 | |
 | Development, live | `eccfe18` | 28 of 28 | |
-| **Unseen set, live** | | **Not run yet** | |
+| **Unseen set, live, run by the owner** | `3a2dc89` | **25 of 28** | See below |
 
 The offline runs use a simple stand-in for the model. All runs are kept, including the failed ones.
+
+## The three unseen failures
+
+| Scenario | What happened | Cause |
+|---|---|---|
+| `three_of_those` | "could you do three of those", then the dish: it was listed, not added | "Three of those" was not recognised as a count |
+| `shellfish_profile` | "make it three", crab refused because of the allergy, then "Fish Fry (Combo)": **one was added instead of three** | The refusal dropped the open request, a path the fix had missed |
+| `not_more_than_600` | "make it two, I don't want to spend more than 600", then the dish: nothing was added | The question came from a path that did not note the cart was empty |
+
+All three causes are in the agent's own code. The allergy refusal itself was correct, and no unsafe or unrequested dish was added. Of the two approved orders, the one above ₹2,000 took both approvals, and PostgreSQL holds the right quantities (10 and 2).
 
 ## Tests
 

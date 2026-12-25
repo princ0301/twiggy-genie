@@ -1,0 +1,18 @@
+{
+  "phase": "P6-C4F",
+  "mode": "live",
+  "set": "holdout",
+  "started_at": "2026-12-25T18:53:20.102915+00:00",
+  "head_commit": "3a2dc89695fab541f009efeebe697f4b0b15f141",
+  "uncommitted_changes": [],
+  "dataset_sha256": "0345cae6c07ee54e5c2fabec2fdea6b53d0187d61ecb030bd4fd333d6f52783c",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "database": "localhost:55432/twiggy_test",
+  "scenarios": 28,
+  "passed": 25,
+  "failed": [
+    "three_of_those",
+    "shellfish_profile",
+    "not_more_than_600"
+  ]
+}

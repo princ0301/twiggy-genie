@@ -146,10 +146,24 @@
     }
   ],
   "holdout": {
-    "status": "not run",
+    "status": "run once, live, by the owner",
     "scenarios": 28,
     "sha256": "0345cae6c07ee54e5c2fabec2fdea6b53d0187d61ecb030bd4fd333d6f52783c",
-    "committed_in": "99ee43c"
+    "committed_in": "99ee43c",
+    "run": "live-holdout-20261225T185320Z",
+    "started_at": "2026-12-25T18:53:20.102915+00:00",
+    "head_commit": "3a2dc89695fab541f009efeebe697f4b0b15f141",
+    "passed": 25,
+    "failed": [
+      "three_of_those",
+      "shellfish_profile",
+      "not_more_than_600"
+    ],
+    "files_sha256": {
+      "result.json": "dad02eb7e82fbf1e3e1c081367809fb698dc264a0310c590f50e9d703e9b2ccc",
+      "scenarios.jsonl": "e72ddda718e8722c836ad9c9fe273324fa42e46ad1a5d559d4e030de759152e0",
+      "server.log": "666a07c09d6adfde975ca0b3deea5d1427e9d5e6af4226b44bf722c2031d239e"
+    }
   },
   "original_40_case_benchmark": "not run"
 }
