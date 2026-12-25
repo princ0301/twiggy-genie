@@ -1,8 +1,8 @@
 # P6-C4C: Nemotron Agent Behavior Corrections
 
-**Status: corrections complete. Live checks pass on the committed code; the owner has not yet run or accepted them.** All seven reported defects are fixed, along with three more found on the way.
+**Status: corrections complete and live qualification accepted.** The owner's own live run passed 16 of 16 scenarios. All seven reported defects are fixed, along with three more found on the way.
 
-**One decision is needed from the reviewer.** The deterministic all-40 score drops from 40 to 28. The 12 failures come from a conflict between this phase's safety rule and the frozen evaluator, explained [below](#decision-needed-12-cases-where-the-grader-expects-an-unrequested-cart-item).
+Under the evaluator frozen for this phase (`p6-c4a5`), the deterministic all-40 score dropped from 40 to 28, because it expected a cart item in 12 cases where the user ordered nothing. The owner approved correcting that rule in a new version, described in the [evaluator report](P6-C4C_EVALUATOR_CORRECTION_REPORT.md).
 
 The P6-C4B result stays at 14 of 40. Its artifacts, its report and the evaluator are unchanged. No new all-40 live benchmark was run.
 
@@ -44,6 +44,7 @@ All production changes are in `backend/genie_agent.py`. Most are deterministic: 
 | Deterministic all-40 | 28 passed, 12 failed, 0 errors, 0 safety violations |
 | Live intent qualification, 14 requests | 14 passed (one run by the implementer) |
 | Live scenarios, 8 per round | First round 7 of 8 (defect 10). After the fix, 8 of 8, then 16 of 16 on commit `9ae82b1` (24 model calls, no schema repairs or rate limits) |
+| Owner's live run on commit `1d26c1c` | 16 of 16 scenarios passed, exit code 0 |
 | Hosted CI on `9ae82b1` | Backend, frontend and browser jobs passed |
 
 The new PostgreSQL tests feed the agent the kind of misreadings Nemotron made and drive real chat, MCP and browser approval endpoints:
@@ -53,7 +54,7 @@ The new PostgreSQL tests feed the agent the kind of misreadings Nemotron made an
 
 **One existing test was changed.** `test_normalizer_keeps_actionable_constraints_and_ambiguous_cart_edits_distinct` required an unsure "something fiery under 300" to become a cart add, which this phase forbids. It also required "make it two" to stay unresolved, which was defect 9.
 
-## Decision needed: 12 cases where the grader expects an unrequested cart item
+## Decided: 12 cases where the grader expected an unrequested cart item
 
 | Request | Cases |
 |---|---|
@@ -66,11 +67,11 @@ The agent now shows suitable dishes and leaves the cart alone. Each case passes 
 - The dataset's own expectations for these requests cover diet, allergens and budget. Unlike "get me a light jain lunch", they do not ask for a confirmed order.
 - They passed before only because the agent added a dish nobody had chosen.
 
-**Recommendation:** in a separate, versioned evaluator change, require a cart quantity only when the user ordered or stated a quantity. Until then, these 12 cases will fail in any live benchmark however well the agent behaves, which caps the score at 28 of 40.
+**Decision:** the owner approved a new evaluator version, `p6-c4c`, that requires a cart quantity only when the user ordered or stated one. The results in this report still use `p6-c4a5`.
 
 ## Limits
 
-- The implementer ran every live check above. None was run by the owner. They repeat 8 fixed scenarios and do not measure general accuracy.
+- The live scenario checks repeat 8 fixed scenarios and do not measure general accuracy.
 - The order rules cover English wording. Unusual phrasing falls back to the model's reading, or to showing dishes.
 - "I want ..." without a named dish shows options instead of ordering.
 - NVIDIA quota and cost remain unknown.
@@ -78,15 +79,13 @@ The agent now shows suitable dishes and leaves the cart alone. Each case passes 
 
 ## Owner's live qualification
 
-Keep Docker running and port 8000 free. Takes about 4 minutes and makes about 24 model calls. It uses only the local database on port 55432.
+The owner ran this on 2026-12-25 against commit `1d26c1c`, using the local database on port 55432, and accepted the result:
 
 ```powershell
-cd E:\twiggy-genie
 .venv\Scripts\python.exe -m scripts.p6_c4c_live_check --rounds 2
-$LASTEXITCODE
 ```
 
-Expected: `16 of 16 scenarios passed` and exit code `0`. Exit code `2` means a scenario failed; `4` means it was blocked before starting. Every run is saved in its own folder.
+Result: `16 of 16 scenarios passed`, exit code `0`. [Full record](../artifacts/p6-c4c-live-check/run-20261225T144927Z/result.json).
 
 ## Evidence
 

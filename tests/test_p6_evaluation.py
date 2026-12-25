@@ -281,6 +281,11 @@ def test_calibration_matrix_is_separate_and_has_positive_and_negative_outcomes()
         "stated_quantity_wrong_dish",
         "stated_quantity_wrong_order",
         "stated_quantity_over_budget",
+        "description_unrequested_cart",
+        "description_false_apology",
+        "description_unsafe_dish",
+        "description_over_budget",
+        "order_without_cart",
     ]
     assert {case.expected_pass for case in CALIBRATION_CASES} == {True, False}
     assert all(case.source for case in CALIBRATION_CASES)

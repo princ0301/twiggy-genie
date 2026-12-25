@@ -128,8 +128,12 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 # ``IndependentOracle(dataset, rules=...)``; new runs use CURRENT_RULES.
 BASELINE_RULES = "p6-b2"
 C4A4_RULES = "p6-c4a4"  # catalogue categories and inclusive caps
-CURRENT_RULES = "p6-c4a5"  # verified refusals, stage-aware quantities, decimal caps
-RULES = (BASELINE_RULES, C4A4_RULES, CURRENT_RULES)
+C4A5_RULES = "p6-c4a5"  # verified refusals, stage-aware quantities, decimal caps
+CURRENT_RULES = "p6-c4c"  # a cart line is required only when the user ordered or gave a quantity
+RULES = (BASELINE_RULES, C4A4_RULES, C4A5_RULES, CURRENT_RULES)
+SINCE_C4A5 = frozenset({C4A5_RULES, CURRENT_RULES})
+
+_ORDER_WORDS = re.compile(r"\b(?:order|buy|add|get me|bring me|send me)\b")
 
 
 def largest_payable_below(limit: str) -> int:
@@ -321,8 +325,15 @@ class IndependentOracle:
         if self.rules != BASELINE_RULES:
             expected["requested_cuisine"] = constraints.get("cuisine")
             expected["oracle_rules"] = self.rules
-        if self.rules == CURRENT_RULES:
+        if self.rules in SINCE_C4A5:
             expected["quantity_stated"] = "quantity" in constraints
+        if self.rules == CURRENT_RULES:
+            # "jain food, gluten free" describes food; it does not ask for a cart change.
+            expected["cart_requested"] = bool(
+                expected["requires_confirmation"]
+                or expected["quantity_stated"]
+                or _ORDER_WORDS.search(intent.text.lower())
+            )
         expected["requested_restaurant"] = constraints.get("restaurant_reference")
         expected["requested_city"] = intent.profile["city"]
         expected["diet"] = intent.profile["diet"]
@@ -418,7 +429,7 @@ class IndependentOracle:
             observed_name = str(observed.get("name", row.get("name", "")))
             authoritative_name = str(authoritative.get("name", "")) if authoritative else ""
             price = authoritative.get("price") if authoritative else observed.get("price")
-            if self.rules == CURRENT_RULES:
+            if self.rules in SINCE_C4A5:
                 quantity = row.get("quantity", observed.get("quantity"))
                 described_only = recommendation and quantity is None
                 quantity_ok = described_only or (

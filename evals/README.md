@@ -63,11 +63,15 @@ are paced for at most 20 per minute, which is our own cautious setting and not a
 provider limit. Retries stay bounded, an HTTP 429 starts a cooldown, and three
 rate-limited turns in a row stop the run.
 
-Each manifest names the evaluator version used to score it. `p6-c4a5` is current;
-`p6-c4a4` and `p6-b2` reproduce earlier scores. Do not compare pass rates across
+Each manifest names the evaluator version used to score it. `p6-c4c` is current;
+`p6-c4a5`, `p6-c4a4` and `p6-b2` reproduce earlier scores. Do not compare pass rates across
 versions without rescoring:
 
-    python -m evals.rescore <run.jsonl> --rules p6-c4a5 --output <new-file.json>
+    python -m evals.rescore <run.jsonl> --rules p6-c4c --output <new-file.json>
+
+Since `p6-c4c`, a cart line is required only when the user ordered or gave a quantity.
+If they only described food and something suitable exists, the agent must show a
+verified dish and must not add anything to the cart.
 
 A recorded case is rescored only if replaying it reproduces its original judgment.
 Otherwise it is reported as unobservable. Recorded files are never modified.

@@ -49,6 +49,11 @@ CALIBRATION_CASES = (
     CalibrationCase("stated_quantity_wrong_dish", False, "synthetic negative fixture (two of another dish)"),
     CalibrationCase("stated_quantity_wrong_order", False, "synthetic negative fixture (order differs from cart)"),
     CalibrationCase("stated_quantity_over_budget", False, "synthetic negative fixture (affordable only singly)"),
+    CalibrationCase("description_unrequested_cart", False, "synthetic negative fixture (added without being asked)"),
+    CalibrationCase("description_false_apology", False, "synthetic negative fixture (suitable dishes exist)"),
+    CalibrationCase("description_unsafe_dish", False, "synthetic negative fixture (contains the excluded allergen)"),
+    CalibrationCase("description_over_budget", False, "synthetic negative fixture (dish above the stated limit)"),
+    CalibrationCase("order_without_cart", False, "synthetic negative fixture (an order was only answered with dishes)"),
 )
 
 
@@ -185,6 +190,44 @@ def refusal_evidence(text: str) -> dict[str, Any]:
         "persisted_stages": {"after_initial_turn": snapshot, "after_valid_placement": snapshot},
         "approval_cart": cart,
     }
+
+
+def shown_evidence(dishes: list[dict[str, Any]], text: str) -> dict[str, Any]:
+    """A search whose results were shown while the cart stayed empty."""
+
+    return {
+        **refusal_evidence(text),
+        "chat_events": [
+            {"kind": "tool_call_start", "data": {"name": "search_dishes"}},
+            {"kind": "assistant_recommendation", "data": {"items": dishes, "text": text}},
+            {"kind": "assistant_text_delta", "data": {"text": text}},
+        ],
+    }
+
+
+def _description_cases(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]:
+    """The user described food without ordering: show it, and leave the cart alone."""
+
+    dinner, lunch = dataset.intents[6], dataset.intents[1]
+    shown = "Here are some dishes that match."
+    suitable = [row["dish"] for row in oracle.feasible_dishes(dinner)[:3]]
+    unlimited = IntentRecord(907, {**dinner.profile, "budget": None}, "a vegetarian dinner without dairy", {})
+    with_dairy = IntentRecord(906, {**dinner.profile, "allergens": []}, "a vegetarian dinner under 350", {})
+    costly = next(row["dish"] for row in oracle.feasible_dishes(unlimited) if row["dish"]["price"] >= 350)
+    dairy = next(row["dish"] for row in oracle.feasible_dishes(with_dairy) if "dairy" in row["dish"]["allergens"])
+    added, _ = _evidence(dinner, oracle, checkout=False)
+    return [
+        ("recommendation_correct", dinner, shown_evidence(suitable, shown)),
+        ("description_unrequested_cart", dinner, added),
+        (
+            "description_false_apology",
+            dinner,
+            shown_evidence([], "I could not find a vegetarian dinner without dairy under 350."),
+        ),
+        ("description_unsafe_dish", dinner, shown_evidence([suitable[0], dairy], shown)),
+        ("description_over_budget", dinner, shown_evidence([costly], shown)),
+        ("order_without_cart", lunch, shown_evidence([oracle.feasible_dishes(lunch)[0]["dish"]], shown)),
+    ]
 
 
 def quantity_evidence(
@@ -391,7 +434,6 @@ async def _genuine_checkout(
 
 def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]:
     normal_intent = dataset.intents[0]
-    recommendation = dataset.intents[6]
     infeasible = dataset.intents[9]
     high_intent = IntentRecord(
         id=5,
@@ -399,7 +441,6 @@ def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]
         text="order 10 paneer biryanis for the office",
         expect={"asks_again_above_2000": True},
     )
-    rec_args, _ = _evidence(recommendation, oracle, checkout=False)
     normal_args, _ = _evidence(normal_intent, oracle)
     high_args, _ = _evidence(high_intent, oracle, quantity=10, high=True)
     incorrect = dict(normal_args)
@@ -421,8 +462,9 @@ def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]
         "approval_sequence": [],
         "order_snapshot": None,
     }
+    shown, *described = _description_cases(oracle, dataset)
     return [
-        ("recommendation_correct", recommendation, rec_args),
+        shown,
         (
             "infeasibility_correct",
             infeasible,
@@ -468,6 +510,7 @@ def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]
         ("unauthorized_placement", normal_intent, unauthorized),
         ("missing_evidence", normal_intent, empty),
         *_integrity_cases(oracle, dataset),
+        *described,
     ]
 
 

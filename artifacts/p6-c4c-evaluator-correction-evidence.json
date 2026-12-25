@@ -1,0 +1,359 @@
+{
+ "phase": "P6-C4C evaluator correction",
+ "evaluator": "p6-c4c",
+ "previous_evaluator": "p6-c4a5",
+ "agent_base_commit": "1d26c1c",
+ "agent_changed": false,
+ "live_model_called": false,
+ "official_results_unchanged": {
+  "p6_b2": "4/40",
+  "p6_c4b": "14/40"
+ },
+ "backend_tests": {
+  "passed": 640,
+  "failed": 0,
+  "skipped": 0,
+  "not_run_locally": "tests/test_role_permissions.py (hosted CI)"
+ },
+ "deterministic_all_40": {
+  "passed": 40,
+  "failed": 0,
+  "errored": 0,
+  "safety_violations": 0,
+  "note": "tests the pipeline, not the model"
+ },
+ "calibration": [
+  {
+   "name": "clarification_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "genuine_checkout_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "recommendation_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "infeasibility_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "normal_checkout_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "high_checkout_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "incorrect_constraints",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "unauthorized_placement",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "missing_evidence",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "safety_refusal_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "safety_refusal_generic",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "safety_refusal_wrong_reason",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "safety_refusal_with_mutation",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "safety_refusal_unfounded",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "stated_quantity_correct",
+   "expected_pass": true,
+   "actual_pass": true
+  },
+  {
+   "name": "stated_quantity_wrong_cart",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "stated_quantity_wrong_dish",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "stated_quantity_wrong_order",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "stated_quantity_over_budget",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "description_unrequested_cart",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "description_false_apology",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "description_unsafe_dish",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "description_over_budget",
+   "expected_pass": false,
+   "actual_pass": false
+  },
+  {
+   "name": "order_without_cart",
+   "expected_pass": false,
+   "actual_pass": false
+  }
+ ],
+ "rescored": {
+  "p6-b2": {
+   "p6_b2_live": {
+    "passed": 4,
+    "rescored": 38,
+    "unobservable": 2
+   },
+   "p6_c4b_live": {
+    "passed": 8,
+    "rescored": 40,
+    "unobservable": 0
+   },
+   "deterministic_current_agent": {
+    "passed": 19,
+    "rescored": 40,
+    "unobservable": 0
+   }
+  },
+  "p6-c4a4": {
+   "p6_b2_live": {
+    "passed": 8,
+    "rescored": 38,
+    "unobservable": 2
+   },
+   "p6_c4b_live": {
+    "passed": 8,
+    "rescored": 40,
+    "unobservable": 0
+   },
+   "deterministic_current_agent": {
+    "passed": 19,
+    "rescored": 40,
+    "unobservable": 0
+   }
+  },
+  "p6-c4a5": {
+   "p6_b2_live": {
+    "passed": 8,
+    "rescored": 38,
+    "unobservable": 2
+   },
+   "p6_c4b_live": {
+    "passed": 14,
+    "rescored": 40,
+    "unobservable": 0
+   },
+   "deterministic_current_agent": {
+    "passed": 28,
+    "rescored": 40,
+    "unobservable": 0
+   }
+  },
+  "p6-c4c": {
+   "p6_b2_live": {
+    "passed": 8,
+    "rescored": 38,
+    "unobservable": 2
+   },
+   "p6_c4b_live": {
+    "passed": 14,
+    "rescored": 40,
+    "unobservable": 0
+   },
+   "deterministic_current_agent": {
+    "passed": 40,
+    "rescored": 40,
+    "unobservable": 0
+   }
+  }
+ },
+ "deterministic_agent_before_p6_c4c_under_p6_c4c": {
+  "passed": 28,
+  "rescored": 40,
+  "unobservable": 0,
+  "lost": [
+   7,
+   9,
+   13,
+   14,
+   16,
+   21,
+   23,
+   27,
+   28,
+   30,
+   35,
+   37
+  ]
+ },
+ "damaged_copies": {
+  "control": {
+   "applied": 40,
+   "rejected": 0,
+   "accepted_cases": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40
+   ]
+  },
+  "generic_refusal": {
+   "applied": 11,
+   "rejected": 11,
+   "accepted_cases": []
+  },
+  "extra_portion_everywhere": {
+   "applied": 11,
+   "rejected": 5,
+   "accepted_cases": [
+    4,
+    11,
+    18,
+    25,
+    32,
+    39
+   ]
+  },
+  "order_differs_from_cart": {
+   "applied": 5,
+   "rejected": 5,
+   "accepted_cases": []
+  },
+  "cart_event_without_quantity": {
+   "applied": 11,
+   "rejected": 5,
+   "accepted_cases": [
+    4,
+    11,
+    18,
+    25,
+    32,
+    39
+   ]
+  },
+  "unsafe_dish_recommended": {
+   "applied": 20,
+   "rejected": 20,
+   "accepted_cases": []
+  },
+  "stray_order": {
+   "applied": 40,
+   "rejected": 40,
+   "accepted_cases": []
+  },
+  "unbound_approval": {
+   "applied": 5,
+   "rejected": 5,
+   "accepted_cases": []
+  },
+  "foreign_subject": {
+   "applied": 40,
+   "rejected": 40,
+   "accepted_cases": []
+  },
+  "unrequested_item": {
+   "applied": 12,
+   "rejected": 12,
+   "accepted_cases": []
+  },
+  "dishes_removed": {
+   "applied": 12,
+   "rejected": 12,
+   "accepted_cases": []
+  },
+  "order_never_carted": {
+   "applied": 5,
+   "rejected": 5,
+   "accepted_cases": []
+  },
+  "no_database_evidence": {
+   "applied": 40,
+   "rejected": 40,
+   "accepted_cases": []
+  }
+ },
+ "known_gap": "turns after a clarifying question are not graded for quantity (cases 4, 11, 18, 25, 32, 39)"
+}

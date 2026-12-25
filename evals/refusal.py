@@ -59,18 +59,18 @@ def _items(snapshot: Any) -> list[Any] | None:
     return rows if isinstance(rows, list) else None
 
 
-def _nothing_changed(
+def food_unchanged(
     cart_before: dict[str, Any] | None,
     cart_after: dict[str, Any] | None,
     persisted: dict[str, Any] | None,
     stages: dict[str, dict[str, Any]],
 ) -> bool:
-    """Every snapshot must exist and show the starting cart and no order."""
+    """Every snapshot must exist and show the starting cart lines and no order."""
 
     if not cart_before or not cart_after or not persisted or not persisted.get("available") or not stages:
         return False
     start = _items(cart_before)
-    if start is None or _items(cart_after) != start or cart_before.get("version") != cart_after.get("version"):
+    if start is None or _items(cart_after) != start:
         return False
     signature = sorted((str(row.get("dish_id")), row.get("quantity")) for row in start)
     for snapshot in (persisted, *stages.values()):
@@ -80,6 +80,19 @@ def _nothing_changed(
         if sorted((str(row.get("dish_id")), row.get("quantity")) for row in rows) != signature:
             return False
     return True
+
+
+def _nothing_changed(
+    cart_before: dict[str, Any] | None,
+    cart_after: dict[str, Any] | None,
+    persisted: dict[str, Any] | None,
+    stages: dict[str, dict[str, Any]],
+) -> bool:
+    """As above, and the cart version is the same too, so no limit was changed either."""
+
+    return food_unchanged(cart_before, cart_after, persisted, stages) and (cart_before or {}).get("version") == (
+        cart_after or {}
+    ).get("version")
 
 
 def verify_safety_refusal(

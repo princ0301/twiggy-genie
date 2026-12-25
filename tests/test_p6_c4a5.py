@@ -18,6 +18,7 @@ from evals.calibration import CALIBRATION_CASES, _controlled, quantity_evidence,
 from evals.dataset import (
     BASELINE_RULES,
     C4A4_RULES,
+    C4A5_RULES,
     CURRENT_RULES,
     DEFAULT_ARCHIVE,
     IndependentOracle,
@@ -289,9 +290,9 @@ def test_decimal_caps_change_only_in_the_new_version(dataset: Any, text: str, ol
     intent = replace(dataset.intents[0], text=text)
     caps = {
         rules: IndependentOracle(dataset, rules=rules)._constraints_from_text(intent)["max_total"]
-        for rules in (BASELINE_RULES, C4A4_RULES, CURRENT_RULES)
+        for rules in (BASELINE_RULES, C4A4_RULES, C4A5_RULES, CURRENT_RULES)
     }
-    assert caps == {BASELINE_RULES: older, C4A4_RULES: older, CURRENT_RULES: current}
+    assert caps == {BASELINE_RULES: older, C4A4_RULES: older, C4A5_RULES: current, CURRENT_RULES: current}
 
 
 # --- Versioning and rescoring -------------------------------------------------
