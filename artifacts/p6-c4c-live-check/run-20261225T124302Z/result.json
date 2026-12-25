@@ -1,0 +1,594 @@
+{
+  "phase": "P6-C4C",
+  "started_at": "2026-12-25T12:43:02.201771+00:00",
+  "head_commit": "f2ff5e89e58a56e26ec5547c60bbdc99b8417d34",
+  "agent_changed_since_head": true,
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "database": "localhost:55432/twiggy_test",
+  "scenarios": 8,
+  "passed": 7,
+  "results": [
+    {
+      "round": 1,
+      "scenario": "jain_without_gluten",
+      "failures": [],
+      "turns": [
+        {
+          "said": "some jain meals for tonight, nothing with gluten",
+          "reply": "Here are eligible dishes: Medu Vada, Rasmalai (Large), Rasmalai (Large), Fruit Custard, Idli Sambar (Combo)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": null,
+                  "constraints": {
+                    "diet": "jain",
+                    "exclude_allergens": [
+                      "gluten"
+                    ]
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.6,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "vegetarian_without_peanuts",
+      "failures": [],
+      "turns": [
+        {
+          "said": "a vegetarian supper without peanuts below 380",
+          "reply": "Here are eligible dishes: Medu Vada, Rasmalai (Large), Chole Bhature (Combo), Dal Makhani, Rasmalai (Large)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "peanut"
+                    ],
+                    "max_total": 379
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 4.4,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "desserts",
+      "failures": [],
+      "turns": [
+        {
+          "said": "some desserts below 280",
+          "reply": "Here are eligible dishes: Rasmalai (Large), Rasmalai (Large), Fruit Custard, Chocolate Brownie (Combo), Peanut Chikki (Regular)",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": "desserts",
+                  "query": null,
+                  "constraints": {
+                    "exclude_allergens": [],
+                    "max_total": 279
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.4,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "missing_dish",
+      "failures": [],
+      "turns": [
+        {
+          "said": "order a mushroom risotto below 300",
+          "reply": "I couldn't find mushroom risotto in Bengaluru right now that meets all of these: ₹299 or less in total. I have not relaxed any of these limits. Which one would you like to change, or shall I look for something else?",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": "mushroom risotto",
+                  "cuisine": null,
+                  "constraints": {
+                    "exclude_allergens": [],
+                    "max_total": 299
+                  }
+                }
+              }
+            ],
+            [
+              "view_cart",
+              {}
+            ]
+          ],
+          "seconds": 4.0,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "vague_then_named",
+      "failures": [],
+      "turns": [
+        {
+          "said": "something yummy",
+          "reply": "What would you like to eat? Tell me a cuisine or dish, and I’ll find an eligible option.",
+          "tool_calls": [],
+          "seconds": 4.0,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "I meant jeera rice",
+          "reply": "Here are eligible dishes: Jeera Rice, Jeera Rice, Jeera Rice, Jeera Rice, Jeera Rice",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": "jeera rice",
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 3.6,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "suggestions_only",
+      "failures": [],
+      "turns": [
+        {
+          "said": "suggest 3 jeera rice options",
+          "reply": "Here are eligible dishes: Jeera Rice, Jeera Rice, Jeera Rice",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "city": "Bengaluru",
+                  "cuisine": null,
+                  "query": "jeera rice",
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ]
+          ],
+          "seconds": 4.5,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "approved_checkout",
+      "failures": [],
+      "turns": [
+        {
+          "said": "jeera rice for three",
+          "reply": "I updated your cart: it now has 3 × Jeera Rice. Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 3,
+                "filters": {
+                  "query": "jeera rice",
+                  "cuisine": null,
+                  "constraints": {
+                    "exclude_allergens": []
+                  }
+                }
+              }
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D1051",
+                "quantity": 3,
+                "operation": "add",
+                "expected_version": 2,
+                "request_id": "genie:7e832ed6-bc20-47e3-a79e-59549b36fd9a:p6-c4c-1798202664981704500:cart",
+                "constraints": {
+                  "exclude_allergens": []
+                }
+              }
+            ]
+          ],
+          "seconds": 3.8,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "set the quantity to two",
+          "reply": "I updated your cart: it now has 2 × Jeera Rice. Say checkout when you want me to prepare a preview.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "add_to_cart",
+              {
+                "dish_id": "D1051",
+                "operation": "set",
+                "expected_version": 3,
+                "request_id": "genie:7e832ed6-bc20-47e3-a79e-59549b36fd9a:p6-c4c-1798202674021025700:cart",
+                "constraints": {
+                  "exclude_allergens": []
+                },
+                "quantity": 2
+              }
+            ]
+          ],
+          "seconds": 3.8,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        },
+        {
+          "said": "checkout",
+          "reply": "I prepared a checkout preview. Review it, then approve it in the browser.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ],
+            [
+              "preview_order",
+              {
+                "expected_version": 4,
+                "constraints": {
+                  "exclude_allergens": []
+                }
+              }
+            ]
+          ],
+          "seconds": 2.5,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "scenario": "declined_checkout",
+      "failures": [
+        "'get me something vegetarian without soy below 380': not answered by nvidia/nemotron-3.5-lightning-30b-a3b",
+        "cart holds []",
+        "checkout did not stop for browser approval"
+      ],
+      "turns": [
+        {
+          "said": "get me something vegetarian without soy below 380",
+          "reply": "I could not complete that turn. Reload the cart or order state before retrying.",
+          "tool_calls": [
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                }
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtNC43LDI1LDkyLCJEMjcyMSJdLCJjIjoiNjEzNzA0MTAwZDJiODQ3NzFiMGI3YmE5ZTI5NDg3ZmM1ZTgwOTlhZDBiMTgwNWMwNThhOWZkN2VmMmJlY2FlZiIsImQiOiJiYTA4MTAzYi0yZGQ5LTRiYzctODQyMC02ZjM0MTRkMmFlMWE6MSIsIm4iOjEsInAiOjIsInEiOiJ7XCJjb25zdHJhaW50c1wiOiB7XCJkaWV0XCI6IFwidmVnXCIsIFwiZXhjbHVkZV9hbGxlcmdlbnNcIjogW1wic295XCJdLCBcIm1heF90b3RhbFwiOiAzNzl9LCBcImxpbWl0XCI6IDI1LCBcInF1YW50aXR5XCI6IDEsIFwicmVwbGFjaW5nX2Rpc2hfaWRcIjogbnVsbH0iLCJyIjpudWxsLCJ1IjoiYjM2YThhNTUtOTdmNC00OTM0LTlhZDMtNjdiNzhlOGMzYjg2IiwidiI6Mn0=.SvaN3yHy0JMYNvnI3YWhB1YGrxdbGUvy0YVbQq2FnwA="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtNC41LDMyLDEyNCwiRDA3NTciXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.eEB3n25fpVuPcj50yW-1L1bGzh7fpT70OnyBTF2f1vo="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtNC40LDU2LDEwMCwiRDEzNzUiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.Oy7m4Vxwy9X1FeT5scSpDBPZ7PU6VkFKWdA2ufwPMHk="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtNC4yLDQ5LDEyNiwiRDEzNTgiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.C5ztsQuIV2So6vUjSUKyd_LkUEQTLWJAXV9pCZO5Czg="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtNC4wLDMzLDExNCwiRDE1MjMiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.DMwLwRaaO29nPVUqX9rti4_jFnhSlZoURZHrgN6rMHs="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtMy45LDQwLDE4NiwiRDAxNzQiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.0Ck-R7MZfYKyu8x2cRUZA0Rw8LsKX2iy4JcTUAFmK7A="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtMy43LDMyLDE1NiwiRDA3NzQiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.rPxqaeaKXE14oO4XAPA5AVC8zUdTmtrZWUXfLhVs09Q="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtMy42LDU2LDE4NCwiRDEyMjIiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.-gcY5ac0HL0JDDtUoW9AKEFm5A30OrhDIUg0jMRwucI="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtMy40LDM1LDE0OCwiRDAxNjQiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.p1jBCRKMNgWfeeadYRFg0US8OlvzqNx7iJwY3m7EwIs="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtMy4zLDQ5LDEyNiwiRDEzNTYiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.kYjwl_vGFQJY-I5LLecj90fIN3QBhGVA0T4tYrpvvME="
+              }
+            ],
+            [
+              "search_dishes",
+              {
+                "quantity": 1,
+                "filters": {
+                  "query": null,
+                  "cuisine": null,
+                  "constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [
+                      "soy"
+                    ],
+                    "max_total": 379
+                  }
+                },
+                "cursor": "v1.eyJhIjpbMSwtMy4xLDMwLDE4NiwiRDAxNjYiXSwiYyI6IjYxMzcwNDEwMGQyYjg0NzcxYjBiN2JhOWUyOTQ4N2ZjNWU4MDk5YWQwYjE4MDVjMDU4YTlmZDdlZjJiZWNhZWYiLCJkIjoiYmEwODEwM2ItMmRkOS00YmM3LTg0MjAtNmYzNDE0ZDJhZTFhOjEiLCJuIjoxLCJwIjoyLCJxIjoie1wiY29uc3RyYWludHNcIjoge1wiZGlldFwiOiBcInZlZ1wiLCBcImV4Y2x1ZGVfYWxsZXJnZW5zXCI6IFtcInNveVwiXSwgXCJtYXhfdG90YWxcIjogMzc5fSwgXCJsaW1pdFwiOiAyNSwgXCJxdWFudGl0eVwiOiAxLCBcInJlcGxhY2luZ19kaXNoX2lkXCI6IG51bGx9IiwiciI6bnVsbCwidSI6ImIzNmE4YTU1LTk3ZjQtNDkzNC05YWQzLTY3Yjc4ZThjM2I4NiIsInYiOjJ9.zzHMl0U8JjWwzZsmo2YyEDEgSkd0RHQ_8b4EF1-FxK8="
+              }
+            ]
+          ],
+          "seconds": 7.2,
+          "endpoint_host": null,
+          "response_model": null,
+          "request_count": null,
+          "repair_count": null,
+          "rate_limit_count": null
+        },
+        {
+          "said": "ok, let's check out",
+          "reply": "Your cart is empty. Tell me what you would like to add first.",
+          "tool_calls": [
+            [
+              "view_cart",
+              {}
+            ]
+          ],
+          "seconds": 3.5,
+          "endpoint_host": "integrate.api.nvidia.com",
+          "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "request_count": 1,
+          "repair_count": 0,
+          "rate_limit_count": 0
+        }
+      ]
+    }
+  ]
+}

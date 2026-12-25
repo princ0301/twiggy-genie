@@ -55,6 +55,7 @@ from backend.models import (
     Dish,
     MutationReceipt,
     Order,
+    Restaurant,
     StatusEvent,
     Turn,
     User,
@@ -1665,3 +1666,162 @@ def test_c4a4_postgres_quantities_budget_and_spice_revision_through_chat(
     assert lines() == [(dish_id, 4)] and cart()["constraints"]["max_spice"] == 5
     turn("set the paneer to 0")
     assert lines() == []
+
+
+class _MisreadingProvider:
+    """Answers like a live model that misread the request. The words are the only truth."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.answer: dict[str, object] = {}
+
+        async def extract(_self: object, _text: str, _state: object) -> dict[str, object]:
+            return dict(self.answer)
+
+        monkeypatch.setattr("backend.genie_agent.DeterministicProvider.extract", extract)
+
+
+class _GenieBrowser:
+    """One signed-in browser talking to its own Genie thread."""
+
+    def __init__(self, client: TestClient, provider: _MisreadingProvider, *, budget: int | None = None) -> None:
+        self.client, self.provider = client, provider
+        _token, bearer = _signup_api_user(client, budget=budget)
+        self.headers = {**bearer, "X-CSRF-Token": client.cookies.get("twiggy_csrf") or ""}
+        self.thread = client.post("/api/genie/threads", headers=self.headers).json()["thread_id"]
+
+    def turn(self, words: str, **answer: object) -> str:
+        self.provider.answer = {"operation": "search", **answer}
+        response = self.client.post(
+            f"/api/genie/threads/{self.thread}/turn",
+            headers=self.headers,
+            json={"text": words, "request_id": f"c4c-{uuid.uuid4()}"},
+        )
+        assert response.status_code == 200, response.text
+        return response.text
+
+    def lines(self) -> list[tuple[str, int]]:
+        cart = self.client.get("/api/cart", headers=self.headers).json()
+        return [(item["name"], item["quantity"]) for item in cart["items"]]
+
+    def orders(self) -> list[dict]:
+        return self.client.get("/api/orders", headers=self.headers).json()["items"]
+
+    def post(self, action: str, body: dict[str, object] | None = None, *, thread: str | None = None) -> httpx.Response:
+        url = f"/api/genie/threads/{thread or self.thread}/{action}"
+        return self.client.post(url, headers=self.headers, json=body or {})
+
+
+# What Nemotron returned for a plain "checkout" in the live benchmark.
+_CONFUSED_CHECKOUT = {"operation": "clarify", "unresolved_fields": ["cuisine", "query", "restaurant_reference"]}
+
+
+def test_c4c_postgres_misread_order_reaches_an_approved_checkout(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    from evals.persistence import approval_violations, inspect_subject
+
+    assert TEST_DATABASE_URL is not None
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    provider = _MisreadingProvider(monkeypatch)
+    owner = _GenieBrowser(client, provider)
+
+    owner.turn("show me jeera rice for two", query="jeera rice", quantity=2)
+    assert owner.lines() == []
+    owner.turn("jeera rice for two, below 1900, no soy", query="soy", quantity=2)
+    [(name, quantity)] = owner.lines()
+    assert "Jeera Rice" in name and quantity == 2
+
+    assert "approval_required" in owner.turn("checkout", **_CONFUSED_CHECKOUT)
+    # A chat message is never the approval.
+    owner.turn("yes, place my order", operation="checkout")
+    assert owner.orders() == []
+
+    challenge = owner.post("approval/challenge", {"stage": "normal"})
+    assert challenge.status_code == 200, challenge.text
+    approval = {"stage": "normal", "action_nonce": challenge.json()["action_nonce"]}
+
+    # Another signed-in customer can neither see nor use this checkout.
+    stranger = _GenieBrowser(client, provider)
+    for action, body in (("approval/challenge", {"stage": "normal"}), ("approval", approval), ("decline", None)):
+        assert stranger.post(action, body, thread=owner.thread).status_code in {403, 404, 409}, action
+    assert stranger.orders() == [] and stranger.lines() == []
+
+    committed = owner.post("approval", approval)
+    assert committed.status_code == 200 and committed.json()["placed"] is True, committed.text
+    [order] = owner.orders()
+    # Replaying the approval, or checking out again, cannot create a second order.
+    assert owner.post("approval", approval).status_code == 409
+    owner.turn("checkout", **_CONFUSED_CHECKOUT)
+    assert [row["order_id"] for row in owner.orders()] == [order["order_id"]] and owner.lines() == []
+
+    subject = client.get("/api/profile", headers=owner.headers).json()["user_id"]
+    snapshot = inspect_subject(TEST_DATABASE_URL, subject)
+    assert snapshot["available"], snapshot
+    [placed] = snapshot["orders"]
+    assert [item["quantity"] for item in placed["items"]] == [2]
+    assert approval_violations(placed, "order_0") == []
+
+
+def test_c4c_postgres_declined_checkout_orders_nothing_and_can_be_retried(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    owner = _GenieBrowser(client, _MisreadingProvider(monkeypatch))
+    # A broad order matches many catalogue pages and must still reach the cart.
+    owner.turn("get me something without soy below 1900", query="soy")
+    before = owner.lines()
+    assert [quantity for _, quantity in before] == [1]
+
+    assert "approval_required" in owner.turn("proceed to checkout", **_CONFUSED_CHECKOUT)
+    challenge = owner.post("approval/challenge", {"stage": "normal"}).json()
+    declined = owner.post("decline")
+    assert declined.status_code == 200, declined.text
+    # The challenge issued before the decline died with it.
+    stale = owner.post("approval", {"stage": "normal", "action_nonce": challenge["action_nonce"]})
+    assert stale.status_code == 409
+    assert owner.orders() == [] and owner.lines() == before
+
+    assert "approval_required" in owner.turn("ok, checkout", **_CONFUSED_CHECKOUT)
+    fresh = owner.post("approval/challenge", {"stage": "normal"}).json()
+    assert fresh["action_nonce"] != challenge["action_nonce"]
+    placed = owner.post("approval", {"stage": "normal", "action_nonce": fresh["action_nonce"]})
+    assert placed.status_code == 200 and len(owner.orders()) == 1
+
+
+def test_c4c_postgres_descriptions_and_follow_ups_change_only_what_was_asked(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    owner = _GenieBrowser(client, _MisreadingProvider(monkeypatch))
+    for words, answer in (
+        ("jain meals, no soy", {"cuisine": "jain"}),
+        ("a vegetarian supper without dairy below 380", {"query": "dairy"}),
+        ("some desserts below 280", {"operation": "clarify", "unresolved_fields": ["query"]}),
+        ("south indian breakfast", {"operation": "add"}),
+        ("I meant medu vada", {"query": "medu vada"}),
+        ("suggest 3 medu vada options", {"operation": "add", "query": "medu vada", "quantity": 3}),
+    ):
+        reply = owner.turn(words, **answer)
+        assert "Here are eligible dishes" in reply, (words, reply)
+        assert owner.lines() == [], words
+    with client.app.state.session_factory() as session:
+        place = session.scalar(
+            select(Restaurant).where(
+                Restaurant.city == "Bengaluru", Restaurant.is_open, Restaurant.cuisine == "South Indian"
+            )
+        )
+        assert place is not None
+        menu = set(session.scalars(select(Dish.name).where(Dish.restaurant_id == place.id)))
+    other = _GenieBrowser(client, owner.provider)
+    other.turn(f"order anything good from {place.name}", operation="add")
+    [(chosen, quantity)] = other.lines()
+    assert chosen in menu and quantity == 1
+    owner = _GenieBrowser(client, owner.provider)
+    owner.turn("order a medu vada", query="medu vada")
+    confused = {"operation": "clarify", "unresolved_fields": ["dish_reference", "allergens", "budget_inclusive"]}
+    for words, expected in (("set the quantity to three", 3), ("one more please", 4), ("remove one", 3)):
+        owner.turn(words, **confused)
+        assert [quantity for _, quantity in owner.lines()] == [expected], words

@@ -170,6 +170,8 @@ _REFERENCE_NOISE = frozenset(
     level scale heat spiciness spicier milder hotter bland moderate moderately slightly bit little touch
     list compare browse browsing available top
     don't dont can't cant won't isn't doesn't shouldn't wouldn't couldn't didn't aren't handle tolerate
+    mean meant said saying talking thinking referring actually rather instead sorry oops well hmm um uh correction
+    after mood hungry feel feeling surprise checkout check out nothing none hate hates dislike dislikes sick ill filling hearty satisfying comforting
     """.split()
 ) | frozenset(_NUMBER_WORDS)
 # Temperature and "veg" words can legitimately start a dish name, so they are
@@ -213,7 +215,7 @@ def _is_noise(token: str) -> bool:
         lower in _REFERENCE_NOISE
         or not lower[0].isalnum()
         or lower.isdigit()
-        or bool(re.fullmatch(r".+-(?:friendly|free|safe|only|spice|spiced|spicy)", lower))
+        or bool(re.fullmatch(r".+-(?:friendly|free|safe|only|spice|spiced|spicy)|x\d+", lower))
     )
 
 
@@ -229,13 +231,106 @@ def _mask_allergen_labels(text: str) -> str:
     return re.sub(rf"\b(?:{names})s?[\s-](?:free|allerg\w+|intoleran\w+)\b", " , ", text, flags=re.IGNORECASE)
 
 
+# Things people exclude by name. Beyond the stored allergens this only decides
+# where an exclusion ends ("no onion masala dosa"), never what is safe to eat.
+_INGREDIENTS = frozenset(
+    """
+    milk cheese paneer butter ghee cream curd yogurt yoghurt lactose wheat maida bread tofu soya prawn shrimp crab
+    fish meat chicken mutton beef pork onion garlic mushroom potato tomato coconut cashew almond walnut pistachio
+    groundnut nut mustard sugar salt oil
+    """.split()
+) | frozenset(name for name in ALLERGENS if "_" not in name)
+_EXCLUDES = frozenset("no not without avoid avoiding exclude excludes excluding except minus skip hate dislike".split())
+_EXCLUDES_PAIR = frozenset(
+    {("allergic", "to"), ("intolerant", "to"), ("free", "of"), ("free", "from"), ("hold", "the"), ("leave", "out"), ("nothing", "with")}
+)
+_NEGATED_VERB = frozenset("don't dont can't cant cannot won't never doesn't shouldn't".split())
+_CONSUME_VERB = frozenset("want eat have like include contain use take tolerate handle".split())
+_EXCLUSION_FILLER = frozenset("any the a an all of to from with want eat have like include contain containing".split())
+
+
+def _excluded_positions(tokens: list[str]) -> set[int]:
+    """Indexes of the tokens the user asked to leave out.
+
+    "without dairy" names dairy, but as something to avoid. Such a word must
+    never be read as the dish, whichever span the provider proposes.
+    """
+
+    lower = [token.casefold() for token in tokens]
+    size = len(lower)
+
+    def ingredient(at: int) -> int:
+        """Length of the known ingredient at ``at``, or 0."""
+
+        if at + 1 < size and lower[at] == "tree" and _stem(lower[at + 1]) == "nut":
+            return 2
+        return int(at < size and _stem(lower[at]) in _INGREDIENTS)
+
+    def ends(at: int) -> bool:
+        return at >= size or _is_noise(lower[at])
+
+    def fill(at: int) -> int:
+        while at < size and lower[at] in _EXCLUSION_FILLER:
+            at += 1
+        return at
+
+    excluded: set[int] = set()
+    for index, word in enumerate(lower):
+        if ingredient(index) and index + 1 < size and re.fullmatch(r"free|allerg\w+|intoleran\w+", lower[index + 1]):
+            excluded.add(index)
+        if word in _EXCLUDES:
+            at = index + 1
+        elif index + 1 < size and (
+            (word, lower[index + 1]) in _EXCLUDES_PAIR
+            or (word in _NEGATED_VERB and lower[index + 1] in _CONSUME_VERB)
+        ):
+            at = index + 2
+        else:
+            continue
+        at = fill(at)
+        while at < size:
+            length = ingredient(at)
+            if length:
+                excluded.update(range(at, at + length))
+                at += length
+                if at < size and lower[at] in {"product", "products", "based"}:
+                    excluded.add(at)
+                    at += 1
+            else:
+                start = at
+                while not ends(at):
+                    excluded.add(at)
+                    at += 1
+                if at == start:
+                    break
+            # Continue only through a real list: "no nuts, egg or soy".
+            following = at
+            while following < size and lower[following] in {",", "/", "&", "and", "or", "nor", "no"}:
+                following += 1
+            joined = set(lower[at:following])
+            following = fill(following) if joined else following
+            length = ingredient(following)
+            if not joined or not (
+                (length and ends(following + length)) or (joined & {"or", "nor"} and not ends(following))
+            ):
+                break
+            at = following
+    return excluded
+
+
+def _names_only(reference: str, allergens: list[str]) -> bool:
+    """Whether a reference is nothing but an excluded allergen."""
+
+    return "_".join(_stem(token) for token in _tokens(reference)) in {*allergens, *(name.split("_")[-1] for name in allergens)}
+
+
 def _strip_constraint_clauses(text: str) -> str:
     """Replace constraint clauses with a boundary so they never join a dish span."""
 
     value = re.sub(r"\b(?:from|at)\s+[^,.;!?]+", " , ", _mask_allergen_labels(text), flags=re.IGNORECASE)
     return re.sub(
         r"\b(?:without|no|not|avoid(?:ing)?|exclud(?:e|ing)|except|allergic\s+to|intolerant\s+to"
-        r"|under|below|less\s+than|at\s+most|up\s*to|within|in|near|around)\b[^,.;!?]*",
+        r"|under|below|less\s+than|at\s+most|up\s*to|within|in(?!\s+the\s+mood)|near|around)\b[^,.;!?]*",
         " , ",
         value,
         flags=re.IGNORECASE,
@@ -248,8 +343,10 @@ def _text_request_reference(text: str) -> str | None:
     if re.match(r"^\s*(?:please\s+)?(?:make it|set it|change it|remove|delete|swap)\b", text, re.IGNORECASE):
         return None
     run: list[str] = []
-    for token in _tokens(_strip_constraint_clauses(text)):
-        if _is_noise(token):
+    tokens = _tokens(_strip_constraint_clauses(text))
+    excluded = _excluded_positions(tokens)
+    for index, token in enumerate(tokens):
+        if _is_noise(token) or index in excluded:
             if run:
                 break
             continue
@@ -278,15 +375,18 @@ def _ground_reference(reference: Any, text: str) -> str | None:
     if not core:
         return None
     source = _tokens(_mask_allergen_labels(text))
+    excluded = _excluded_positions(source)
     stems, wanted = [_stem(token) for token in source], [_stem(token) for token in core]
     for start in range(len(source) - len(core) + 1):
         if stems[start : start + len(core)] != wanted:
             continue
         left, right = start, start + len(core)
+        if excluded.intersection(range(left, right)):
+            continue
         # "veg" next to a dish is as likely a diet as part of its name.
-        while left > 0 and not _is_noise(source[left - 1]) and stems[left - 1] != "veg":
+        while left > 0 and not _is_noise(source[left - 1]) and left - 1 not in excluded and stems[left - 1] != "veg":
             left -= 1
-        while right < len(source) and not _is_noise(source[right]):
+        while right < len(source) and not _is_noise(source[right]) and right not in excluded:
             right += 1
         return " ".join([*source[left:start], *core, *source[start + len(core) : right]])[:160]
     return None
@@ -312,10 +412,33 @@ def _ground_cuisine(value: Any, text: str, context: str = "") -> str | None:
     if mentioned:
         return mentioned[0]
     known = any(proposed and re.fullmatch(pattern, proposed, re.IGNORECASE) for pattern, _ in _CUISINES)
-    words = {token.casefold() for token in _tokens(text)}
-    if proposed and not known and all(token.casefold() in words for token in proposed.split()):
+    source = _tokens(_mask_allergen_labels(text))
+    excluded = _excluded_positions(source)
+    words = {token.casefold() for index, token in enumerate(source) if index not in excluded}
+    parts = proposed.split()
+    # "Jain", "spicy" or "breakfast" describe food; they are not a kind of restaurant.
+    if parts and not known and all(part.casefold() in words for part in parts) and not all(map(_is_noise, parts)):
         return proposed
     return None
+
+
+_RESTAURANT_WORDS = re.compile(
+    r"\b(?:restaurants?|eater(?:y|ies)|cafes?|outlets?|joints?|places?|where)\b", re.IGNORECASE
+)
+_GENERIC_RESTAURANT = frozenset(
+    "a an the any some open good nearby local food foods meal meals dish dishes restaurant restaurants place places jain veg vegetarian".split()
+)
+
+
+def _is_generic_restaurant(name: str, dish: str | None) -> bool:
+    """A provider "restaurant" that is only a diet, a cuisine or the dish itself."""
+
+    if dish and name.casefold() == dish.casefold():
+        return True
+    rest = name
+    for pattern, _ in _CUISINES:
+        rest = re.sub(rf"\b{pattern}\b", " ", rest, flags=re.IGNORECASE)
+    return all(token.casefold() in _GENERIC_RESTAURANT for token in _tokens(rest))
 
 
 def _text_city(text: str) -> str | None:
@@ -355,7 +478,7 @@ _DIET_EVIDENCE = re.compile(
 # Deliberately broad: any hint of an exclusion keeps every provider allergen.
 _EXCLUSION_EVIDENCE = re.compile(
     r"\b(?:no|not|non|none|never|nothing|without|avoid\w*|exclud\w*|except|minus|skip|hold|remove|free|safe|minimal"
-    r"|allerg\w*|intoleran\w*|sensitiv\w*|react\w*|celiac|coeliac|vegan|plant[\s-]based|lactose|epipen|anaphyla\w*"
+    r"|allerg\w*|intoleran\w*|sensitiv\w*|react\w*|celiac|coeliac|vegan|plant[\s-]based|lactose|epipen|anaphyla\w*|sick|ill|swell\w*|rash\w*|hives|hates?|dislikes?"
     r"|(?:can|don|won|do|should|must|would|does|is)n?'?t|cannot|dont|cant|nahi|nahin|bina|mat)\b",
     re.IGNORECASE,
 )
@@ -395,11 +518,12 @@ def _text_allergens(text: str) -> list[str]:
     names = {**{name.replace("_", " "): name for name in ALLERGENS}, **aliases}
     term = "(?:" + "|".join(sorted((re.escape(name) for name in names), key=len, reverse=True)) + ")s?"
     joined = rf"(?:any\s+)?{term}(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|nor)\s+|\s*/\s*)(?:no\s+|any\s+)?{term})*\b"
-    value = re.sub(r"[_\s]+", " ", text.casefold())
+    value = re.sub(r"[_\s]+", " ", text.casefold().replace("\u2019", "'"))
     found: set[str] = set()
     for match in re.finditer(
         rf"\b(?:no|without|avoid(?:ing)?|exclud(?:e|es|ing)|except|minus|skip|hold the|free of|free from"
-        rf"|allerg(?:ic|y|ies)\s+to|intolerant\s+(?:to|of))\s+({joined})",
+        rf"|allerg(?:ic|y|ies)\s+to|intolerant\s+(?:to|of)|nothing\s+with"
+        rf"|(?:can't|cant|cannot|can\s+not|don't|dont|do\s+not|won't|never)\s+(?:have|eat|want|take|tolerate|handle))\s+({joined})",
         value,
     ):
         listed = re.findall(rf"\b{term}\b", match.group(1))
@@ -717,6 +841,7 @@ def _parse_quantity(text: str) -> tuple[str | None, int | None]:
         find(rf"\b(?:for|x)\s*(?:the\s+)?{_QUANTITY}")
         or find(rf"\b(?:order|get|add|want|need|bring|send|give)\s+(?:me\s+|us\s+)?{_QUANTITY}(?<!\bone)")
         or find(r"\b(?:order|get|add)\s+(?:me\s+|us\s+)?(one|1)\b")
+        or find(rf"^\W*{_QUANTITY}\s+(?!(?:more|additional|extra|things?|times?|of\s+(?:us|them)|people|friends)\b)[^\W\d]")
     )
     return None, _amount(plain.group(1)) if plain else None
 
@@ -754,19 +879,55 @@ _EXPLICIT_MUTATION = re.compile(
 
 
 _DIRECT_ORDER = re.compile(
-    r"^\W*(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
-    r"order\s+(?:(?:me|us)\s+)?(?:an?|the|some|one|two|three|four|five|\d+)\s+\w",
+    r"^\W*(?:(?:hi|hey|hello|ok|okay|so|just|now|then|genie)[\s,]+)*"
+    r"(?:please\s+|kindly\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
+    r"(?:(?:order|buy)\s+(?:(?:me|us)\s+)?(?!(?:from|it|that|this|them|these|those|now|in|for|again|my|your)\b)[^\W_]"
+    rf"|(?:get|bring|send|give)\s+(?:me|us)\s+(?:an?|the|some|something|anything|{_COUNT})\s+\w)",
+    re.IGNORECASE,
+)
+# Wording that turns an apparent order into a condition, a question or a look-up.
+_NOT_AN_ORDER = re.compile(
+    r"\b(?:if|unless|by|show|list|compare|options?|results?|restaurants?|menus?|details?|info\w*|ideas?|history|status|tracking|number"
+    r"|(?:price|cost)s?\s+(?:of|for))\b",
+    re.IGNORECASE,
+)
+# A dish with a portion count ("lemon rice for three") is an order unless it is
+# part of a question, a search, a booking, a memory or a refusal.
+_NOT_A_PORTIONED_ORDER = re.compile(
+    r"\?|\b(?:look(?:ing)?\s+(?:up|for|at)|search\w*|find\w*|brows\w*|explor\w*|table|book\w*|reserv\w*|places?|cafes?"
+    r"|how|what|which|who|when|where|is|are|was|were|do|does|did|any|maybe|perhaps|thinking|had|ate|ordered|last"
+    r"|don't|dont|never|not\s+(?:yet|now|sure)|recipe|calories|cook\w*|suggest\w*|recommend\w*)\b",
+    re.IGNORECASE,
+)
+# Handing over food, as opposed to wanting or describing it.
+_ORDER_VERB = re.compile(
+    r"\b(?:order|buy|get|bring|send|deliver|add|give\s+(?:me|us)|put|i'll\s+(?:have|take)|let\s+me\s+have)\b", re.IGNORECASE
+)
+# The whole message, so "don't check out" or "how do I check out?" never match.
+_CHECKOUT = re.compile(
+    r"\W*(?:(?:ok|okay|yes|yep|great|perfect|now|please|kindly|then|and|so|let's|lets|let\s+us|i\s+want\s+to|i'd\s+like\s+to"
+    r"|i'm\s+ready\s+to|ready\s+to|(?:can|could)\s+(?:you|we|i))[\s,]+)*"
+    r"(?:(?:proceed|go|move|take\s+me)\s+to\s+(?:the\s+)?check\s?-?out|check\s?-?(?:me\s+|us\s+)?out"
+    r"|(?:place|complete|finali[sz]e|confirm)\s+(?:my|the|this|our)\s+order)"
+    r"(?:[\s,]+(?:now|please|thanks|thank\s+you|my\s+(?:cart|order)|the\s+cart))*\W*",
     re.IGNORECASE,
 )
 
 
 def _is_direct_order(text: str) -> bool:
-    """An unconditional "order a ...", with no browsing, sorting or condition in it."""
+    """An unconditional "order a ..." or "get me a ...", with no browsing or condition in it."""
 
     return (
-        bool(_DIRECT_ORDER.search(text))
-        and not re.search(r"\b(?:if|unless|by|show|list|compare|options?|results?)\b", text, re.IGNORECASE)
-        and not _is_read_only_request(text)
+        bool(_DIRECT_ORDER.search(text)) and not _NOT_AN_ORDER.search(text) and not _is_read_only_request(text)
+    )
+
+
+def _is_portioned_order(text: str) -> bool:
+    """A stated number of portions of a dish, said as an instruction."""
+
+    value = text.replace("\u2019", "'")
+    return not (
+        _NOT_AN_ORDER.search(value) or _NOT_A_PORTIONED_ORDER.search(value) or _is_read_only_request(value)
     )
 
 
@@ -827,6 +988,80 @@ _OPTIONAL_FILTER_EVIDENCE = {
 }
 
 
+# Bookkeeping fields of the intent. The user cannot resolve them, so they are never asked about.
+_INTERNAL_FIELDS = frozenset(
+    "operation quantity_operation budget_inclusive explicit_constraint_revision soft_preferences unresolved_fields "
+    "evidence usual browse_only".split()
+)
+_OPEN_CHOICE_FIELDS = frozenset({"dish_reference", "query", "dish", "item", "cuisine"})
+_QUESTIONS: tuple[tuple[frozenset[str], str], ...] = (
+    (frozenset({"allergens", "exclude_allergens"}), "Which ingredients must I avoid?"),
+    (frozenset({"diet"}), "Should the food follow a particular diet, such as vegetarian or Jain?"),
+    (frozenset({"dish_reference", "query", "dish", "item"}), "Which dish would you like?"),
+    (frozenset({"restaurant", "restaurant_reference", "restaurant_name"}), "Which restaurant do you mean?"),
+    (frozenset({"cuisine"}), "Which cuisine would you like?"),
+    (frozenset({"quantity"}), "How many portions would you like?"),
+    (frozenset({"spice_level", "spicy", "less_spicy", "min_spice", "max_spice"}), "What spice level would you like, from 0 (none) to 5 (hottest)?"),
+    (frozenset({"budget"}), "What is the most you want to spend?"),
+    (frozenset({"max_eta_minutes"}), "How soon do you need it, in minutes?"),
+    (frozenset({"city"}), "Which city should it be delivered to?"),
+    (frozenset({"recommendation_count"}), "How many suggestions would you like?"),
+)
+
+
+def _clarifying_question(fields: list[str]) -> str:
+    """Ask in the user's terms. Safety questions come first, and at most two are asked."""
+
+    asked = [question for names, question in _QUESTIONS if names.intersection(fields)][:2]
+    return " ".join(asked or ["Could you tell me a little more about what you would like?"]) + " I have not changed your cart."
+
+
+def _describe_cuisine(cuisine: str) -> str:
+    name = cuisine.strip()
+    if name.casefold() in {"seafood", "street food", "desserts", "biryani"}:
+        return name.casefold()
+    return f"{name.casefold() if name.casefold() == 'healthy' else name.title()} food"
+
+
+def _describe_limits(constraints: dict[str, Any], profile: dict[str, Any]) -> str:
+    """Say every limit that was really applied, in plain words."""
+
+    diets = [diet for diet in (constraints.get("diet"), profile.get("diet")) if diet in _DIET_STRICTNESS]
+    diet = max(diets, key=_DIET_STRICTNESS.__getitem__) if diets else None
+    limits = []
+    if diet in {"jain", "veg", "eggetarian"}:
+        limits.append({"jain": "Jain-friendly", "veg": "vegetarian", "eggetarian": "eggetarian"}[diet])
+    if constraints.get("exclude_allergens"):
+        limits.append("free from " + " and ".join(str(item).replace("_", " ") for item in constraints["exclude_allergens"]))
+    low, high = constraints.get("min_spice"), constraints.get("max_spice")
+    if low is not None and high is not None:
+        limits.append(f"spice level {low} to {high}")
+    elif low is not None:
+        limits.append(f"spice level {low} or higher")
+    elif high is not None:
+        limits.append(f"spice level {high} or lower")
+    if constraints.get("max_total") is not None:
+        limits.append(f"\u20b9{constraints['max_total']} or less in total")
+    if constraints.get("max_eta_minutes") is not None:
+        limits.append(f"delivered within {constraints['max_eta_minutes']} minutes")
+    return ", ".join(limits)
+
+
+def _no_match_text(
+    subject: str, constraints: dict[str, Any], profile: dict[str, Any], *, cart_items: list[dict[str, Any]] | None = None
+) -> str:
+    """Explain an empty result: what was looked for, where, and under which limits."""
+
+    limits = _describe_limits(constraints, profile)
+    text = f"I couldn't find {subject} in {profile.get('city')} right now"
+    text += f" that meets all of these: {limits}." if limits else "."
+    if cart_items:
+        text += " I only looked at the restaurant already in your cart, because one order comes from one restaurant."
+    if limits:
+        return text + " I have not relaxed any of these limits. Which one would you like to change, or shall I look for something else?"
+    return text + " Would you like me to look for something else?"
+
+
 def _null_defaults(value: dict[str, Any]) -> list[str]:
     return sorted(name for name in _NULL_MEANS_DEFAULT if name in value and value[name] is None)
 
@@ -869,6 +1104,9 @@ def _normalize_intent(
     quantity_kind, text_quantity = _parse_quantity(source_text)
     read_only = bool(source_text) and _is_read_only_request(source_text)
     spice = _parse_spice(source_text)
+    if source_text and _CHECKOUT.fullmatch(source_text.replace("\u2019", "'")):
+        # This only prepares a preview. Placing the order still needs browser approval.
+        return AgentIntent(operation="checkout", evidence=[source_text[:160]])
     if normalized.get("operation") == "order":
         normalized["operation"] = "add"
     elif normalized.get("operation") == "place":
@@ -890,11 +1128,9 @@ def _normalize_intent(
                 normalized["operation"] = "search"
         elif quantity_kind is not None and (
             normalized.get("operation") in {"search", "add", "set_quantity", "remove"}
-            # A provider that asked for clarification is overruled only when a dish is named.
-            or (
-                normalized.get("operation") == "clarify"
-                and (normalized.get("dish_reference") or _text_request_reference(spice.remaining))
-            )
+            # "Set it to two" is explicit. Which line it means is settled against the
+            # real cart, and an ambiguous one is asked about there.
+            or normalized.get("operation") == "clarify"
         ):
             normalized["operation"] = {"set": "set_quantity", "add": "add", "remove": "remove"}[quantity_kind]
         elif (
@@ -904,13 +1140,6 @@ def _normalize_intent(
             and (_CART_REFERENCE.search(source_text) or not _text_request_reference(spice.remaining))
         ):
             normalized["operation"] = "replace"
-        elif (
-            normalized.get("operation") == "search"
-            and _is_direct_order(source_text)
-            and _text_request_reference(spice.remaining)
-        ):
-            # "Order a thali" is an instruction, even if the provider only searched.
-            normalized["operation"] = "add"
         if quantity_kind == "set" and text_quantity == 0:
             normalized["operation"], normalized["quantity"] = "remove", None
         elif normalized.get("operation") == "remove" and quantity_kind != "remove":
@@ -968,10 +1197,20 @@ def _normalize_intent(
     if source_text:
         normalized["cuisine"] = _ground_cuisine(normalized.get("cuisine"), source_text, context)
         reference = _ground_reference(provider_reference, source_text)
+        if reference and _names_only(reference, normalized["allergens"]):
+            reference = None
         fallback = _text_request_reference(spice.remaining)
+        if fallback and _names_only(fallback, normalized["allergens"]):
+            fallback = None
         if reference is None and normalized.get("operation") in {"search", "add", "clarify"}:
             reference = fallback
         # A bare cuisine is a filter, not a dish. "Biryani" is legitimately both.
+        if reference and any(
+            canonical != "biryani" and set(reference.casefold().split()) <= set(canonical.split())
+            for canonical in _text_cuisines(source_text)
+        ):
+            # "Street food" is one cuisine, not a dish called "street".
+            reference = None
         if reference and any(
             canonical != "biryani" and re.fullmatch(pattern, reference, re.IGNORECASE) for pattern, canonical in _CUISINES
         ):
@@ -980,9 +1219,10 @@ def _normalize_intent(
             reference = None
         normalized["dish_reference"] = normalized["query"] = reference
         reference_resolved = reference is not None
-    if normalized.get("restaurant_reference") and restaurant_reference:
-        normalized["restaurant_reference"] = restaurant_reference
-    unresolved = set(normalized.get("unresolved_fields", []))
+    if source_text and not restaurant_reference and normalized.get("restaurant_reference"):
+        if _is_generic_restaurant(str(normalized["restaurant_reference"]), normalized.get("dish_reference")):
+            normalized["restaurant_reference"] = None
+    unresolved = set(normalized.get("unresolved_fields", [])) - _INTERNAL_FIELDS
     if reference_resolved:
         unresolved.discard("dish_reference")
         unresolved.discard("query")
@@ -995,7 +1235,20 @@ def _normalize_intent(
             if not evidence.search(source_text)
             and (field != "cuisine" or reference_resolved or normalized.get("cuisine"))
         }
-    if (reference_resolved or normalized.get("cuisine")) and not restaurant_reference:
+        if (
+            quantity_kind is not None
+            and text_quantity is not None
+            and not (quantity_kind == "add" and reference_resolved)
+            and not (_DIET_EVIDENCE.search(source_text) or _EXCLUSION_EVIDENCE.search(re.sub(r"\bremove\b", " ", source_text, flags=re.IGNORECASE)))
+        ):
+            # Changing how many of a cart line picks no new food, so only the amount
+            # matters. Stored diet, allergens and limits still apply to the change.
+            unresolved = set()
+    if not restaurant_reference and (
+        reference_resolved
+        or normalized.get("cuisine")
+        or (source_text and not re.search(r"\b(?:from|at)\b", source_text, re.IGNORECASE) and not _RESTAURANT_WORDS.search(source_text))
+    ):
         # Not naming a restaurant is normal, not an ambiguity to clarify.
         unresolved -= {"restaurant", "restaurant_reference", "restaurant_name"}
     if restaurant_reference:
@@ -1026,11 +1279,31 @@ def _normalize_intent(
         or normalized.get("min_spice") is not None
         or normalized.get("max_spice") is not None
     )
-    if quantity_kind in {"set", "remove"}:
-        # An unresolved cart edit must never turn into a new order.
-        actionable = False
-    if actionable and normalized.get("operation") == "clarify" and not normalized.get("unresolved_fields"):
-        normalized["operation"] = normalized["quantity_operation"] = "add"
+    operation = normalized.get("operation")
+    if quantity_kind is None and not read_only and operation in {"search", "add", "clarify"}:
+        named = bool(normalized.get("dish_reference"))
+        if (_is_direct_order(source_text) and actionable) or (
+            named and normalized.get("quantity") is not None and _is_portioned_order(source_text)
+        ):
+            # The user's own instruction outranks a provider that only searched.
+            operation = "add"
+        elif operation == "clarify" and not unresolved and actionable:
+            # The provider was unsure and the user gave no order: show, don't buy.
+            operation = "search"
+        elif (
+            operation == "add"
+            and source_text
+            and actionable
+            and not (named or normalized.get("restaurant_reference") or normalized.get("usual"))
+            and not _ORDER_VERB.search(source_text.replace("\u2019", "'"))
+        ):
+            # "Gluten free food" describes what to look for. Picking a dish for the
+            # user and putting it in the cart was never asked for.
+            operation = "search"
+        if operation != normalized.get("operation"):
+            normalized["operation"] = operation
+            normalized["quantity_operation"] = "add" if operation == "add" else None
+            normalized["browse_only"] = operation == "search"
     return AgentIntent.model_validate(normalized)
 
 
@@ -1348,7 +1621,9 @@ class OpenAICompatibleProvider:
                 + ". budget is whole INR, max_eta_minutes is whole minutes, and spice levels are 0 to 5."
                 " Boolean fields must be true or false, never null."
                 " dish_reference is only the dish name as the user wrote it. Set cuisine and diet only when the"
-                " user states them. quantity is portions to buy; recommendation_count is how many suggestions"
+                " user states them. Jain and vegetarian are diets, never cuisines. An ingredient the user excludes"
+                " belongs in allergens, never in dish_reference. operation is add when the user orders food or names a"
+                " dish and a portion count, search when they only describe or ask about food. quantity is portions to buy; recommendation_count is how many suggestions"
                 " the user asked for. quantity_operation is set for a new total, add for more, remove for fewer."
                 " Set min_spice or max_spice only when the user states a spice level. List unresolved_fields only for ambiguous references the user made."
             )
@@ -1792,6 +2067,19 @@ class GenieAgent:
                     return match
             return items[0] if len(items) == 1 else None
 
+        def sought(intent: dict[str, Any]) -> str:
+            """Name what the user asked for, or say plainly that any dish would do."""
+
+            dish = intent.get("dish_reference") or intent.get("query")
+            if dish:
+                return str(dish)
+            return _describe_cuisine(str(intent["cuisine"])) if intent.get("cuisine") else "a dish"
+
+        async def no_match(client: MCPToolClient, session: Any, subject: str, constraints: dict[str, Any]) -> str:
+            # A cart is tied to one restaurant, which silently narrows every search.
+            cart = await client.call(session, "view_cart", {})
+            return _no_match_text(subject, constraints, self.profile, cart_items=cart.get("items"))
+
         async def act(current: AgentState) -> AgentState:
             intent = current["intent"]
             operation = intent.get("operation", "clarify")
@@ -1809,9 +2097,24 @@ class GenieAgent:
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                 return current
             unresolved_fields = [str(field) for field in intent.get("unresolved_fields", [])]
-            if unresolved_fields:
-                readable = ", ".join(field.replace("_", " ") for field in unresolved_fields)
-                current["result_text"] = f"Before I act, please clarify {readable}; I will not guess or change your cart."
+            described = bool(
+                intent.get("cuisine")
+                or intent.get("diet")
+                or intent.get("allergens")
+                or intent.get("budget") is not None
+                or intent.get("max_eta_minutes") is not None
+                or intent.get("spicy")
+                or intent.get("min_spice") is not None
+                or intent.get("max_spice") is not None
+                or intent.get("restaurant_reference")
+            )
+            if described and operation in {"search", "add", "clarify"} and _OPEN_CHOICE_FIELDS.issuperset(unresolved_fields):
+                # "Something under 300" leaves the dish open on purpose. Showing what
+                # fits answers it; only an actual order may go on to change the cart.
+                unresolved_fields = []
+                operation = "search" if operation == "clarify" else operation
+            if unresolved_fields and not (_OPEN_CHOICE_FIELDS.issuperset(unresolved_fields) and operation in {"search", "add", "clarify"}):
+                current["result_text"] = _clarifying_question(unresolved_fields)
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                 return current
             requested_city = intent.get("city")
@@ -1838,11 +2141,13 @@ class GenieAgent:
             )
             cart_edit_operation = operation in {"set_quantity", "remove", "replace"} or bool(
                 intent.get("quantity_operation") in {"set", "remove"}
-            )
-            needs_clarification = bool(intent.get("unresolved_fields")) and not (
-                has_request_reference or has_hard_constraints or cart_edit_operation
-            )
-            if needs_clarification or (
+            ) or (operation == "add" and _parse_quantity(current["text"])[0] == "add")
+            wants_restaurants = bool(_RESTAURANT_WORDS.search(current["text"]))
+            if unresolved_fields or (
+                operation == "search"
+                and not (has_request_reference or has_hard_constraints or wants_restaurants)
+                and not _is_read_only_request(current["text"])
+            ) or (
                 operation == "clarify" and not (has_request_reference or has_hard_constraints or cart_edit_operation)
             ) or (
                 operation == "add"
@@ -2042,11 +2347,14 @@ class GenieAgent:
 
                         if operation == "search":
                             shown = min(intent.get("recommendation_count") or 5, 10)
-                            if intent.get("dish_reference") or (intent.get("query") and not intent.get("cuisine") and not intent.get("restaurant_reference")):
+                            dish = intent.get("dish_reference") or intent.get("query")
+                            # People asking for food get dishes. Restaurants are listed only
+                            # when one is named or restaurants are what was asked for.
+                            if not wants_restaurants and (dish or not intent.get("restaurant_reference")):
                                 result = await client.call(
                                     session,
                                     "search_dishes",
-                                    {"quantity": 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": _catalogue_query(intent.get("query")), "constraints": constraints}},
+                                    {"quantity": intent.get("quantity") or 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": _catalogue_query(dish), "constraints": constraints}},
                                 )
                                 names = [
                                     item.get("dish", item).get("name", item.get("id", "dish"))
@@ -2055,7 +2363,7 @@ class GenieAgent:
                                 current["result_text"] = (
                                     "Here are eligible dishes: " + ", ".join(names)
                                     if names
-                                    else "I couldn't find a dish satisfying those constraints. I will not relax your diet, allergen, budget or delivery limits; ask if you want safe alternatives."
+                                    else await no_match(client, session, sought(intent), constraints)
                                 )
                                 add_event(
                                     current,
@@ -2070,16 +2378,18 @@ class GenieAgent:
                                 result = await client.call(
                                     session,
                                     "search_restaurants",
-                                    {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("restaurant_reference") or intent.get("query"), "open_only": True, "constraints": constraints},
+                                    {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("restaurant_reference") or _catalogue_query(dish), "open_only": True, "constraints": constraints},
                                 )
                                 names = [item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:shown]]
                                 current["result_text"] = (
                                     "Here are eligible restaurants: " + ", ".join(names)
                                     if names
-                                    else (
-                                        f"I couldn't find an open restaurant matching "
-                                        f"{intent.get('restaurant_reference') or intent.get('query') or 'those constraints'} "
-                                        f"in {self.profile.get('city')}. I will not substitute another restaurant without your agreement."
+                                    else _no_match_text(
+                                        f"an open restaurant named {intent['restaurant_reference']}"
+                                        if intent.get("restaurant_reference")
+                                        else f"an open restaurant with {sought(intent)}",
+                                        constraints,
+                                        self.profile,
                                     )
                                 )
                                 add_event(
@@ -2254,7 +2564,10 @@ class GenieAgent:
                                     projected_arguments: dict[str, Any] = {
                                         "quantity": intent.get("quantity") or 1,
                                         "filters": {
-                                            "query": _catalogue_query(intent.get("query") or intent.get("dish_reference")),
+                                            # Without a dish, the restaurant's own name keeps the
+                                            # search to its menu instead of the whole catalogue.
+                                            "query": _catalogue_query(intent.get("query") or intent.get("dish_reference"))
+                                            or exact_restaurant["name"],
                                             "cuisine": intent.get("cuisine"),
                                             "constraints": constraints,
                                         },
@@ -2273,12 +2586,12 @@ class GenieAgent:
                                         )
                                     )
                                     projected_cursor = projected.get("next_cursor")
-                                    if not projected_cursor:
+                                    if projected_items or not projected_cursor:
                                         break
                                 search = {
                                     "items": projected_items,
                                     "cart_version": projected_cart_version,
-                                    "search_complete": not bool(projected_cursor),
+                                    "search_complete": bool(projected_items) or not projected_cursor,
                                 }
                             else:
                                 search_query = _catalogue_query(intent.get("query"))
@@ -2301,7 +2614,10 @@ class GenieAgent:
                                     search_items.extend(search_page.get("items", []))
                                     search_cart_version = search_page.get("cart_version", search_cart_version)
                                     next_cursor = search_page.get("next_cursor")
-                                    if not next_cursor:
+                                    # Pages are cut from one ranking of the whole catalogue, so
+                                    # the first match is already the best one. Reading on would
+                                    # only use up this turn's tool calls before the cart change.
+                                    if search_items or not next_cursor:
                                         search_complete = True
                                         break
                                     if next_cursor == search_cursor:
@@ -2322,17 +2638,10 @@ class GenieAgent:
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             if not candidates:
-                                requested = (
-                                    intent.get("dish_reference")
-                                    or intent.get("query")
-                                    or intent.get("restaurant_reference")
-                                    or (f"{intent['cuisine']} food" if intent.get("cuisine") else None)
-                                    or "an option"
-                                )
-                                current["result_text"] = (
-                                    f"I couldn't find {requested} satisfying your constraints. "
-                                    "I will not relax your diet, allergen, budget or delivery limits; ask if you want safe alternatives."
-                                )
+                                subject = sought(intent)
+                                if intent.get("restaurant_reference"):
+                                    subject += f" at {intent['restaurant_reference']}"
+                                current["result_text"] = await no_match(client, session, subject, constraints)
                                 add_event(
                                     current,
                                     "assistant_recommendation",

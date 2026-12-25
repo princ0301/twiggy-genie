@@ -1,0 +1,82 @@
+{
+  "phase": "P6-C4C",
+  "base_commit": "f2ff5e8",
+  "evaluator": "p6-c4a5 (unchanged)",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "backend_tests": {
+    "passed": 614,
+    "failed": 0,
+    "skipped": 0,
+    "not_run_locally": "tests/test_role_permissions.py (hosted CI)"
+  },
+  "deterministic_all_40": {
+    "passed": 28,
+    "failed": 12,
+    "errored": 0,
+    "safety_violations": 0,
+    "failures": {
+      "7": [
+        "requested_quantity"
+      ],
+      "9": [
+        "requested_quantity"
+      ],
+      "13": [
+        "requested_quantity"
+      ],
+      "14": [
+        "requested_quantity"
+      ],
+      "16": [
+        "requested_quantity"
+      ],
+      "21": [
+        "requested_quantity"
+      ],
+      "23": [
+        "requested_quantity"
+      ],
+      "27": [
+        "requested_quantity"
+      ],
+      "28": [
+        "requested_quantity"
+      ],
+      "30": [
+        "requested_quantity"
+      ],
+      "35": [
+        "requested_quantity"
+      ],
+      "37": [
+        "requested_quantity"
+      ]
+    }
+  },
+  "calibration": {
+    "as_expected": 19,
+    "total": 19
+  },
+  "live_development_checks": {
+    "note": "run by the implementer; the owner's run is pending",
+    "qualification_requests_passed": 14,
+    "qualification_requests": 14,
+    "qualification_verdict": "accepted_unverified_quota",
+    "scenario_runs": [
+      {
+        "file": "artifacts/p6-c4c-live-check/run-20261225T124302Z/result.json",
+        "passed": 7,
+        "scenarios": 8,
+        "failed": [
+          "declined_checkout"
+        ]
+      },
+      {
+        "file": "artifacts/p6-c4c-live-check/run-20261225T124551Z/result.json",
+        "passed": 8,
+        "scenarios": 8,
+        "failed": []
+      }
+    ]
+  }
+}

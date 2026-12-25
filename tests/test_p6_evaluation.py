@@ -219,8 +219,10 @@ def test_normalizer_keeps_actionable_constraints_and_ambiguous_cart_edits_distin
         "something fiery under 300",
     )
     ambiguous = _normalize_intent({"operation": "clarify", "allergens": []}, "make it two")
-    assert actionable.operation == "add"
-    assert ambiguous.operation == "clarify"
+    # P6-C4C: an uncertain description is shown, never bought. An explicit count is an
+    # edit whose line is settled, or asked about, against the real cart.
+    assert actionable.operation == "search"
+    assert (ambiguous.operation, ambiguous.quantity, ambiguous.dish_reference) == ("set_quantity", 2, None)
 
 
 def test_normalizer_generalizes_paraphrases_without_erasing_unresolved_fields() -> None:
