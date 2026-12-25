@@ -15,7 +15,13 @@ from urllib.parse import urlsplit
 import httpx
 
 from evals.persistence import verify_read_only_database
-from evals.provider import ProviderExhausted, ProviderQuota, classify_http, reset_seconds
+from evals.provider import (
+    WORST_CASE_REQUESTS_PER_TURN,
+    ProviderExhausted,
+    ProviderQuota,
+    classify_http,
+    reset_seconds,
+)
 from evals.trace import Trace, fingerprint, sanitize
 
 
@@ -76,6 +82,8 @@ def provider_evidence_from_events(events: list[dict[str, Any]]) -> dict[str, Any
                     "retry_after_seconds",
                     "input_tokens",
                     "output_tokens",
+                    "reasoning_tokens",
+                    "usage_unreported_count",
                     "latency_ms",
                     "failure_code",
                     "response_model",
@@ -353,6 +361,10 @@ class EvaluationHTTPClient:
         if self.browser_token is None:
             raise RuntimeError("signup a browser user before chat")
         headers = {"X-CSRF-Token": self.browser_csrf or ""}
+        pacing = self.provider_quota.pacing_delay(burst=WORST_CASE_REQUESTS_PER_TURN)
+        if pacing > 0:
+            self.trace.add("provider_pacing", delay_seconds=round(pacing, 3), request_id=request_id)
+            await asyncio.sleep(pacing)
         started = time.perf_counter()
         status_code = 0
         content_type = ""
@@ -457,14 +469,13 @@ class EvaluationHTTPClient:
                         self.provider_quota.reconcile_requests(int(request_count))
                         usage_seen = True
                     self.provider_quota.record_usage(
-                        input_tokens=int(evidence.get("input_tokens", 0) or 0),
-                        output_tokens=int(evidence.get("output_tokens", 0) or 0),
+                        input_tokens=evidence.get("input_tokens"), output_tokens=evidence.get("output_tokens")
                     )
                     self.trace.add(
                         "provider_sse_error",
                         status=evidence.get("last_status"),
                         rate_limit_count=evidence.get("rate_limit_count", 0),
-                        retry_after_seconds=evidence.get("last_retry_after_seconds"),
+                        retry_after_seconds=evidence.get("retry_after_seconds"),
                     )
             if event.get("kind") == "turn_complete":
                 raw_data = event.get("data")
@@ -477,8 +488,7 @@ class EvaluationHTTPClient:
                         self.provider_quota.reconcile_requests(int(request_count))
                         usage_seen = True
                     self.provider_quota.record_usage(
-                        input_tokens=int(usage.get("input_tokens", 0) or 0),
-                        output_tokens=int(usage.get("output_tokens", 0) or 0),
+                        input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens")
                     )
         if not usage_seen:
             self.provider_quota.reconcile_requests(attempts_made)

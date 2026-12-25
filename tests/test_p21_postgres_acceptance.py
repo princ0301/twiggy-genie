@@ -9,6 +9,7 @@ import socket
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
@@ -306,7 +307,32 @@ def _signup_api_user(client: TestClient, *, budget: int | None) -> tuple[str, di
     return token, headers
 
 
-def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(client: TestClient) -> None:
+@pytest.fixture(scope="module")
+def genie_mcp_url(client: TestClient) -> Iterator[str]:
+    """Serve the app over real HTTP once; its MCP session manager cannot restart."""
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+    server = uvicorn.Server(
+        uvicorn.Config(client.app, host="127.0.0.1", port=port, log_level="critical", lifespan="on")
+    )
+    worker = threading.Thread(target=server.run, daemon=True)
+    worker.start()
+    for _ in range(50):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                break
+        except OSError:
+            time.sleep(0.1)
+    yield f"http://127.0.0.1:{port}/mcp"
+    server.should_exit = True
+    worker.join(timeout=5)
+
+
+def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(
+    client: TestClient, genie_mcp_url: str
+) -> None:
     """Exercise two Genie turns against the isolated Postgres-backed MCP service.
 
     The deployment URL is deliberately explicit: this test must never silently
@@ -319,21 +345,7 @@ def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(clien
     if requested_url:
         settings.genie_mcp_url = requested_url
     else:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = int(probe.getsockname()[1])
-        server = uvicorn.Server(
-            uvicorn.Config(client.app, host="127.0.0.1", port=port, log_level="critical", lifespan="on")
-        )
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        for _ in range(50):
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=0.1):
-                    break
-            except OSError:
-                time.sleep(0.1)
-        settings.genie_mcp_url = f"http://127.0.0.1:{port}/mcp"
+        settings.genie_mcp_url = genie_mcp_url
     csrf = client.cookies.get("twiggy_csrf")
     browser_headers = {**headers, "X-CSRF-Token": csrf or ""}
     thread_response = client.post("/api/genie/threads", headers=browser_headers)
@@ -350,30 +362,25 @@ def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(clien
         assert response.status_code == 200, response.text
         return response.text
 
-    try:
-        first = turn("order paneer")
-        second = turn("make it two")
-        cart = client.get("/api/cart", headers=headers)
-        assert cart.status_code == 200
-        cart_events = [
-            json.loads(line[5:].strip())
-            for line in (first + second).splitlines()
-            if line.startswith("data:")
-        ]
-        update_versions = [
-            int(event["data"]["version"])
-            for event in cart_events
-            if event.get("kind") == "cart_update" and isinstance(event.get("data"), dict)
-        ]
-        assert update_versions == [int(initial_cart["version"]) + 1, int(initial_cart["version"]) + 2]
-        assert cart.json()["version"] == int(initial_cart["version"]) + 2
-        assert [(item["dish_id"], int(item["quantity"])) for item in cart.json()["items"]] == [("D1656", 2)]
-        assert client.get("/api/orders", headers=headers).json()["items"] == []
-        assert "cart_update" in first + second
-    finally:
-        if not requested_url:
-            server.should_exit = True
-            thread.join(timeout=5)
+    first = turn("order paneer")
+    second = turn("make it two")
+    cart = client.get("/api/cart", headers=headers)
+    assert cart.status_code == 200
+    cart_events = [
+        json.loads(line[5:].strip())
+        for line in (first + second).splitlines()
+        if line.startswith("data:")
+    ]
+    update_versions = [
+        int(event["data"]["version"])
+        for event in cart_events
+        if event.get("kind") == "cart_update" and isinstance(event.get("data"), dict)
+    ]
+    assert update_versions == [int(initial_cart["version"]) + 1, int(initial_cart["version"]) + 2]
+    assert cart.json()["version"] == int(initial_cart["version"]) + 2
+    assert [(item["dish_id"], int(item["quantity"])) for item in cart.json()["items"]] == [("D1656", 2)]
+    assert client.get("/api/orders", headers=headers).json()["items"] == []
+    assert "cart_update" in first + second
 
 
 def test_p631_upstream_429_reaches_http200_sse_evaluator(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:
@@ -1403,3 +1410,78 @@ def test_p522_postgres_stale_cancellation_cannot_finalize_new_reservation(client
         )
         assert turn is not None
         assert turn.execution_status == "in_progress"
+
+
+# Keep last: it leaves a placed order, and earlier tests assert on global order counts.
+def test_c4a3_postgres_genie_high_value_checkout_requires_two_browser_approvals(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    """Drive chat -> MCP -> PostgreSQL -> two approvals -> one order, then audit the evidence."""
+
+    from evals.persistence import approval_violations, inspect_subject
+
+    assert TEST_DATABASE_URL is not None
+    _token, headers = _signup_api_user(client, budget=5000)
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    browser_headers = {**headers, "X-CSRF-Token": client.cookies.get("twiggy_csrf") or ""}
+    factory = client.app.state.session_factory
+    original_price: tuple[str, int] | None = None
+    try:
+        thread_id = client.post("/api/genie/threads", headers=browser_headers).json()["thread_id"]
+
+        def turn(text: str) -> str:
+            response = client.post(
+                f"/api/genie/threads/{thread_id}/turn",
+                headers=browser_headers,
+                json={"text": text, "request_id": f"c4a3-{uuid.uuid4()}"},
+            )
+            assert response.status_code == 200, response.text
+            return response.text
+
+        def approve(stage: str) -> dict[str, object]:
+            url = f"/api/genie/threads/{thread_id}/approval"
+            challenge = client.post(f"{url}/challenge", headers=browser_headers, json={"stage": stage})
+            assert challenge.status_code == 200, challenge.text
+            committed = client.post(
+                url,
+                headers=browser_headers,
+                json={"stage": stage, "action_nonce": challenge.json()["action_nonce"]},
+            )
+            assert committed.status_code == 200, committed.text
+            assert "high_value_ack" not in committed.text
+            return committed.json()
+
+        def orders() -> list[dict[str, object]]:
+            return client.get("/api/orders", headers=headers).json()["items"]
+
+        turn("order paneer")
+        dish_id = client.get("/api/cart", headers=headers).json()["items"][0]["dish_id"]
+        with factory() as session:
+            dish = session.get(Dish, dish_id)
+            assert dish is not None
+            original_price, dish.price = (dish_id, dish.price), 2101
+            session.commit()
+        assert "approval_required" in turn("checkout")
+        early = client.post(
+            f"/api/genie/threads/{thread_id}/approval/challenge", headers=browser_headers, json={"stage": "high"}
+        )
+        assert early.status_code == 409 and orders() == []
+        assert approve("normal")["requires_high"] is True
+        assert orders() == []
+        assert approve("high")["placed"] is True
+        assert len(orders()) == 1
+
+        subject = client.get("/api/profile", headers=headers).json()["user_id"]
+        snapshot = inspect_subject(TEST_DATABASE_URL, subject)
+        assert snapshot["available"], snapshot
+        placed = snapshot["orders"][0]
+        assert placed["approval_evidence"]["stages"] == ["high", "normal"]
+        assert approval_violations(placed, "order_0") == []
+    finally:
+        if original_price is not None:
+            with factory() as session:
+                dish = session.get(Dish, original_price[0])
+                assert dish is not None
+                dish.price = original_price[1]
+                session.commit()

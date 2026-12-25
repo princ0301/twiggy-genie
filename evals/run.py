@@ -28,7 +28,7 @@ import jwt
 from evals.dataset import DEFAULT_ARCHIVE, DatasetBundle, IndependentOracle, IntentRecord, load_dataset
 from evals.deterministic import DeterministicProvider
 from evals.persistence import inspect_subject, recompute_catalogue_safety
-from evals.provider import ProviderQuota
+from evals.provider import ProviderQuota, live_provider_identity
 from evals.scenarios import build_plan, judge_case
 from evals.trace import CaseResult, build_manifest, fingerprint, write_run
 from evals.transport import EvaluationHTTPClient, EvaluationSafetyError
@@ -283,15 +283,15 @@ async def _run_live(
                 and (isinstance(event["data"].get("usage"), dict) or "input_tokens" in event["data"])
             ]
             if usage_rows:
-                input_total = sum(int(row.get("input_tokens", row.get("prompt_tokens", 0)) or 0) for row in usage_rows)
-                output_total = sum(
-                    int(row.get("output_tokens", row.get("completion_tokens", 0)) or 0) for row in usage_rows
-                )
+                input_total = _known_total(usage_rows, "input_tokens", "prompt_tokens")
+                output_total = _known_total(usage_rows, "output_tokens", "completion_tokens")
                 result.token_usage = {
                     "input": input_total,
                     "output": output_total,
                     "cached": sum(int(row.get("cached_tokens", 0) or 0) for row in usage_rows),
                     "other": sum(int(row.get("other_tokens", 0) or 0) for row in usage_rows),
+                    # Informational subset of "output"; excluded from totals and cost.
+                    "reasoning": _known_total(usage_rows, "reasoning_tokens"),
                 }
                 input_rate = os.getenv("EVAL_INPUT_PRICE_PER_1K")
                 output_rate = os.getenv("EVAL_OUTPUT_PRICE_PER_1K")
@@ -405,7 +405,7 @@ async def _run_live(
             else:
                 provider_ids = set((persisted or {}).get("provider_identities", []))
                 model_ids = set((persisted or {}).get("model_identities", []))
-                expected_model = args.model or os.getenv("GENIE_MODEL", "openai/gpt-oss-120b")
+                expected_model = args.model or live_provider_identity(os.environ)[1]
                 identity_ok = provider_ids == {"openai_compatible"} and model_ids == {expected_model}
                 result.assertions.append(
                     {
@@ -451,6 +451,18 @@ async def _run_live(
     return result
 
 
+def _known_total(rows: list[dict[str, Any]], *names: str) -> int | None:
+    """Sum a usage field, or return ``None`` if any contributing row is unknown."""
+
+    total = 0
+    for row in rows:
+        value = next((row[name] for name in names if row.get(name) is not None), None)
+        if value is None or row.get("usage_unreported_count"):
+            return None
+        total += int(value)
+    return total
+
+
 async def run(args: argparse.Namespace) -> list[CaseResult]:
     dataset: DatasetBundle = load_dataset(args.dataset)
     oracle = IndependentOracle(dataset)
@@ -480,15 +492,23 @@ async def run(args: argparse.Namespace) -> list[CaseResult]:
             )
         if os.getenv("GENIE_PROVIDER", "").lower() != "openai_compatible":
             raise EvaluationSafetyError("live evaluation requires GENIE_PROVIDER=openai_compatible")
-        if not os.getenv("GENIE_API_KEY"):
+        credential, _ = live_provider_identity(os.environ)
+        if not os.getenv(credential):
             raise EvaluationSafetyError(
-                "live evaluation requires GENIE_API_KEY; no deterministic substitution is allowed"
+                f"live evaluation requires {credential}; no deterministic substitution is allowed"
+            )
+        if args.all and not (os.getenv("EVAL_PROVIDER_RPM_LIMIT") and os.getenv("EVAL_PROVIDER_QUOTA_SOURCE")):
+            raise EvaluationSafetyError(
+                "a full live run requires quota readiness: set EVAL_PROVIDER_RPM_LIMIT to the account's "
+                "documented limit and EVAL_PROVIDER_QUOTA_SOURCE to where it was read"
             )
     request_limit = os.getenv("EVAL_PROVIDER_DAILY_REQUEST_LIMIT")
     token_limit = os.getenv("EVAL_PROVIDER_DAILY_TOKEN_LIMIT")
+    rpm_limit = os.getenv("EVAL_PROVIDER_RPM_LIMIT")
     provider_quota = ProviderQuota(
         daily_request_limit=int(request_limit) if request_limit else None,
         daily_token_limit=int(token_limit) if token_limit else None,
+        requests_per_minute=int(rpm_limit) if rpm_limit else None,
     )
     async with EvaluationHTTPClient(
         args.base_url,
@@ -535,7 +555,7 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument(
         "--database-url", default=os.getenv("EVAL_DATABASE_URL"), help="read-only isolated PostgreSQL URL"
     )
-    command.add_argument("--model", default=os.getenv("GENIE_MODEL"))
+    command.add_argument("--model", default=live_provider_identity(os.environ)[1] if os.getenv("GENIE_MODEL") else None)
     return command
 
 
@@ -554,6 +574,11 @@ def main() -> int:
         timeout=args.timeout,
         model=args.model,
     )
+    if manifest["provider"] == "live":
+        manifest["provider_quota"] = {
+            "requests_per_minute": os.getenv("EVAL_PROVIDER_RPM_LIMIT"),
+            "source": os.getenv("EVAL_PROVIDER_QUOTA_SOURCE"),
+        }
     if args.intent_ids:
         manifest["intent_ids"] = list(args.intent_ids)
     try:

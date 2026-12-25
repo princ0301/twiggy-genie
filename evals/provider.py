@@ -13,7 +13,8 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC
-from typing import TypeVar
+from typing import Any, TypeVar
+from urllib.parse import urlsplit
 
 T = TypeVar("T")
 
@@ -86,6 +87,27 @@ class ProviderQuota:
     tokens_used: int = 0
     reset_at: float | None = None
     window_started: float = field(default_factory=time.time)
+    requests_per_minute: int | None = None
+    # Turns whose token usage the provider did not (fully) report.
+    unknown_usage_count: int = 0
+    recent_requests: list[tuple[float, int]] = field(default_factory=list)
+
+    def pacing_delay(self, *, burst: int = 1, now: float | None = None) -> float:
+        """Seconds to wait so ``burst`` more requests stay inside the declared RPM."""
+
+        if self.requests_per_minute is None:
+            return 0.0
+        current = time.time() if now is None else now
+        self.recent_requests = [row for row in self.recent_requests if current - row[0] < 60]
+        budget = self.requests_per_minute - min(burst, self.requests_per_minute)
+        used = sum(count for _, count in self.recent_requests)
+        for sent_at, count in self.recent_requests:
+            if used <= budget:
+                return 0.0
+            used -= count
+            if used <= budget:
+                return max(0.0, 60 - (current - sent_at))
+        return 0.0
 
     def can_schedule(self, *, requests: int = 1, tokens: int = 0, now: float | None = None) -> bool:
         current = time.time() if now is None else now
@@ -108,21 +130,77 @@ class ProviderQuota:
             raise ProviderExhausted("provider daily quota exhausted")
         self.requests_used += requests
         self.tokens_used += tokens
+        self.recent_requests.append((time.time(), requests))
 
-    def record_usage(self, *, input_tokens: int = 0, output_tokens: int = 0) -> None:
-        self.tokens_used += max(0, int(input_tokens)) + max(0, int(output_tokens))
+    def record_usage(self, *, input_tokens: int | None = 0, output_tokens: int | None = 0) -> None:
+        """Count reported tokens; reasoning is already inside ``output_tokens``."""
+
+        if input_tokens is None or output_tokens is None:
+            self.unknown_usage_count += 1
+        self.tokens_used += max(0, int(input_tokens or 0)) + max(0, int(output_tokens or 0))
 
     def reconcile_requests(self, actual_requests: int, *, reserved_requests: int = 1) -> None:
         """Replace a provisional chat reservation with provider request usage."""
 
         delta = max(0, int(actual_requests)) - max(0, int(reserved_requests))
         self.requests_used = max(0, self.requests_used + delta)
+        if delta > 0:
+            self.recent_requests.append((time.time(), delta))
 
     def observe_headers(self, headers: Mapping[str, str]) -> float | None:
         delay = reset_seconds(headers)
         if delay is not None:
             self.reset_at = time.time() + delay
         return delay
+
+
+NVIDIA_BUILD_HOST = "integrate.api.nvidia.com"
+# One chat turn can issue a request, one schema repair, and a bounded retry each.
+WORST_CASE_REQUESTS_PER_TURN = 4
+
+
+def live_provider_identity(env: Mapping[str, str]) -> tuple[str, str]:
+    """Return the credential variable and model the backend will really use."""
+
+    base_url = env.get("GENIE_API_BASE_URL", "")
+    is_nvidia = (urlsplit(base_url).hostname or "").casefold() == NVIDIA_BUILD_HOST
+    model = env.get("GENIE_MODEL") or "openai/gpt-oss-120b"
+    if is_nvidia:
+        return "NVIDIA_API_KEY", env.get("NVIDIA_MODEL") or model
+    return "GENIE_API_KEY", model
+
+
+def quota_readiness(
+    headers: Mapping[str, str],
+    *,
+    declared_rpm: int | None = None,
+    declared_source: str | None = None,
+    required_burst: int = WORST_CASE_REQUESTS_PER_TURN,
+) -> dict[str, Any]:
+    """Classify quota evidence without inventing it.
+
+    ``ready`` is ``None`` when nothing is known: absent headers are neither a
+    failure nor proof of unlimited quota. An operator may instead declare the
+    limit shown for their account, which is recorded as declared, not observed.
+    """
+
+    observed = {
+        key.lower(): str(value)
+        for key, value in headers.items()
+        if key.lower().startswith(("x-ratelimit-limit", "x-ratelimit-remaining"))
+    }
+    if observed:
+        remaining = [value for key, value in observed.items() if "remaining" in key]
+        exhausted = any(value.isdigit() and int(value) == 0 for value in remaining)
+        return {"status": "observed", "ready": not exhausted, "headers": observed}
+    if declared_rpm is not None and declared_source and declared_source.strip():
+        return {
+            "status": "declared",
+            "ready": declared_rpm >= required_burst,
+            "requests_per_minute": declared_rpm,
+            "source": declared_source.strip()[:200],
+        }
+    return {"status": "unobservable", "ready": None, "headers": {}}
 
 
 async def bounded_provider_call(  # noqa: UP047 - supports Python 3.12 and the shared TypeVar API

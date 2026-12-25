@@ -1,0 +1,1379 @@
+{
+  "phase": "P6-C4A.3",
+  "recorded": "2026-12-25",
+  "note": "Four consecutive-code live runs of scripts/nvidia_qualification_smoke.py, executed concurrently. Quota was unobservable. No credentials, response bodies or reasoning content are recorded.",
+  "runs": [
+    {
+      "provider": "openai_compatible",
+      "endpoint_host": "integrate.api.nvidia.com",
+      "configured_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "diagnostic_timeout_seconds": 30.0,
+      "stream_probe": {
+        "payload_shape": "original_streaming",
+        "status": "passed",
+        "first_chunk_ms": 1425.76,
+        "chunks": 109,
+        "rate_limit_headers": {},
+        "structured_json_valid": true,
+        "http_status": 200,
+        "usage": {
+          "input_tokens": 28,
+          "output_tokens": 289,
+          "reasoning_tokens": 282
+        },
+        "quota_header_names": [],
+        "elapsed_ms": 4355.65
+      },
+      "cases": [
+        {
+          "name": "cuisine_diet_budget_eta",
+          "request": "Find a South Indian breakfast under INR 450 that arrives within 35 minutes, vegetarian and without dairy.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": null,
+              "dish_reference": null,
+              "restaurant_reference": null,
+              "cuisine": "south indian",
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "dairy"
+              ],
+              "budget": 449,
+              "budget_inclusive": false,
+              "max_eta_minutes": 35,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2279.86,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 215,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "diet_mild_city",
+          "request": "I want a Jain-friendly chilli paneer dish with mild spice under INR 600 in Bengaluru.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "chilli paneer",
+              "dish_reference": "chilli paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Bengaluru",
+              "recommendation_count": null,
+              "diet": "jain",
+              "allergens": [],
+              "budget": 599,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 2,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 4747.02,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 247,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "option_count_not_quantity",
+          "request": "Suggest two egg fried rice options in Chennai, but exclude shellfish and keep the total below INR 900.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": "set",
+              "query": "egg fried rice",
+              "dish_reference": "egg fried rice",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Chennai",
+              "recommendation_count": 2,
+              "diet": null,
+              "allergens": [
+                "shellfish"
+              ],
+              "budget": 899,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 4740.69,
+            "request_count": 2,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 1356,
+            "output_tokens": 412,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        },
+        {
+          "name": "grouped_digits_and_free_from",
+          "request": "Could you recommend three masala dosa choices in Pune that are gluten-free and cost less than Rs 1,200?",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "masala dosa",
+              "dish_reference": "masala dosa",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Pune",
+              "recommendation_count": 3,
+              "diet": null,
+              "allergens": [
+                "gluten"
+              ],
+              "budget": 1199,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2715.93,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 667,
+            "output_tokens": 203,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        },
+        {
+          "name": "inclusive_cap",
+          "request": "We're in Hyderabad and fancy some not too spicy kadai paneer, at most 500 rupees, avoid peanuts",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "kadai paneer",
+              "dish_reference": "kadai paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Hyderabad",
+              "recommendation_count": null,
+              "diet": null,
+              "allergens": [
+                "peanut"
+              ],
+              "budget": 500,
+              "budget_inclusive": true,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 3,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2399.02,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 669,
+            "output_tokens": 227,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        },
+        {
+          "name": "cart_quantity",
+          "request": "Please add 2 plates of veg hakka noodles, no soy",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "add",
+              "quantity": 2,
+              "quantity_operation": "set",
+              "query": "veg hakka noodles",
+              "dish_reference": "veg hakka noodles",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "soy"
+              ],
+              "budget": null,
+              "budget_inclusive": true,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2771.87,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 653,
+            "output_tokens": 209,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        }
+      ],
+      "aggregate": {
+        "input_tokens": 4673,
+        "output_tokens": 1513,
+        "reasoning_tokens": 0,
+        "usage_unreported_count": 0,
+        "retry_count": 0,
+        "latency_ms": 19623,
+        "request_count": 7,
+        "rate_limit_count": 0
+      },
+      "qualification": {
+        "verdict": "conditional",
+        "availability": {
+          "status": "passed",
+          "failures": []
+        },
+        "semantics": {
+          "status": "passed",
+          "failures": []
+        },
+        "quota": {
+          "status": "unobservable",
+          "ready": null,
+          "headers": {}
+        }
+      }
+    },
+    {
+      "provider": "openai_compatible",
+      "endpoint_host": "integrate.api.nvidia.com",
+      "configured_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "diagnostic_timeout_seconds": 30.0,
+      "stream_probe": {
+        "payload_shape": "original_streaming",
+        "status": "passed",
+        "first_chunk_ms": 638.29,
+        "chunks": 129,
+        "rate_limit_headers": {},
+        "structured_json_valid": true,
+        "http_status": 200,
+        "usage": {
+          "input_tokens": 28,
+          "output_tokens": 337,
+          "reasoning_tokens": 330
+        },
+        "quota_header_names": [],
+        "elapsed_ms": 3461.41
+      },
+      "cases": [
+        {
+          "name": "cuisine_diet_budget_eta",
+          "request": "Find a South Indian breakfast under INR 450 that arrives within 35 minutes, vegetarian and without dairy.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": null,
+              "dish_reference": null,
+              "restaurant_reference": null,
+              "cuisine": "south indian",
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "dairy"
+              ],
+              "budget": 449,
+              "budget_inclusive": false,
+              "max_eta_minutes": 35,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 3063.84,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 199,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "diet_mild_city",
+          "request": "I want a Jain-friendly chilli paneer dish with mild spice under INR 600 in Bengaluru.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "chilli paneer",
+              "dish_reference": "chilli paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Bengaluru",
+              "recommendation_count": null,
+              "diet": "jain",
+              "allergens": [],
+              "budget": 599,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 2,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 3165.72,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 220,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "option_count_not_quantity",
+          "request": "Suggest two egg fried rice options in Chennai, but exclude shellfish and keep the total below INR 900.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "egg fried rice",
+              "dish_reference": "egg fried rice",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Chennai",
+              "recommendation_count": 2,
+              "diet": null,
+              "allergens": [
+                "shellfish"
+              ],
+              "budget": 899,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 8840.73,
+            "request_count": 2,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 1356,
+            "output_tokens": 424,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        },
+        {
+          "name": "grouped_digits_and_free_from",
+          "request": "Could you recommend three masala dosa choices in Pune that are gluten-free and cost less than Rs 1,200?",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "masala dosa",
+              "dish_reference": "masala dosa",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Pune",
+              "recommendation_count": 3,
+              "diet": null,
+              "allergens": [
+                "gluten"
+              ],
+              "budget": 1199,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2496.36,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 667,
+            "output_tokens": 203,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        },
+        {
+          "name": "inclusive_cap",
+          "request": "We're in Hyderabad and fancy some not too spicy kadai paneer, at most 500 rupees, avoid peanuts",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "kadai paneer",
+              "dish_reference": "kadai paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Hyderabad",
+              "recommendation_count": null,
+              "diet": null,
+              "allergens": [
+                "peanut"
+              ],
+              "budget": 500,
+              "budget_inclusive": true,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 3,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 3007.57,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 669,
+            "output_tokens": 234,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        },
+        {
+          "name": "cart_quantity",
+          "request": "Please add 2 plates of veg hakka noodles, no soy",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "add",
+              "quantity": 2,
+              "quantity_operation": "set",
+              "query": "veg hakka noodles",
+              "dish_reference": "veg hakka noodles",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "soy"
+              ],
+              "budget": null,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 7695.28,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 653,
+            "output_tokens": 210,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": [
+              "less_spicy",
+              "spicy"
+            ]
+          }
+        }
+      ],
+      "aggregate": {
+        "input_tokens": 4673,
+        "output_tokens": 1490,
+        "reasoning_tokens": 0,
+        "usage_unreported_count": 0,
+        "retry_count": 0,
+        "latency_ms": 28237,
+        "request_count": 7,
+        "rate_limit_count": 0
+      },
+      "qualification": {
+        "verdict": "conditional",
+        "availability": {
+          "status": "passed",
+          "failures": []
+        },
+        "semantics": {
+          "status": "passed",
+          "failures": []
+        },
+        "quota": {
+          "status": "unobservable",
+          "ready": null,
+          "headers": {}
+        }
+      }
+    },
+    {
+      "provider": "openai_compatible",
+      "endpoint_host": "integrate.api.nvidia.com",
+      "configured_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "diagnostic_timeout_seconds": 30.0,
+      "stream_probe": {
+        "payload_shape": "original_streaming",
+        "status": "passed",
+        "first_chunk_ms": 545.14,
+        "chunks": 70,
+        "rate_limit_headers": {},
+        "structured_json_valid": true,
+        "http_status": 200,
+        "usage": {
+          "input_tokens": 28,
+          "output_tokens": 186,
+          "reasoning_tokens": 179
+        },
+        "quota_header_names": [],
+        "elapsed_ms": 2733.79
+      },
+      "cases": [
+        {
+          "name": "cuisine_diet_budget_eta",
+          "request": "Find a South Indian breakfast under INR 450 that arrives within 35 minutes, vegetarian and without dairy.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": null,
+              "dish_reference": null,
+              "restaurant_reference": null,
+              "cuisine": "south indian",
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "dairy"
+              ],
+              "budget": 449,
+              "budget_inclusive": false,
+              "max_eta_minutes": 35,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2754.45,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 199,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "diet_mild_city",
+          "request": "I want a Jain-friendly chilli paneer dish with mild spice under INR 600 in Bengaluru.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "chilli paneer",
+              "dish_reference": "chilli paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Bengaluru",
+              "recommendation_count": null,
+              "diet": "jain",
+              "allergens": [],
+              "budget": 599,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 2,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 5533.55,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 220,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "option_count_not_quantity",
+          "request": "Suggest two egg fried rice options in Chennai, but exclude shellfish and keep the total below INR 900.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": "set",
+              "query": "egg fried rice",
+              "dish_reference": "egg fried rice",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Chennai",
+              "recommendation_count": 2,
+              "diet": null,
+              "allergens": [
+                "shellfish"
+              ],
+              "budget": 899,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2135.79,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 665,
+            "output_tokens": 228,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "grouped_digits_and_free_from",
+          "request": "Could you recommend three masala dosa choices in Pune that are gluten-free and cost less than Rs 1,200?",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "masala dosa",
+              "dish_reference": "masala dosa",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Pune",
+              "recommendation_count": 3,
+              "diet": null,
+              "allergens": [
+                "gluten"
+              ],
+              "budget": 1199,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2685.66,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 667,
+            "output_tokens": 224,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "inclusive_cap",
+          "request": "We're in Hyderabad and fancy some not too spicy kadai paneer, at most 500 rupees, avoid peanuts",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "kadai paneer",
+              "dish_reference": "kadai paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Hyderabad",
+              "recommendation_count": null,
+              "diet": null,
+              "allergens": [
+                "peanut"
+              ],
+              "budget": 500,
+              "budget_inclusive": true,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 3,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2704.95,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 669,
+            "output_tokens": 234,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "cart_quantity",
+          "request": "Please add 2 plates of veg hakka noodles, no soy",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "add",
+              "quantity": 2,
+              "quantity_operation": "set",
+              "query": "veg hakka noodles",
+              "dish_reference": "veg hakka noodles",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "soy"
+              ],
+              "budget": null,
+              "budget_inclusive": true,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2332.91,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 653,
+            "output_tokens": 209,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        }
+      ],
+      "aggregate": {
+        "input_tokens": 3982,
+        "output_tokens": 1314,
+        "reasoning_tokens": 0,
+        "usage_unreported_count": 0,
+        "retry_count": 0,
+        "latency_ms": 18122,
+        "request_count": 6,
+        "rate_limit_count": 0
+      },
+      "qualification": {
+        "verdict": "conditional",
+        "availability": {
+          "status": "passed",
+          "failures": []
+        },
+        "semantics": {
+          "status": "passed",
+          "failures": []
+        },
+        "quota": {
+          "status": "unobservable",
+          "ready": null,
+          "headers": {}
+        }
+      }
+    },
+    {
+      "provider": "openai_compatible",
+      "endpoint_host": "integrate.api.nvidia.com",
+      "configured_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "diagnostic_timeout_seconds": 30.0,
+      "stream_probe": {
+        "payload_shape": "original_streaming",
+        "status": "passed",
+        "first_chunk_ms": 554.63,
+        "chunks": 83,
+        "rate_limit_headers": {},
+        "structured_json_valid": true,
+        "http_status": 200,
+        "usage": {
+          "input_tokens": 28,
+          "output_tokens": 221,
+          "reasoning_tokens": 214
+        },
+        "quota_header_names": [],
+        "elapsed_ms": 2723.98
+      },
+      "cases": [
+        {
+          "name": "cuisine_diet_budget_eta",
+          "request": "Find a South Indian breakfast under INR 450 that arrives within 35 minutes, vegetarian and without dairy.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": null,
+              "dish_reference": null,
+              "restaurant_reference": null,
+              "cuisine": "south indian",
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "dairy"
+              ],
+              "budget": 449,
+              "budget_inclusive": false,
+              "max_eta_minutes": 35,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2718.73,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 199,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "diet_mild_city",
+          "request": "I want a Jain-friendly chilli paneer dish with mild spice under INR 600 in Bengaluru.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "chilli paneer",
+              "dish_reference": "chilli paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Bengaluru",
+              "recommendation_count": null,
+              "diet": "jain",
+              "allergens": [],
+              "budget": 599,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 2,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 3282.31,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 664,
+            "output_tokens": 220,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "option_count_not_quantity",
+          "request": "Suggest two egg fried rice options in Chennai, but exclude shellfish and keep the total below INR 900.",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": "set",
+              "query": "egg fried rice",
+              "dish_reference": "egg fried rice",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Chennai",
+              "recommendation_count": 2,
+              "diet": null,
+              "allergens": [
+                "shellfish"
+              ],
+              "budget": 899,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2640.69,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 665,
+            "output_tokens": 228,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "grouped_digits_and_free_from",
+          "request": "Could you recommend three masala dosa choices in Pune that are gluten-free and cost less than Rs 1,200?",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "masala dosa",
+              "dish_reference": "masala dosa",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Pune",
+              "recommendation_count": 3,
+              "diet": null,
+              "allergens": [
+                "gluten"
+              ],
+              "budget": 1199,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2510.09,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 667,
+            "output_tokens": 202,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "inclusive_cap",
+          "request": "We're in Hyderabad and fancy some not too spicy kadai paneer, at most 500 rupees, avoid peanuts",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "search",
+              "quantity": null,
+              "quantity_operation": null,
+              "query": "kadai paneer",
+              "dish_reference": "kadai paneer",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": "Hyderabad",
+              "recommendation_count": null,
+              "diet": null,
+              "allergens": [
+                "peanut"
+              ],
+              "budget": 500,
+              "budget_inclusive": true,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": 3,
+              "spicy": false,
+              "less_spicy": true,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": true
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 5343.42,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 669,
+            "output_tokens": 227,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        },
+        {
+          "name": "cart_quantity",
+          "request": "Please add 2 plates of veg hakka noodles, no soy",
+          "evidence": {
+            "status": "passed",
+            "intent": {
+              "operation": "add",
+              "quantity": 2,
+              "quantity_operation": "set",
+              "query": "veg hakka noodles",
+              "dish_reference": "veg hakka noodles",
+              "restaurant_reference": null,
+              "cuisine": null,
+              "city": null,
+              "recommendation_count": null,
+              "diet": "veg",
+              "allergens": [
+                "soy"
+              ],
+              "budget": null,
+              "budget_inclusive": false,
+              "max_eta_minutes": null,
+              "min_spice": null,
+              "max_spice": null,
+              "spicy": false,
+              "less_spicy": false,
+              "explicit_constraint_revision": false,
+              "soft_preferences": [],
+              "unresolved_fields": [],
+              "usual": false,
+              "browse_only": false
+            },
+            "semantic_pass": true,
+            "semantic_failures": [],
+            "elapsed_ms": 2832.24,
+            "request_count": 1,
+            "retry_count": 0,
+            "rate_limit_count": 0,
+            "input_tokens": 653,
+            "output_tokens": 208,
+            "reasoning_tokens": 0,
+            "last_status": 200,
+            "response_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "rate_limit_headers": {},
+            "endpoint_host": "integrate.api.nvidia.com",
+            "validation_error_fields": []
+          }
+        }
+      ],
+      "aggregate": {
+        "input_tokens": 3982,
+        "output_tokens": 1284,
+        "reasoning_tokens": 0,
+        "usage_unreported_count": 0,
+        "retry_count": 0,
+        "latency_ms": 19301,
+        "request_count": 6,
+        "rate_limit_count": 0
+      },
+      "qualification": {
+        "verdict": "conditional",
+        "availability": {
+          "status": "passed",
+          "failures": []
+        },
+        "semantics": {
+          "status": "passed",
+          "failures": []
+        },
+        "quota": {
+          "status": "unobservable",
+          "ready": null,
+          "headers": {}
+        }
+      }
+    }
+  ]
+}

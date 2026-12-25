@@ -754,7 +754,7 @@ def issue_genie_approval_action(
                 channel="member",
                 session_binding=str(principal.session_id),
                 proposal={"confirmation_digest": confirmation.id_digest, "stage": stage},
-                expires_at=min(confirmation.expires_at, datetime.now(UTC) + timedelta(minutes=5)),
+                expires_at=min(_utc(confirmation.expires_at), datetime.now(UTC) + timedelta(minutes=5)),
             )
         )
         return {"action_nonce": token, "expires_at": confirmation.expires_at.isoformat(), "stage": stage}
@@ -1645,7 +1645,10 @@ def place_order(
                     high_present = high_approval_member is not None
                 if not high_present:
                     raise DomainError("HIGH_VALUE_CONFIRMATION_REQUIRED", "A second browser approval is required.", 409)
-        if principal.channel != "member" and payload["total"] > 2000:
+        # The acknowledgement handshake is only for external bearer clients. Genie
+        # reached this line with both browser approvals verified above, which is
+        # the stronger control, and has no way to carry an acknowledgement.
+        if principal.channel not in {"member", "genie"} and payload["total"] > 2000:
             if not confirmation.high_ack_digest:
                 ack, digest = _confirmation_token()
                 confirmation.high_ack_digest = digest

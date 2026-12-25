@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from types import SimpleNamespace
 
@@ -393,6 +394,74 @@ def test_nvidia_provider_sends_thinking_flag_and_discards_reasoning(monkeypatch)
     assert provider.telemetry.response_model == "qwen/qwen4-35b-a3b"
     assert provider.telemetry.input_tokens == 12
     assert provider.telemetry.output_tokens == 8
+
+
+def test_nemotron_provider_disables_thinking_and_sends_schema(monkeypatch) -> None:
+    calls: list[dict] = []
+
+    class FakeResponse:
+        status_code = 200
+        headers = httpx.Headers()
+
+        def json(self):
+            return {
+                "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+                "usage": {"prompt_tokens": 3, "completion_tokens": 4},
+                "choices": [{"message": {"content": '{"operation":"search","query":"idli"}'}}],
+            }
+
+        def raise_for_status(self):
+            return None
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, _url, *, headers, json):
+            del headers
+            calls.append(json)
+            return FakeResponse()
+
+    monkeypatch.setattr("backend.genie_agent.httpx.AsyncClient", FakeClient)
+    provider = OpenAICompatibleProvider(
+        Settings(
+            app_env="test",
+            genie_provider="openai_compatible",
+            genie_model="openai/gpt-oss-120b",
+            nvidia_model="nvidia/nemotron-3.5-lightning-30b-a3b",
+            genie_api_base_url="https://integrate.api.nvidia.com/v1",
+            nvidia_api_key="test-nvidia-key",
+        )
+    )
+    result = asyncio.run(provider.extract("find idli", {}))
+    assert result["query"] == "idli"
+    assert provider.model == "nvidia/nemotron-3.5-lightning-30b-a3b"
+    assert calls[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert calls[0]["max_tokens"] == 2048
+    # json_object mode carries no schema, so the prompt must state it.
+    system_prompt = calls[0]["messages"][0]["content"]
+    for name in OpenAICompatibleProvider._schema()["properties"]:
+        assert f'"{name}"' in system_prompt
+    assert "never null" in system_prompt
+
+
+def test_nvidia_stream_probe_assembles_split_content_deltas() -> None:
+    from scripts.nvidia_qualification_smoke import _stream_has_json_object
+
+    def stream(*deltas: dict) -> bytes:
+        events = [f"data: {json.dumps({'choices': [{'index': 0, 'delta': delta}]})}\n\n" for delta in deltas]
+        return ("".join(events) + "data: [DONE]\n\n").encode()
+
+    assert _stream_has_json_object(stream({"content": '{"o'}, {"content": 'k": true}'}))
+    assert _stream_has_json_object(stream({"content": "<think>{x}</think>"}, {"content": '{"ok": true}'}))
+    assert not _stream_has_json_object(stream({"reasoning_content": '{"ok": true}'}))
+    assert not _stream_has_json_object(stream({"content": '{"ok":'}))
 
 
 def test_nvidia_credentials_require_exact_https_hostname() -> None:

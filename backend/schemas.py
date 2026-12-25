@@ -46,6 +46,9 @@ class AgentIntent(StrictModel):
     dish_reference: str | None = Field(default=None, max_length=160)
     restaurant_reference: str | None = Field(default=None, max_length=160)
     cuisine: str | None = Field(default=None, max_length=80)
+    city: str | None = Field(default=None, max_length=80)
+    # How many suggestions to show; never a cart quantity.
+    recommendation_count: StrictInt | None = Field(default=None, ge=1, le=99)
     diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
     allergens: list[str] = Field(default_factory=list)
     budget: StrictInt | None = Field(default=None, ge=0)

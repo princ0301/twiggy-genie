@@ -84,6 +84,7 @@ class Settings(BaseSettings):
     genie_model: str = Field(default="deterministic-v1", alias="GENIE_MODEL")
     genie_api_key: SecretStr | None = Field(default=None, alias="GENIE_API_KEY")
     nvidia_api_key: SecretStr | None = Field(default=None, alias="NVIDIA_API_KEY")
+    nvidia_model: str | None = Field(default=None, alias="NVIDIA_MODEL")
     genie_api_base_url: str = Field(default="https://api.openai.com/v1", alias="GENIE_API_BASE_URL")
     genie_request_timeout_seconds: float = Field(default=45.0, ge=1, le=120, alias="GENIE_REQUEST_TIMEOUT_SECONDS")
     genie_provider_max_retries: int = Field(default=1, ge=0, le=3, alias="GENIE_PROVIDER_MAX_RETRIES")

@@ -19,9 +19,10 @@ import httpx
 from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from pydantic import ValidationError
 
 from backend.config import Settings
-from backend.schemas import ALLERGENS, AgentIntent
+from backend.schemas import ALLERGENS, CITIES, AgentIntent
 
 EVENT_KINDS = {
     "turn_start",
@@ -61,8 +62,8 @@ class AgentState(TypedDict, total=False):
     provider: str
     model: str
     latency_ms: int
-    input_tokens: int
-    output_tokens: int
+    input_tokens: int | None
+    output_tokens: int | None
     retry_count: int
     validation_failures: int
     correlation_id: str
@@ -130,124 +131,338 @@ def _word_quantity(text: str) -> int | None:
 
 
 def _text_restaurant_reference(text: str) -> str | None:
-    match = re.search(r"\b(?:from|at)\s+([^,.;!?]+?)(?=\s+(?:for|under|below|within|that arrives|no|without)\b|$)", text, flags=re.IGNORECASE)
+    # "at most 500", "at home" and "from 7pm" are not restaurant names.
+    match = re.search(r"\b(?:from|at)\s+(?!(?:most|least|around|about|home|work|night|noon|once|rs|inr)\b|[\d\u20b9])([^,.;!?]+?)(?=\s+(?:for|under|below|within|that arrives|no|without)\b|\s*[,.;!?]|$)", text, flags=re.IGNORECASE)
     if not match:
         return None
     candidate = match.group(1).strip()
     return candidate or None
 
 
+# ---------------------------------------------------------------------------
+# Deterministic grounding of provider intents in the user's own words.
+#
+# The provider proposes; these helpers verify. Vocabulary below is generic
+# English/ordering language, never a catalogue dish or an evaluation phrase.
+# ---------------------------------------------------------------------------
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+_COUNT = rf"(?:\d{{1,2}}|{'|'.join(_NUMBER_WORDS)})"
+
+# Words that never belong to a dish name and therefore end a dish span.
+_REFERENCE_NOISE = frozenset(
+    """
+    a an the some any this that these those my our your his her their its it i we you they me us he she
+    im i'm i'd i'll i've we're we'd we'll we've you're it's that's let's
+    am is are was were be been being do does did have has had having can could would should will may might must
+    please kindly hi hey hello thanks thank ok okay yes just maybe also too really very quite so
+    order get give find search show want need like love fancy crave craving suggest recommend add bring send
+    deliver delivered delivers arrive arrives arriving looking look see try having eat grab fetch pick picks
+    make set change swap replace remove delete keep put place buy tell help let go
+    for with without from at in on to of by and or but nor than then as if when while within under below over
+    above around near about less more most least up up-to no not never except excluding exclude avoid avoiding
+    minus only which who whom whose what where how there here
+    something anything everything someone somebody whatever thing things stuff food foods dish dishes meal meals
+    item items option options choice choices suggestion suggestions recommendation recommendations idea ideas
+    alternative alternatives plate plates portion portions serving servings bowl bowls order's people person
+    breakfast brunch lunch dinner supper snack snacks tonight today tomorrow now asap soon later morning evening
+    afternoon night office home house family friends restaurant restaurants place places kitchen menu cuisine
+    nice good great tasty delicious yummy best better popular lovely light quick cheap cheaper affordable
+    spicy spice spiced fiery hot mild mildly milder medium low lightly
+    vegetarian vegan jain eggetarian nonveg non-veg nonvegetarian non-vegetarian friendly safe
+    allergic allergy allergies intolerant free
+    budget price priced cost costs costing total limit cap max maximum min minimum spend spending
+    inr rs rupee rupees minute minutes min mins hour hours eta delivery time
+    """.split()
+) | frozenset(_NUMBER_WORDS)
+# Temperature and "veg" words can legitimately start a dish name, so they are
+# not stripped from a span the provider itself proposed.
+_PROVIDER_SPAN_KEEPS = frozenset({"hot"})
+_TOKEN = re.compile(r"[^\W_]+(?:[-'\u2019][^\W_]+)*|[^\w\s]")
+
+_CUISINES: tuple[tuple[str, str], ...] = (
+    (r"chinese", "chinese"),
+    (r"north[\s_-]+indian", "north indian"),
+    (r"south[\s_-]+indian", "south indian"),
+    (r"street[\s_-]+food", "street food"),
+    (r"sea[\s_-]?food", "seafood"),
+    (r"biryanis?", "biryani"),
+    # The catalogue cuisine is "Desserts" and is matched exactly.
+    (r"desserts?", "desserts"),
+    (r"healthy", "healthy"),
+    (r"italian", "italian"),
+    (r"mexican", "mexican"),
+)
+_CITY_ALIASES = {"bangalore": "Bengaluru", "bombay": "Mumbai", "new delhi": "Delhi", "madras": "Chennai", "poona": "Pune"}
+_DIET_STRICTNESS = {"nonveg": 0, "eggetarian": 1, "veg": 2, "jain": 3}
+# Dish spice is 0..5 and "spicy" already means >= 4, so "mild" is the band
+# below the midpoint and "not too spicy" is everything below "spicy".
+MILD_MAX_SPICE = 2
+NOT_TOO_SPICY_MAX_SPICE = 3
+
+
+def _tokens(text: str) -> list[str]:
+    return _TOKEN.findall(text.replace("\u2019", "'"))
+
+
+def _is_noise(token: str) -> bool:
+    lower = token.casefold()
+    return (
+        lower in _REFERENCE_NOISE
+        or not lower[0].isalnum()
+        or lower.isdigit()
+        or bool(re.fullmatch(r".+-(?:friendly|free|safe|only|spice|spiced|spicy)", lower))
+    )
+
+
+def _stem(token: str) -> str:
+    lower = token.casefold()
+    return lower[:-1] if len(lower) > 3 and lower.endswith("s") and not lower.endswith("ss") else lower
+
+
+def _mask_allergen_labels(text: str) -> str:
+    """Hide "gluten free" / "nut allergy" so an allergen is never read as a dish."""
+
+    names = "|".join(sorted((re.escape(name).replace("_", r"[\s_-]") for name in ALLERGENS | {"nut"}), key=len, reverse=True))
+    return re.sub(rf"\b(?:{names})s?[\s-](?:free|allerg\w+|intoleran\w+)\b", " , ", text, flags=re.IGNORECASE)
+
+
+def _strip_constraint_clauses(text: str) -> str:
+    """Replace constraint clauses with a boundary so they never join a dish span."""
+
+    value = re.sub(r"\b(?:from|at)\s+[^,.;!?]+", " , ", _mask_allergen_labels(text), flags=re.IGNORECASE)
+    return re.sub(
+        r"\b(?:without|no|not|avoid(?:ing)?|exclud(?:e|ing)|except|allergic\s+to|intolerant\s+to"
+        r"|under|below|less\s+than|at\s+most|up\s*to|within|in|near|around)\b[^,.;!?]*",
+        " , ",
+        value,
+        flags=re.IGNORECASE,
+    )
+
+
 def _text_request_reference(text: str) -> str | None:
-    """Extract a user reference without inventing a catalogue item."""
+    """Return the first dish-like phrase, without inventing a catalogue item."""
 
-    value = re.sub(r"\s+", " ", text.strip())
-    value = re.sub(r"\b(?:from|at)\s+[^,.;!?]+", "", value, flags=re.IGNORECASE)
-    value = re.split(
-        r"\b(?:under|below|less than|within|in)\b|\b(?:for)\s+(?:one|two|three|\d+)\b|\bno\b|\bwithout\b|\ballergic to\b",
-        value,
-        maxsplit=1,
-        flags=re.IGNORECASE,
-    )[0]
-    value = re.sub(
-        r"^(?:please\s+)?(?:order|get|get me|give me|find|search for|show me|i want|can you get me|could you find|could you get me)\s+",
-        "",
-        value,
-        flags=re.IGNORECASE,
-    ).strip(" ,")
-    if re.match(r"^(?:make it|set it|change it|remove|delete|swap)\b", value, re.IGNORECASE):
+    if re.match(r"^\s*(?:please\s+)?(?:make it|set it|change it|remove|delete|swap)\b", text, re.IGNORECASE):
         return None
-    value = re.sub(r"\b(?:one|two|three|four|five|very|really|spicy|fiery|hot|mild|nice|good|tasty|great|vegetarian|vegan|jain|eggetarian|non[- ]?veg)\b", "", value, flags=re.IGNORECASE)
-    value = re.sub(r"\b(?:something|anything|food|dish|meal|option|options)\b", "", value, flags=re.IGNORECASE)
-    value = re.sub(r"\s+", " ", value).strip(" ,")
-    if not value:
+    run: list[str] = []
+    for token in _tokens(_strip_constraint_clauses(text)):
+        if _is_noise(token):
+            if run:
+                break
+            continue
+        run.append(token)
+    return " ".join(run)[:160] or None
+
+
+def _ground_reference(reference: Any, text: str) -> str | None:
+    """Ground a provider dish reference in the user's words.
+
+    The provider's span is trusted for *where* the dish is. Adjacent words are
+    added back so "paneer" cannot silently replace "chilli paneer tikka".
+    """
+
+    proposed = _tokens(str(reference or ""))
+    while proposed and _is_noise(proposed[0]) and proposed[0].casefold() not in _PROVIDER_SPAN_KEEPS:
+        proposed.pop(0)
+    # Keep only the leading dish phrase of a query that also restates constraints.
+    core: list[str] = []
+    for token in proposed:
+        if _is_noise(token) and token.casefold() not in _PROVIDER_SPAN_KEEPS and token.casefold() not in {"and", "with"}:
+            break
+        core.append(token)
+    while core and _is_noise(core[-1]):
+        core.pop()
+    if not core:
         return None
-    if re.search(r"\b(?:restaurant|restaurants|places|options)\b", value, re.I):
-        return None
-    return value[:160]
-
-
-def _text_allergens(text: str) -> list[str]:
-    aliases = {"peanuts": "peanut", "nuts": "tree_nut", "tree nuts": "tree_nut"}
-    found: list[str] = []
-    for match in re.finditer(r"(?:no|without|allergic to)\s+([a-z_ ]+?)(?=\s+(?:under|below|and|that|within)|[,!.]|$)", text, flags=re.IGNORECASE):
-        value = match.group(1).strip().lower()
-        value = aliases.get(value, value.replace(" ", "_").removesuffix("s"))
-        if value in ALLERGENS:
-            found.append(value)
-    return sorted(set(found))
-
-
-def _text_eta(text: str) -> int | None:
-    if re.search(r"\b(?:not|never|no longer)\s+(?:within|in|arrives? in)\b", text, re.IGNORECASE):
-        return None
-    match = re.search(r"\b(?:within|in|arrives? in)\s+(\d{1,3})\s*(?:minutes?|mins?)\b", text, flags=re.IGNORECASE)
-    return int(match.group(1)) if match else None
-
-
-def _legacy_text_budget(text: str) -> int | None:
-    strict = re.search(
-        r"\b(?:under|below|less than)\s*(?:rs\.?|rupees?|₹)?\s*(\d+)\b(?!\s*(?:minutes?|mins?)\b)",
-        text,
-        flags=re.IGNORECASE,
-    )
-    if strict:
-        return max(0, int(strict.group(1)) - 1)
-    inclusive = re.search(
-        r"\b(?:budget|price\s+cap|spend|limit|max(?:imum)?)\D{0,20}(\d+)\b|₹\s*(\d+)",
-        text,
-        flags=re.IGNORECASE,
-    )
-    if inclusive:
-        return int(next(group for group in inclusive.groups() if group is not None))
+    source = _tokens(_mask_allergen_labels(text))
+    stems, wanted = [_stem(token) for token in source], [_stem(token) for token in core]
+    for start in range(len(source) - len(core) + 1):
+        if stems[start : start + len(core)] != wanted:
+            continue
+        left, right = start, start + len(core)
+        # "veg" next to a dish is as likely a diet as part of its name.
+        while left > 0 and not _is_noise(source[left - 1]) and stems[left - 1] != "veg":
+            left -= 1
+        while right < len(source) and not _is_noise(source[right]):
+            right += 1
+        return " ".join([*source[left:start], *core, *source[start + len(core) : right]])[:160]
     return None
 
 
-_REFERENCE_STOPWORDS = {
-    "please", "order", "get", "give", "find", "search", "show", "want", "can", "you", "me", "for",
-    "with", "from", "at", "and", "the", "a", "an", "some", "something", "anything", "dish", "meal",
-    "food", "option", "options", "restaurant", "restaurants", "places",
-}
+def _text_cuisines(text: str) -> list[str]:
+    found = []
+    for pattern, canonical in _CUISINES:
+        if re.search(rf"(?<!not )(?<!no )(?<!except )(?<!but )(?<!avoid )\b{pattern}\b", text, re.IGNORECASE):
+            found.append(canonical)
+    return found
 
 
-def _reference_compatible(reference: Any, source_text: str) -> bool:
-    tokens = [token for token in re.findall(r"[a-z0-9]+", str(reference).casefold()) if token not in _REFERENCE_STOPWORDS]
-    source = source_text.casefold()
-    return bool(tokens) and all(token in source for token in tokens)
+def _ground_cuisine(value: Any, text: str, context: str = "") -> str | None:
+    """Accept a cuisine filter only when the user actually said it."""
+
+    mentioned = _text_cuisines(text)
+    recalled = mentioned or _text_cuisines(context)
+    proposed = re.sub(r"[\s_-]+", " ", str(value or "")).strip()
+    for pattern, canonical in _CUISINES:
+        if proposed and re.fullmatch(pattern, proposed, re.IGNORECASE) and canonical in recalled:
+            return canonical
+    if mentioned:
+        return mentioned[0]
+    known = any(proposed and re.fullmatch(pattern, proposed, re.IGNORECASE) for pattern, _ in _CUISINES)
+    words = {token.casefold() for token in _tokens(text)}
+    if proposed and not known and all(token.casefold() in words for token in proposed.split()):
+        return proposed
+    return None
 
 
-def _reference_tokens(reference: Any) -> set[str]:
-    return {token for token in re.findall(r"[a-z0-9]+", str(reference).casefold()) if token not in _REFERENCE_STOPWORDS}
+def _text_city(text: str) -> str | None:
+    """Return a delivery city the user named as a location."""
+
+    names = {**{city.casefold(): city for city in CITIES}, **_CITY_ALIASES}
+    pattern = "|".join(sorted((re.escape(name) for name in names), key=len, reverse=True))
+    match = re.search(rf"\b(?:in|to|around|near|within|across)\s+({pattern})\b", text, re.IGNORECASE)
+    return names[match.group(1).casefold()] if match else None
+
+
+def _text_diet(text: str) -> str | None:
+    """Return an explicitly stated diet. "Veg" inside a dish name does not count."""
+
+    lower = text.casefold()
+    nonveg = r"\bnon[\s-]?veg(?:etarian)?\b"
+    remaining = re.sub(nonveg, " ", lower)
+    negation = r"(?<!not )(?<!no )(?<!non )(?<!isn't )"
+    if re.search(rf"{negation}\bjain\b", remaining):
+        return "jain"
+    if re.search(rf"{negation}\b(?:vegetarian|vegan|(?:pure|strictly|only)[\s-]veg|veg[\s-]only|veg\s+(?:food|dish(?:es)?|meals?|options?))\b", remaining):
+        return "veg"
+    if re.search(rf"{negation}\beggetarian\b", remaining):
+        return "eggetarian"
+    return "nonveg" if re.search(rf"(?<!no )(?<!not )(?<!without ){nonveg}", lower) else None
+
+
+# Wording that makes a provider's *inferred* diet plausible ("nothing with meat").
+_DIET_EVIDENCE = re.compile(
+    r"\b(?:veg\w*|jain\w*|eggetarian|eggless|meatless|meat[\s-]free|plant[\s-]based|shakahari|sat+vi[ck]|vrat|fasting"
+    r"|diet\w*|religious|onions?|garlic"
+    r"|(?:no|not|without|avoid|never|don't|dont|nothing)\b[^,.;!?]*\b(?:meat|flesh|animal\w*|chicken|mutton|fish|eggs?))\b",
+    re.IGNORECASE,
+)
+
+
+# Deliberately broad: any hint of an exclusion keeps every provider allergen.
+_EXCLUSION_EVIDENCE = re.compile(
+    r"\b(?:no|not|non|none|never|nothing|without|avoid\w*|exclud\w*|except|minus|skip|hold|remove|free|safe|minimal"
+    r"|allerg\w*|intoleran\w*|sensitiv\w*|react\w*|celiac|coeliac|vegan|plant[\s-]based|lactose|epipen|anaphyla\w*"
+    r"|(?:can|don|won|do|should|must|would|does|is)n?'?t|cannot|dont|cant|nahi|nahin|bina|mat)\b",
+    re.IGNORECASE,
+)
+
+
+def _user_context(state: Any) -> str:
+    """Earlier user messages, which the provider also sees when it infers."""
+
+    return " . ".join(
+        str(message.get("content", ""))
+        for message in (state.get("history") or [])[-8:]
+        if message.get("role") == "user"
+    )
+
+
+def _ground_diet(value: Any, text: str, context: str = "") -> str | None:
+    """Combine provider and explicit diets so an inference can only restrict.
+
+    An inference also needs some diet wording: a guess such as "paneer, so veg"
+    would persist on the cart and block later requests. The stored profile diet
+    is enforced by the commerce service regardless of this value.
+    """
+
+    explicit = _text_diet(text)
+    proposed = value if value in _DIET_STRICTNESS else None
+    if proposed == "nonveg" and explicit != "nonveg":
+        # "nonveg" is the absence of a restriction; it must never be invented.
+        proposed = None
+    if proposed is not None and not _DIET_EVIDENCE.search(f"{context} . {text}".replace("\u2019", "'")):
+        proposed = None
+    present = [diet for diet in (explicit, proposed) if diet is not None]
+    return max(present, key=_DIET_STRICTNESS.__getitem__) if present else None
+
+
+def _text_allergens(text: str) -> list[str]:
+    aliases = {"nut": "tree_nut", "tree nut": "tree_nut"}
+    names = {**{name.replace("_", " "): name for name in ALLERGENS}, **aliases}
+    term = "(?:" + "|".join(sorted((re.escape(name) for name in names), key=len, reverse=True)) + ")s?"
+    joined = rf"(?:any\s+)?{term}(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|nor)\s+|\s*/\s*)(?:no\s+|any\s+)?{term})*\b"
+    value = re.sub(r"[_\s]+", " ", text.casefold())
+    found: set[str] = set()
+    for match in re.finditer(
+        rf"\b(?:no|without|avoid(?:ing)?|exclud(?:e|es|ing)|except|minus|skip|hold the|free of|free from"
+        rf"|allerg(?:ic|y|ies)\s+to|intolerant\s+(?:to|of))\s+({joined})",
+        value,
+    ):
+        listed = re.findall(rf"\b{term}\b", match.group(1))
+        following = _TOKEN.match(value[match.end() :].lstrip())
+        if len(listed) > 1 and following and not _is_noise(following.group(0)):
+            # "no peanuts, egg fried rice" names a dish after the exclusion.
+            listed.pop()
+        found.update(listed)
+    found.update(re.findall(rf"\b({term})[\s-](?:free|allerg(?:y|ies)|intoleran(?:t|ce))\b", value))
+    return sorted({names[item.removesuffix("s")] for item in found})
+
+
+def _text_eta(text: str) -> int | None:
+    if re.search(r"\b(?:not|never|no longer)\s+(?:within|in|under|arrives? in)\b", text, re.IGNORECASE):
+        return None
+    match = re.search(
+        r"\b(within|in|under|below|less than|arrives? in)\s+(\d{1,3})\s*(?:minutes?|mins?)\b", text, flags=re.IGNORECASE
+    )
+    if not match:
+        return None
+    strict = match.group(1).casefold() in {"under", "below", "less than"}
+    return max(1, int(match.group(2)) - int(strict))
 
 
 # Keep this definition adjacent to the normalization boundary so all callers
 # use the same currency-aware parser, including real U+20B9 input.
-def _text_budget(text: str) -> int | None:
-    currency = chr(0x20B9)
+_CURRENCY = r"(?:inr|rs\.?|rupees?|\u20b9|\u00e2\u201a\u00b9)"
+_AMOUNT = r"(\d{1,3}(?:,\d{2,3})+|\d+)\b(?!,\d)(?!\s*(?:minutes?|mins?)\b)"
+
+
+def _parse_budget(text: str) -> tuple[int, bool] | None:
+    """Return ``(maximum payable amount, inclusive wording)`` stated by the user."""
+
     if re.search(r"\b(?:not|no longer|never)\s+(?:be\s+)?(?:under|below|less than)\b", text, re.IGNORECASE):
         return None
-    strict = re.search(
-        rf"\b(?:under|below|less than)\s*(?:rs\.?|rupees?|{currency}|â‚¹)?\s*(\d+)\b(?!\s*(?:minutes?|mins?)\b)",
-        text,
-        flags=re.IGNORECASE,
-    )
+
+    def amount(match: re.Match[str]) -> int:
+        return int(next(group for group in match.groups() if group is not None).replace(",", ""))
+
+    strict = re.search(rf"\b(?:under|below|less than|cheaper than)\s*{_CURRENCY}?\s*{_AMOUNT}", text, re.IGNORECASE)
     if strict:
-        return max(0, int(strict.group(1)) - 1)
+        return max(0, amount(strict) - 1), False
     inclusive = re.search(
-        rf"\b(?:budget|price\s+cap|spend|limit|max(?:imum)?)\D{{0,20}}(\d+)\b|(?:{currency}|â‚¹)\s*(\d+)",
+        rf"\b(?:at most|no more than|not more than|up\s*to)\s*{_CURRENCY}?\s*{_AMOUNT}"
+        rf"|\b(?:budget|price\s+cap|spend|limit|max(?:imum)?)\D{{0,20}}{_AMOUNT}"
+        rf"|(?<!above )(?<!over )(?<!than )(?<!least ){_CURRENCY}\s*{_AMOUNT}",
         text,
-        flags=re.IGNORECASE,
+        re.IGNORECASE,
     )
-    if inclusive:
-        return int(next(group for group in inclusive.groups() if group is not None))
-    return None
+    return (amount(inclusive), True) if inclusive else None
+
+
+def _text_budget(text: str) -> int | None:
+    parsed = _parse_budget(text)
+    return parsed[0] if parsed else None
 
 
 def _text_spice(text: str) -> tuple[bool | None, bool]:
     """Return explicit spicy/less-spicy intent without treating negation as a positive."""
 
     lower = text.casefold()
-    negated = bool(re.search(r"\b(?:not|no|without|avoid)\s+(?:too\s+)?(?:spicy|fiery|hot)\b", lower))
-    less = bool(re.search(r"\b(?:less\s+spicy|mild|not\s+too\s+spicy)\b", lower))
+    negated = bool(re.search(r"\b(?:not|no|without|avoid|non)[\s-]+(?:too\s+|very\s+|so\s+)?(?:spicy|spice|fiery|hot)\b", lower))
+    less = bool(re.search(r"\b(?:(?:less|low|lightly|mildly)[\s-]+(?:spicy|spiced?)|mild)\b", lower))
     positive = bool(re.search(r"\b(?:spicy|fiery|hot)\b", lower)) and not negated and not less
     if positive:
         return True, False
@@ -256,7 +471,57 @@ def _text_spice(text: str) -> tuple[bool | None, bool]:
     return None, False
 
 
-def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dict[str, Any] | None = None) -> AgentIntent:
+def _text_max_spice(text: str) -> int | None:
+    """Map absolute mild wording to a catalogue bound; comparatives need a source dish."""
+
+    lower = text.casefold()
+    if re.search(r"\bnot\s+(?:too|very|so)\s+(?:spicy|hot|fiery)\b", lower):
+        return NOT_TOO_SPICY_MAX_SPICE
+    if re.search(r"\b(?:mild(?:ly)?|low[\s-]spice|(?:not|non|no|without|avoid)[\s-]+(?:spicy|spice|fiery))\b", lower):
+        return MILD_MAX_SPICE
+    return None
+
+
+def _to_count(value: str) -> int:
+    return int(value) if value.isdigit() else _NUMBER_WORDS[value.casefold()]
+
+
+def _recommendation_count(text: str) -> tuple[int | None, str]:
+    """Return how many *suggestions* were asked for, and the text without that phrase.
+
+    "Two dosa options" is a number of recommendations, not a cart quantity.
+    """
+
+    pattern = (
+        rf"\b({_COUNT})\s+(?:(?!(?:and|or|then|with|of|plates?|portions?|servings?)\b)[\w'-]+\s+){{0,6}}?"
+        r"(?:options?|choices?|suggestions?|recommendations?|alternatives?|ideas?)\b"
+    )
+    match = re.search(pattern, text, re.IGNORECASE)
+    if not match:
+        return None, text
+    count = _to_count(match.group(1))
+    return (count if count >= 1 else None), text[: match.start()] + " , " + text[match.end() :]
+
+
+def _asks_for_suggestions(text: str) -> bool:
+    """A leading request for advice is read-only, whatever operation was proposed."""
+
+    return bool(
+        re.match(
+            r"^\s*(?:(?:hi|hey|hello|please|can you|could you|would you|will you|kindly)[\s,]+)*(?:suggest|recommend)\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _normalize_intent(
+    value: dict[str, Any],
+    source_text: str = "",
+    profile: dict[str, Any] | None = None,
+    *,
+    context: str = "",
+) -> AgentIntent:
     normalized = dict(value)
     # Groq's compatibility layer has returned these documented legacy names
     # in JSON-object repair mode. Canonicalize only known aliases; every other
@@ -269,7 +534,10 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
             normalized[canonical] = normalized.pop(alias)
     if isinstance(normalized.get("allergens"), list):
         normalized["allergens"] = [str(item) for item in normalized["allergens"]]
-    source_lower = source_text.lower()
+        if source_text and not _EXCLUSION_EVIDENCE.search(f"{context} . {source_text}".replace("\u2019", "'")):
+            # No exclusion was ever expressed, so this is a listing error. Stored
+            # profile allergens are applied separately and are unaffected.
+            normalized["allergens"] = []
     text_allergens = _text_allergens(source_text)
     allergen_aliases = {"peanuts": "peanut", "nuts": "tree_nut", "tree nuts": "tree_nut"}
     normalized["allergens"] = sorted(
@@ -280,64 +548,65 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
             for item in normalized.get("allergens", []) + text_allergens
         }
     )
-    text_quantity = _word_quantity(source_lower)
+    recommendation_count, quantity_text = _recommendation_count(source_text)
+    text_quantity = _word_quantity(quantity_text.lower())
+    if source_text:
+        normalized["recommendation_count"] = recommendation_count
     if text_quantity is not None:
         normalized["quantity"] = text_quantity
+    elif recommendation_count is not None and normalized.get("quantity") == recommendation_count:
+        normalized["quantity"] = None
+    elif (
+        normalized.get("quantity") == 1
+        and normalized.get("operation") in {"search", "add", "order", "clarify"}
+        and not re.search(r"\b(?:1|one|single|an?)\b", source_text, re.IGNORECASE)
+    ):
+        # One portion is already the default; do not record it as a user choice.
+        normalized["quantity"] = None
+    if normalized.get("operation") in {"add", "order", "clarify"} and (
+        recommendation_count is not None or _asks_for_suggestions(source_text)
+    ):
+        # Asking for suggestions never authorizes a cart mutation.
+        normalized["operation"] = "search"
+        normalized["quantity_operation"] = None
     text_eta = _text_eta(source_text)
     if text_eta is not None:
         normalized["max_eta_minutes"] = text_eta
-    text_budget = _text_budget(source_text)
-    budget_from_text = text_budget is not None
+    text_budget = _parse_budget(source_text)
     if text_budget is not None:
-        normalized["budget"] = text_budget
+        normalized["budget"], normalized["budget_inclusive"] = text_budget
+    if source_text:
+        normalized["city"] = _text_city(source_text)
+        normalized["diet"] = _ground_diet(normalized.get("diet"), source_text, context)
     text_spicy, text_less_spicy = _text_spice(source_text)
     if text_spicy is not None:
         normalized["spicy"] = text_spicy
     if text_less_spicy:
         normalized["less_spicy"] = True
+    if source_text:
+        # Numeric bounds are filters, so take them from the user's words only.
+        normalized["min_spice"] = None
+        normalized["max_spice"] = _text_max_spice(source_text)
     restaurant_reference = _text_restaurant_reference(source_text)
     if restaurant_reference:
         normalized["restaurant_reference"] = restaurant_reference
-    request_reference = _text_request_reference(source_text)
     provider_reference = normalized.get("dish_reference") or normalized.get("query")
     reference_resolved = False
-    if request_reference:
-        request_tokens = _reference_tokens(request_reference)
-        provider_tokens = _reference_tokens(provider_reference) if provider_reference else set()
-        chosen_reference = (
-            str(provider_reference).strip()
-            if provider_reference
-            and _reference_compatible(provider_reference, source_text)
-            and provider_tokens == request_tokens
-            else request_reference
-        )
-        normalized["dish_reference"] = chosen_reference
-        normalized["query"] = chosen_reference
-        reference_resolved = True
-    elif provider_reference and (
-        not _reference_compatible(provider_reference, source_text)
-        or (normalized.get("cuisine") and str(provider_reference).casefold() == str(normalized["cuisine"]).casefold())
-    ):
-        normalized["dish_reference"] = None
-        normalized["query"] = None
-    elif provider_reference:
-        reference_resolved = True
-    if not normalized.get("cuisine"):
-        cuisine_match = re.search(
-            r"\b(chinese|north indian|south indian|biryani|dessert|healthy|italian|mexican)\b",
-            source_lower,
-        )
-        if cuisine_match:
-            normalized["cuisine"] = cuisine_match.group(1)
-    strict_budget = re.search(r"\b(?:under|below|less than)\s*[₹]?\s*(\d+)\b", source_text, flags=re.IGNORECASE)
-    if (
-        isinstance(normalized.get("budget"), int)
-        and not budget_from_text
-        and not re.search(r"\b(?:not|never|no longer)\s+(?:be\s+)?(?:under|below|less than)\b", source_text, re.IGNORECASE)
-        and strict_budget
-        and normalized["budget"] >= int(strict_budget.group(1))
-    ):
-        normalized["budget"] = max(0, normalized["budget"] - 1)
+    if source_text:
+        normalized["cuisine"] = _ground_cuisine(normalized.get("cuisine"), source_text, context)
+        reference = _ground_reference(provider_reference, source_text)
+        fallback = _text_request_reference(source_text)
+        if reference is None and normalized.get("operation") in {"search", "add", "order", "clarify"}:
+            reference = fallback
+        # A bare cuisine is a filter, not a dish. "Biryani" is legitimately both.
+        if reference and any(
+            canonical != "biryani" and re.fullmatch(pattern, reference, re.IGNORECASE) for pattern, canonical in _CUISINES
+        ):
+            reference = None
+        if reference and restaurant_reference and reference.casefold() in restaurant_reference.casefold():
+            reference = None
+        normalized["dish_reference"] = normalized["query"] = reference
+        reference_resolved = reference is not None
     if normalized.get("operation") == "order":
         normalized["operation"] = "add"
     elif normalized.get("operation") == "place":
@@ -348,9 +617,12 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
     if reference_resolved:
         unresolved.discard("dish_reference")
         unresolved.discard("query")
+    if (reference_resolved or normalized.get("cuisine")) and not restaurant_reference:
+        # Not naming a restaurant is normal, not an ambiguity to clarify.
+        unresolved -= {"restaurant", "restaurant_reference", "restaurant_name"}
     if restaurant_reference:
         unresolved.discard("restaurant_reference")
-    if text_quantity is not None:
+    if text_quantity is not None or recommendation_count is not None:
         unresolved.discard("quantity")
     if text_budget is not None:
         unresolved.discard("budget")
@@ -536,8 +808,13 @@ class DeterministicProvider:
 
 @dataclass
 class ProviderTelemetry:
-    input_tokens: int = 0
-    output_tokens: int = 0
+    # ``None`` means the provider never reported usage; it is not zero.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    # Subset of ``output_tokens`` (OpenAI/NVIDIA semantics). Never add the two.
+    reasoning_tokens: int | None = None
+    # Requests that may have consumed tokens without reporting them.
+    usage_unreported_count: int = 0
     retry_count: int = 0
     validation_failures: int = 0
     latency_ms: int = 0
@@ -550,6 +827,36 @@ class ProviderTelemetry:
     response_model: str | None = None
     endpoint_host: str | None = None
     rate_limit_headers: dict[str, str] = field(default_factory=dict)
+    validation_error_fields: list[str] = field(default_factory=list)
+
+    def record_usage(self, usage: Any) -> None:
+        parsed = parse_provider_usage(usage)
+        if parsed["input_tokens"] is None or parsed["output_tokens"] is None:
+            self.usage_unreported_count += 1
+        for name, value in parsed.items():
+            if value is not None:
+                setattr(self, name, (getattr(self, name) or 0) + value)
+
+
+def parse_provider_usage(usage: Any) -> dict[str, int | None]:
+    """Read OpenAI-compatible usage, keeping anything unreported as ``None``."""
+
+    source = usage if isinstance(usage, dict) else {}
+
+    def count(container: Any, *names: str) -> int | None:
+        for name in names:
+            value = container.get(name) if isinstance(container, dict) else None
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                return value
+        return None
+
+    details = source.get("completion_tokens_details") or source.get("output_tokens_details")
+    reasoning = count(details, "reasoning_tokens")
+    return {
+        "input_tokens": count(source, "prompt_tokens", "input_tokens"),
+        "output_tokens": count(source, "completion_tokens", "output_tokens"),
+        "reasoning_tokens": reasoning if reasoning is not None else count(source, "reasoning_tokens"),
+    }
 
 
 class OpenAICompatibleProvider:
@@ -566,7 +873,7 @@ class OpenAICompatibleProvider:
             key_name = "NVIDIA_API_KEY" if is_nvidia else "GENIE_API_KEY"
             raise ProviderConfigurationError(f"{key_name} is not configured for the production provider.")
         self.settings = settings
-        self.model = settings.genie_model
+        self.model = settings.nvidia_model if is_nvidia and settings.nvidia_model else settings.genie_model
         self.api_key = api_key
         self.is_nvidia = is_nvidia
         self.telemetry = ProviderTelemetry()
@@ -589,6 +896,8 @@ class OpenAICompatibleProvider:
                 "dish_reference": nullable_string,
                 "restaurant_reference": nullable_string,
                 "cuisine": nullable_string,
+                "city": nullable_string,
+                "recommendation_count": nullable_integer,
                 "diet": {"type": ["string", "null"], "enum": ["veg", "jain", "eggetarian", "nonveg", None]},
                 "allergens": {"type": "array", "items": {"type": "string"}},
                 "budget": nullable_integer,
@@ -605,7 +914,7 @@ class OpenAICompatibleProvider:
                 "usual": {"type": "boolean"},
                 "browse_only": {"type": "boolean"},
             },
-            "required": ["operation", "quantity", "quantity_operation", "query", "dish_reference", "restaurant_reference", "cuisine", "diet", "allergens", "budget", "budget_inclusive", "max_eta_minutes", "min_spice", "max_spice", "spicy", "less_spicy", "explicit_constraint_revision", "soft_preferences", "unresolved_fields", "evidence", "usual", "browse_only"],
+            "required": ["operation", "quantity", "quantity_operation", "query", "dish_reference", "restaurant_reference", "cuisine", "city", "recommendation_count", "diet", "allergens", "budget", "budget_inclusive", "max_eta_minutes", "min_spice", "max_spice", "spicy", "less_spicy", "explicit_constraint_revision", "soft_preferences", "unresolved_fields", "evidence", "usual", "browse_only"],
         }
 
     async def extract(self, text: str, state: AgentState) -> dict[str, Any]:
@@ -615,6 +924,20 @@ class OpenAICompatibleProvider:
             {"role": "user", "content": text},
         ]
         schema = self._schema()
+        if self.is_nvidia:
+            # NVIDIA requests use json_object mode, which does not carry the
+            # schema, so the model must be told the exact contract in-prompt.
+            messages[0]["content"] += (
+                " Return exactly one JSON object using only the property names in this JSON Schema: "
+                + json.dumps(schema, separators=(",", ":"))
+                + " allergens is [] unless the user excludes an ingredient; its only permitted values are "
+                + ", ".join(sorted(ALLERGENS))
+                + ". budget is whole INR, max_eta_minutes is whole minutes, and spice levels are 0 to 5."
+                " Boolean fields must be true or false, never null."
+                " dish_reference is only the dish name as the user wrote it. Set cuisine and diet only when the"
+                " user states them. quantity is portions to buy; recommendation_count is how many suggestions"
+                " the user asked for. List unresolved_fields only for ambiguous references the user made."
+            )
         last_error: Exception | None = None
         stop_repair = False
         for repair_attempt in range(2):
@@ -645,9 +968,15 @@ class OpenAICompatibleProvider:
                             # Reasoning is parsed and discarded below.
                             request_body.pop("max_completion_tokens")
                             request_body.pop("reasoning_effort")
-                            request_body["max_tokens"] = 800
+                            # Qwen retains the prior bounded payload size.
+                            request_body["max_tokens"] = 2048 if not self.model.casefold().startswith("qwen/") else 800
                             request_body["response_format"] = {"type": "json_object"}
-                            request_body["chat_template_kwargs"] = {"enable_thinking": True}
+                            if self.model.casefold().startswith("qwen/"):
+                                request_body["chat_template_kwargs"] = {"enable_thinking": True}
+                            elif self.model.casefold().startswith("nvidia/nemotron"):
+                                # Nemotron can spend the whole completion budget
+                                # on reasoning and return no intent at all.
+                                request_body["chat_template_kwargs"] = {"enable_thinking": False}
                         else:
                             request_body["include_reasoning"] = False
                         response = await client.post(
@@ -690,9 +1019,7 @@ class OpenAICompatibleProvider:
                     response_model = body.get("model")
                     if isinstance(response_model, str) and response_model:
                         self.telemetry.response_model = response_model
-                    usage = body.get("usage", {})
-                    self.telemetry.input_tokens += int(usage.get("prompt_tokens", usage.get("input_tokens", 0)) or 0)
-                    self.telemetry.output_tokens += int(usage.get("completion_tokens", usage.get("output_tokens", 0)) or 0)
+                    self.telemetry.record_usage(body.get("usage"))
                     message = body["choices"][0]["message"]
                     content = message.get("content")
                     if not isinstance(content, str) or not content.strip():
@@ -711,7 +1038,7 @@ class OpenAICompatibleProvider:
                         parsed = json.loads(content[start : end + 1])
                     if not isinstance(parsed, dict):
                         raise ValueError("provider intent is not an object")
-                    return _normalize_intent(parsed, text).model_dump()
+                    return _normalize_intent(parsed, text, context=_user_context(state)).model_dump()
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                     last_error = exc
                     if not request_elapsed_recorded:
@@ -723,7 +1050,22 @@ class OpenAICompatibleProvider:
                         stop_repair = True
                     elif isinstance(exc, httpx.HTTPError):
                         self.telemetry.failure_code = "UPSTREAM_NETWORK_ERROR"
+                        self.telemetry.usage_unreported_count += 1
                         stop_repair = True
+                    elif isinstance(exc, json.JSONDecodeError):
+                        self.telemetry.failure_code = "INVALID_INTENT_JSON"
+                    elif isinstance(exc, ValidationError):
+                        self.telemetry.failure_code = "INVALID_INTENT_SCHEMA"
+                        self.telemetry.validation_error_fields = sorted(
+                            {
+                                ".".join(str(part) for part in error.get("loc", ()))
+                                for error in exc.errors()
+                            }
+                        )[:16]
+                    elif isinstance(exc, KeyError):
+                        self.telemetry.failure_code = "INVALID_PROVIDER_RESPONSE"
+                    elif isinstance(exc, ValueError):
+                        self.telemetry.failure_code = "INVALID_INTENT_PAYLOAD"
                     break
             if stop_repair:
                 break
@@ -738,11 +1080,14 @@ class OpenAICompatibleProvider:
             "retry_delays_ms": list(self.telemetry.retry_delays_ms),
             "input_tokens": self.telemetry.input_tokens,
             "output_tokens": self.telemetry.output_tokens,
+            "reasoning_tokens": self.telemetry.reasoning_tokens,
+            "usage_unreported_count": self.telemetry.usage_unreported_count,
             "latency_ms": self.telemetry.latency_ms,
             "failure_code": self.telemetry.failure_code or "PROVIDER_UNAVAILABLE",
             "response_model": self.telemetry.response_model,
             "endpoint_host": self.telemetry.endpoint_host,
             "rate_limit_headers": dict(self.telemetry.rate_limit_headers),
+            "validation_error_fields": list(self.telemetry.validation_error_fields),
         }
         raise ProviderFailure(
             "The configured language provider could not produce a valid intent.", telemetry=telemetry
@@ -948,6 +1293,7 @@ class GenieAgent:
                     await self.provider.extract(current["text"], current),
                     current["text"],
                     self.profile,
+                    context=_user_context(current),
                 ).model_dump()
             except ValueError as exc:
                 current["validation_failures"] = current.get("validation_failures", 0) + 1
@@ -998,6 +1344,15 @@ class GenieAgent:
             if unresolved_fields:
                 readable = ", ".join(field.replace("_", " ") for field in unresolved_fields)
                 current["result_text"] = f"Before I act, please clarify {readable}; I will not guess or change your cart."
+                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                return current
+            requested_city = intent.get("city")
+            if requested_city and requested_city != self.profile.get("city") and operation in {"search", "add", "clarify"}:
+                current["result_text"] = (
+                    f"Your delivery address is in {self.profile.get('city')}, so I can't offer dishes in "
+                    f"{requested_city}. Switch to a {requested_city} address first, or ask me to search "
+                    f"{self.profile.get('city')}."
+                )
                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                 return current
             has_request_reference = bool(
@@ -1126,7 +1481,11 @@ class GenieAgent:
 
                         constraints = dict(current.get("checkpoint", {}).get("active_constraints", {}))
                         if intent.get("diet") is not None:
-                            constraints["diet"] = intent["diet"]
+                            # A later turn may tighten, never relax, a diet already in force.
+                            constraints["diet"] = max(
+                                (diet for diet in (constraints.get("diet"), intent["diet"]) if diet in _DIET_STRICTNESS),
+                                key=_DIET_STRICTNESS.__getitem__,
+                            )
                         constraints["exclude_allergens"] = sorted(set(self.profile.get("allergens", []) + intent.get("allergens", []) + constraints.get("exclude_allergens", [])))
                         if intent.get("budget") is not None:
                             old_limit = constraints.get("max_total")
@@ -1134,7 +1493,24 @@ class GenieAgent:
                         if intent.get("max_eta_minutes") is not None:
                             constraints["max_eta_minutes"] = min(constraints.get("max_eta_minutes", intent["max_eta_minutes"]), intent["max_eta_minutes"])
                         if intent.get("spicy"):
-                            constraints["min_spice"] = max(constraints.get("min_spice", 0), 4)
+                            constraints["min_spice"] = max(constraints.get("min_spice") or 0, 4)
+                        if intent.get("max_spice") is not None and operation != "replace":
+                            old_spice = constraints.get("max_spice")
+                            constraints["max_spice"] = (
+                                intent["max_spice"] if old_spice is None else min(old_spice, intent["max_spice"])
+                            )
+                        if (
+                            operation not in {"budget_override", "constraint_revision", "remove"}
+                            and constraints.get("min_spice") is not None
+                            and constraints.get("max_spice") is not None
+                            and constraints["min_spice"] > constraints["max_spice"]
+                        ):
+                            current["result_text"] = (
+                                "That spice level conflicts with the one already set for this cart. "
+                                "Ask me to change the spice limit first; I will not guess which one you want."
+                            )
+                            add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                            return current
 
                         if operation in {"budget_override", "constraint_revision"}:
                             cart = await client.call(session, "view_cart", {})
@@ -1183,6 +1559,7 @@ class GenieAgent:
                             return current
 
                         if operation == "search":
+                            shown = min(intent.get("recommendation_count") or 5, 10)
                             if intent.get("dish_reference") or (intent.get("query") and not intent.get("cuisine") and not intent.get("restaurant_reference")):
                                 result = await client.call(
                                     session,
@@ -1191,7 +1568,7 @@ class GenieAgent:
                                 )
                                 names = [
                                     item.get("dish", item).get("name", item.get("id", "dish"))
-                                    for item in result.get("items", [])[:5]
+                                    for item in result.get("items", [])[:shown]
                                 ]
                                 current["result_text"] = (
                                     "Here are eligible dishes: " + ", ".join(names)
@@ -1203,7 +1580,7 @@ class GenieAgent:
                                     "assistant_recommendation",
                                     {
                                         "source": "agent_discovery",
-                                        "items": [item.get("dish", item) for item in result.get("items", [])[:5]],
+                                        "items": [item.get("dish", item) for item in result.get("items", [])[:shown]],
                                         "text": current["result_text"],
                                     },
                                 )
@@ -1213,7 +1590,7 @@ class GenieAgent:
                                     "search_restaurants",
                                     {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("restaurant_reference") or intent.get("query"), "open_only": True, "constraints": constraints},
                                 )
-                                names = [item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:5]]
+                                names = [item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:shown]]
                                 current["result_text"] = (
                                     "Here are eligible restaurants: " + ", ".join(names)
                                     if names
@@ -1228,7 +1605,7 @@ class GenieAgent:
                                     "assistant_recommendation",
                                     {
                                         "source": "agent_discovery",
-                                        "items": result.get("items", [])[:5],
+                                        "items": result.get("items", [])[:shown],
                                         "text": current["result_text"],
                                     },
                                 )
@@ -1408,6 +1785,7 @@ class GenieAgent:
                                     intent.get("dish_reference")
                                     or intent.get("query")
                                     or intent.get("restaurant_reference")
+                                    or (f"{intent['cuisine']} food" if intent.get("cuisine") else None)
                                     or "an option"
                                 )
                                 current["result_text"] = (
@@ -1489,6 +1867,10 @@ class GenieAgent:
                 "provider_usage": {
                     "input_tokens": current.get("input_tokens", 0),
                     "output_tokens": current.get("output_tokens", 0),
+                    "reasoning_tokens": getattr(getattr(self.provider, "telemetry", None), "reasoning_tokens", None),
+                    "usage_unreported_count": getattr(
+                        getattr(self.provider, "telemetry", None), "usage_unreported_count", 0
+                    ),
                     "retry_count": current.get("retry_count", 0),
                     "validation_failures": current.get("validation_failures", 0),
                     "latency_ms": current.get("latency_ms", 0),
@@ -1499,6 +1881,9 @@ class GenieAgent:
                     "response_model": getattr(getattr(self.provider, "telemetry", None), "response_model", None),
                     "endpoint_host": getattr(getattr(self.provider, "telemetry", None), "endpoint_host", None),
                     "rate_limit_headers": dict(getattr(getattr(self.provider, "telemetry", None), "rate_limit_headers", {})),
+                    "validation_error_fields": list(
+                        getattr(getattr(self.provider, "telemetry", None), "validation_error_fields", [])
+                    ),
                 },
             }
             current["events"].append(

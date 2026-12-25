@@ -49,6 +49,13 @@ outage is never relabeled as an agent success. Candidate rows returned by search
 tools are transport evidence only. Recommendation evidence comes from first-party
 assistant recommendation, preview or cart-mutation events.
 
+A live run uses `NVIDIA_API_KEY` and `NVIDIA_MODEL` when `GENIE_API_BASE_URL` is
+the NVIDIA Build host, and `GENIE_API_KEY` otherwise. Missing rate-limit headers
+mean quota is *unobservable*, not unlimited. A full live run (`--all`) therefore
+requires `EVAL_PROVIDER_RPM_LIMIT` and `EVAL_PROVIDER_QUOTA_SOURCE`, which state
+the account's limit and where it was read; the runner paces requests below it
+and records both in the manifest as declared, not observed.
+
 Provider scheduling is quota-aware. Set `EVAL_PROVIDER_DAILY_REQUEST_LIMIT` and
 `EVAL_PROVIDER_DAILY_TOKEN_LIMIT` when a provider schedule is known; set
 `EVAL_PROVIDER_MAX_RETRIES` and `EVAL_PROVIDER_MAX_SLEEP_SECONDS` to bound retry
