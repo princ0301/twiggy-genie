@@ -73,5 +73,8 @@ Sanitized machine-readable evidence: [`artifacts/p6-c4a-preflight-evidence.json`
 Previous security evidence remains preserved at
 [`artifacts/p6-c3.1-security-qualification-evidence.json`](../artifacts/p6-c3.1-security-qualification-evidence.json).
 
-Implementation commit and hosted CI URL will be appended after push; this phase
-stops before merge and before the all-40 benchmark.
+Implementation commit: `2af1882911690ba3217fc05ff67437660cda98d1`.
+
+Hosted CI: [run 51744113795](https://github.com/princ0301/twiggy-genie/actions/runs/51744113795) — **success** (frontend, backend, restricted-role checks, evaluator/calibration smoke and Playwright browser acceptance).
+
+This phase stops before merge and before the all-40 benchmark.
