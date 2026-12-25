@@ -1002,6 +1002,8 @@ def _parse_quantity(text: str) -> tuple[str | None, int | None]:
         find(rf"\b(?:for|x)\s*(?:the\s+)?{_QUANTITY}")
         or find(rf"\b(?:order|get|add|want|need|bring|send|give)\s+(?:me\s+|us\s+)?{_QUANTITY}(?<!\bone)")
         or find(r"\b(?:order|get|add)\s+(?:me\s+|us\s+)?(one|1)\b")
+        or find(rf"\b(?:let's|i'll|we'll|you)\s+(?:do|have|take)\s+(?:me\s+|us\s+)?{_QUANTITY}(?<!\bone)")
+        or find(rf"\b{_QUANTITY}\s+of\s+(?:those|these|them|that|it)\b")
         or find(rf"^\W*{_QUANTITY}\s+(?!(?:more|additional|extra|things?|times?|of\s+(?:us|them)|people|friends)\b)[^\W\d]")
     )
     return None, _amount(plain.group(1)) if plain else None
@@ -1574,8 +1576,12 @@ def _pending_request(
     if operation not in _ORDER_OPERATIONS:
         # "Two, please" asks for food without saying which. The same words with a dish
         # in them would be an order, so the dish alone completes it.
-        ordered = intent.get("quantity") is not None or _ORDER_VERB.search(text.replace("\u2019", "'"))
-        operation = "add" if ordered and _is_portioned_order(text) else "search"
+        # "Could you do three" is asking for three, not asking a question.
+        words = re.sub(
+            r"\b(?:(?:can|could|would|will)\s+you|i'll|we'll|let's)\s+do\b", "get", text.replace("\u2019", "'"), flags=re.IGNORECASE
+        )
+        ordered = intent.get("quantity") is not None or _ORDER_VERB.search(words)
+        operation = "add" if ordered and _is_portioned_order(words) else "search"
     kept = {name: intent.get(name) for name in _PENDING_FIELDS}
     if forget_dish:
         kept["dish_reference"] = None
@@ -2617,6 +2623,8 @@ class GenieAgent:
                     f"I cannot add that: {policy_conflict}. I can search verified safe alternatives if you want, "
                     "but I will not add a substitute without your agreement."
                 )
+                # The refused dish is gone, but "three" still holds for the one named next.
+                remember(current, forget_dish=True)
                 add_event(
                     current,
                     "assistant_recommendation",
@@ -2787,6 +2795,9 @@ class GenieAgent:
                                 current["text"].casefold(),
                             )
                         )
+                        if resumed and not resumed.get("may_add") and operation == "set_quantity":
+                            # Not every question looks at the cart before it is asked.
+                            resumed["may_add"] = not (await client.call(session, "view_cart", {})).get("items")
                         if resumed.get("may_add") and operation in {"add", "set_quantity"}:
                             # The dish was asked for because the cart had nothing to change.
                             # If it still has no such line, the answer is a new dish.
@@ -3275,6 +3286,7 @@ class GenieAgent:
                                     f"I did not add that dish: {catalogue_conflict}. "
                                     "I can search verified alternatives if you want."
                                 )
+                                remember(current, forget_dish=True)
                                 add_event(
                                     current,
                                     "assistant_recommendation",
@@ -3298,6 +3310,7 @@ class GenieAgent:
                                     f"I did not add {requested}: {reason}. I can search verified alternatives, "
                                     "but I will not silently substitute one."
                                 )
+                                remember(current, forget_dish=exc.code in {"ALLERGEN_BLOCKED", "DIET_BLOCKED"})
                                 add_event(
                                     current,
                                     "assistant_recommendation",

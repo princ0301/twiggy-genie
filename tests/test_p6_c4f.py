@@ -73,7 +73,10 @@ class _Shop(_Session):
 
 
 class Chat:
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, cart: dict[str, int] | None = None) -> None:
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, cart: dict[str, int] | None = None, allergens: list[str] | None = None
+    ) -> None:
+        self.allergens = allergens or []
         _Shop.cart, _Shop.calls = dict(cart or {}), []
         monkeypatch.setattr("backend.genie_agent.streamable_http_client", lambda *_a, **_k: _Stream())
         monkeypatch.setattr("backend.genie_agent.ClientSession", _Shop)
@@ -85,7 +88,7 @@ class Chat:
         agent = GenieAgent(
             Settings(app_env="test", genie_provider="deterministic"),
             token="t",
-            profile={"user_id": "u", "diet": "nonveg", "allergens": [], "city": "Pune"},
+            profile={"user_id": "u", "diet": "nonveg", "allergens": self.allergens, "city": "Pune"},
             checkpoint=self.checkpoint,
             emit=lambda *_: None,
         )
@@ -403,3 +406,38 @@ def test_unclear_allergies_are_still_a_doubt(chat: Chat, words: str, plain: bool
     chat.say("make it three", "set_quantity")
     reply = chat.say(words, "clarify", unresolved_fields=["allergens"])
     assert ("Which ingredients must I avoid?" in reply) is not plain
+
+
+@pytest.mark.parametrize(
+    "first", ["could you do three of those", "I'll have three of them", "let's do three", "three of those please"]
+)
+@pytest.mark.parametrize("operation", ["clarify", "add", "search"])
+def test_three_of_those_is_a_count(chat: Chat, first: str, operation: str) -> None:
+    assert "?" in chat.say(first, operation)
+    chat.say("Dabeli (Large)", "search")
+    assert chat.cart == {"Dabeli (Large)": 3}
+
+
+def test_a_refused_dish_does_not_lose_the_quantity(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = Chat(monkeypatch, allergens=["soy"])
+    chat.say("make it three", "set_quantity")
+    assert "I cannot add that" in chat.say("soy noodles", "add", query="soy noodles")
+    assert chat.cart == {}
+    chat.say("Dabeli (Large) then", "add")
+    assert chat.cart == {"Dabeli (Large)": 3}
+
+
+@pytest.mark.parametrize("field", ["dish_reference", "query", "diet"])
+def test_whichever_question_was_asked_an_empty_cart_takes_the_new_dish(chat: Chat, field: str) -> None:
+    chat.say("make it two, I don't want to spend more than 600", "set_quantity", unresolved_fields=[field])
+    chat.say("vegetarian, Dabeli (Large)" if field == "diet" else "Dabeli (Large)", "add")
+    assert chat.cart == {"Dabeli (Large)": 2}
+    assert _Shop.calls[-1][1]["constraints"]["max_total"] == 600
+
+
+def test_a_cart_with_other_dishes_is_still_not_guessed_at(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = Chat(monkeypatch, {"D4": 1})
+    question = chat.say("make it two, maybe vegetarian", "set_quantity", unresolved_fields=["diet"])
+    assert "particular diet" in question
+    assert "couldn't find Dabeli (Large) in your cart" in chat.say("vegetarian, Dabeli (Large)", "add")
+    assert chat.cart == {"Jeera Rice": 1}
