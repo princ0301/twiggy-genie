@@ -406,3 +406,96 @@ def test_an_unavailable_version_is_never_replaced_silently(
     assert f"I couldn't find {name}" in result["result_text"]
     assert "Dabeli, Dabeli (Combo)" in result["result_text"] and "I have not changed your cart" in result["result_text"]
     assert "add_to_cart" not in _names(calls)
+
+
+# -- questions the profile or the request already answers ---------------------
+
+VEG = {"diet": "veg", "allergens": [], "city": "Bengaluru"}
+ANYTHING = {"diet": "nonveg", "allergens": [], "city": "Pune"}
+
+
+def doubts(text: str, *fields: str, profile: dict[str, Any] = VEG, context: str = "", **provider: Any) -> list[str]:
+    value = {"operation": "clarify", "unresolved_fields": list(fields), **provider}
+    return _normalize_intent(value, text, profile, context=context).unresolved_fields
+
+
+@pytest.mark.parametrize(
+    ("text", "field"),
+    [
+        ("get me something hot below 280 that comes in 25 minutes", "city"),
+        ("order a dosa in half an hour", "city"),
+        ("order a dosa in the next forty minutes", "city"),
+        ("order idli, at most 200", "city"),
+        ("is there a good dosa", "city"),
+        ("get me something hot below 280", "cuisine"),
+        ("order anything without soy", "cuisine"),
+        ("get me a dosa within 25 minutes", "max_eta_minutes"),
+        ("I meant Masala Dosa (Regular)", "diet"),
+        ("order a veg thali", "diet"),
+        ("order something, I'm vegetarian", "diet"),
+    ],
+)
+def test_known_answers_are_not_asked_for_again(text: str, field: str) -> None:
+    assert doubts(text, field) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "field", "profile", "context"),
+    [
+        ("order a dosa for my sister in Mysore", "city", VEG, ""),
+        ("order a dosa, deliver it to my office there", "city", VEG, ""),
+        ("find a dosa in my hometown", "city", VEG, ""),
+        ("something yummy", "cuisine", VEG, ""),
+        ("some other type of cuisine below 300", "cuisine", VEG, ""),
+        ("order a curry, no meat please", "diet", ANYTHING, ""),
+        ("order a veg thali", "diet", ANYTHING, ""),
+        ("vegetarian, or maybe jain", "diet", VEG, ""),
+        ("mostly vegetarian", "diet", ANYTHING, ""),
+        ("I meant the thali", "diet", ANYTHING, "my guest is vegetarian"),
+        ("I meant the thali", "diet", VEG, "my guest is jain"),
+        ("I meant the thali", "diet", {"allergens": [], "city": "Pune"}, ""),
+        # Doubt about an allergen always reaches the user.
+        ("I meant Masala Dosa (Regular)", "allergens", VEG, ""),
+        ("order something without that thing I react to, below 280", "allergens", VEG, ""),
+    ],
+)
+def test_real_doubts_are_still_asked(text: str, field: str, profile: dict[str, Any], context: str) -> None:
+    assert doubts(text, field, profile=profile, context=context) == [field]
+
+
+@pytest.mark.parametrize("words", ["comes", "gets here", "reaches me", "is ready", "takes no longer than", "can come"])
+def test_delivery_wording_is_not_a_dish(words: str) -> None:
+    text = f"I'm vegetarian, get me something spicy below 320 that {words} in 45 minutes, no soy"
+    intent = normalize(text, "add")
+    assert (intent["operation"], intent["dish_reference"], intent["allergens"]) == ("add", None, ["soy"])
+    assert normalize(f"order a masala dosa that {words} in 45 minutes", "add")["dish_reference"] == "masala dosa"
+
+
+@pytest.mark.parametrize(
+    ("text", "operation"),
+    [
+        ("I'm vegetarian, get me something spicy below 320", "add"),
+        ("I am jain. Please order a thali", "add"),
+        ("I'm allergic to soy, so get me a curry", "add"),
+        ("we\u2019re hungry and order a biryani", "add"),
+        ("I'm vegetarian, show me something spicy", "search"),
+        ("I'm vegetarian, something spicy below 320", "search"),
+        ("I'm vegetarian, can you suggest a curry I could order", "search"),
+        ("I'm not sure, get me a curry if it is below 200", "search"),
+        ("I'm only looking, my sister said get me a curry", "search"),
+    ],
+)
+def test_a_reason_before_an_order_does_not_hide_it(text: str, operation: str) -> None:
+    assert normalize(text, "search")["operation"] == operation
+
+
+def test_an_allergen_doubt_survives_next_to_answered_ones() -> None:
+    assert doubts("order something hot below 280", "allergens", "city", "cuisine", "diet") == ["allergens"]
+
+
+def test_a_clear_order_is_acted_on_despite_needless_doubts(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = {"operation": "clarify", "unresolved_fields": ["cuisine", "city", "diet", "max_eta_minutes"]}
+    reply, calls = _turn(monkeypatch, "order something spicy below 280 that comes in 25 minutes", provider)
+    assert "add_to_cart" in _names(calls) and "?" not in reply
+    search = next(arguments for name, arguments in calls if name == "search_dishes")["filters"]["constraints"]
+    assert (search["max_total"], search["max_eta_minutes"], search["min_spice"]) == (279, 25, 4)

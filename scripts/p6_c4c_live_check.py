@@ -196,9 +196,29 @@ async def missing_version(b: Browser) -> None:
     )
 
 
+async def constrained_order(b: Browser) -> None:
+    await b.say("I'm vegetarian, get me something spicy below 320 that comes in 45 minutes, no soy")
+    lines = await b.cart()
+    b.expect(
+        len(lines) == 1 and lines[0][1] == 1 and b.fits(lines[0][0], veg=True, avoid="soy", below=320)
+        and b.catalogue[lines[0][0]]["spice_level"] >= 4,
+        f"cart holds {lines}: {b.reply[:160]!r}",
+    )  # fmt: skip
+
+
+async def named_after_question(b: Browser) -> None:
+    await b.say("make that three")
+    b.expect("?" in b.reply and await b.cart() == [], f"did not ask: {b.reply[:160]!r}")
+    await b.say("I meant Masala Dosa (Regular)")
+    await b.say("please make it three of those")
+    lines = [(b.catalogue[dish_id]["name"], quantity) for dish_id, quantity in await b.cart()]
+    b.expect(lines == [("Masala Dosa (Regular)", 3)], f"cart holds {lines}: {b.reply[:160]!r}")
+
+
 SCENARIOS = [
     jain_without_gluten, vegetarian_without_peanuts, desserts, missing_dish, vague_then_named, suggestions_only,
     approved_checkout, declined_checkout, exact_version, missing_version,
+    constrained_order, named_after_question,
 ]  # fmt: skip
 
 

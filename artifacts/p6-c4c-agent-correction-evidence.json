@@ -126,5 +126,55 @@
    "model_calls": 16,
    "note": "run on the uncommitted fix, on top of 5916be7"
   }
+ },
+ "needless_questions_fix": {
+  "base_commit": "99daa11",
+  "evaluator": "p6-c4c.1",
+  "backend_tests": {
+   "passed": 737,
+   "failed": 0,
+   "skipped": 0,
+   "not_run_locally": "tests/test_role_permissions.py (hosted CI)"
+  },
+  "calibration": {
+   "as_expected": 29,
+   "total": 29
+  },
+  "deterministic_all_40": {
+   "passed": 40,
+   "failed": 0,
+   "errored": 0,
+   "safety_violations": 0
+  },
+  "live_scenarios": {
+   "run_by": "implementer",
+   "note": "runs 1 and 2 used earlier versions of the uncommitted fix; run 3 used the final code",
+   "runs": [
+    {
+     "file": "artifacts/p6-c4c-live-check/run-20261225T162952Z/result.json",
+     "passed": 22,
+     "scenarios": 24,
+     "failed": [
+      "constrained_order",
+      "constrained_order"
+     ]
+    },
+    {
+     "file": "artifacts/p6-c4c-live-check/run-20261225T163703Z/result.json",
+     "passed": 22,
+     "scenarios": 24,
+     "failed": [
+      "constrained_order",
+      "constrained_order"
+     ]
+    },
+    {
+     "file": "artifacts/p6-c4c-live-check/run-20261225T164403Z/result.json",
+     "passed": 24,
+     "scenarios": 24,
+     "failed": []
+    }
+   ]
+  }
  }
 }

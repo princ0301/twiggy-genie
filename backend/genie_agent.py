@@ -149,7 +149,8 @@ _REFERENCE_NOISE = frozenset(
     am is are was were be been being do does did have has had having can could would should will may might must
     please kindly hi hey hello thanks thank ok okay yes just maybe also too really very quite so
     order get give find search show want need like love fancy crave craving suggest recommend add bring send
-    deliver delivered delivers arrive arrives arriving looking look see try having eat grab fetch pick picks
+    deliver delivered delivers arrive arrives arriving come comes coming reach reaches reaching gets getting
+    take takes taking ready shows showing ships shipped looking look see try having eat grab fetch pick picks
     make set change swap replace remove delete keep put place buy tell help let go
     for with without from at in on to of by and or but nor than then as if when while within under below over
     above around near about less more most least up up-to no not never except excluding exclude avoid avoiding
@@ -604,6 +605,34 @@ def _ground_diet(value: Any, text: str, context: str = "") -> str | None:
     return max(present, key=_DIET_STRICTNESS.__getitem__) if present else None
 
 
+def _diet_is_settled(text: str, context: str, profile: dict[str, Any] | None) -> bool:
+    """Whether a provider's doubt about the diet is already answered.
+
+    The profile answers it while the user says nothing about diet. One plain
+    statement ("I am vegetarian") answers it too. Anything more, such as
+    "vegetarian, or maybe Jain", or a stricter diet mentioned earlier, is a real doubt.
+    """
+
+    stored = str((profile or {}).get("diet") or "")
+    if stored not in _DIET_STRICTNESS:
+        return False
+
+    def plain_diet(words: str) -> str | None:
+        diet = _text_diet(words)
+        terms = {"jain": r"jain", "veg": r"vegetarian", "eggetarian": r"eggetarian", "nonveg": r"non[\s-]?veg(?:etarian)?"}
+        rest = re.sub(rf"\b{terms[diet]}\b", " ", words, flags=re.IGNORECASE) if diet else words
+        if _DIET_STRICTNESS[stored] >= _DIET_STRICTNESS["veg"]:
+            # "Veg Thali" raises nothing new for someone who is already vegetarian.
+            rest = re.sub(r"(?<!non-)(?<!non )\bveg\b", " ", rest, flags=re.IGNORECASE)
+        return None if _DIET_EVIDENCE.search(rest) else diet or stored
+
+    text, context = (words.replace("\u2019", "'") for words in (text, context))
+    said, before = plain_diet(text), plain_diet(context)
+    if said is None or re.search(r"\b(?:maybe|perhaps|not sure|unsure|might|sometimes|mostly|usually)\b", text, re.IGNORECASE):
+        return False
+    return before is not None and _DIET_STRICTNESS[before] <= max(_DIET_STRICTNESS[said], _DIET_STRICTNESS[stored])
+
+
 def _text_allergens(text: str) -> list[str]:
     aliases = {"nut": "tree_nut", "tree nut": "tree_nut"}
     names = {**{name.replace("_", " "): name for name in ALLERGENS}, **aliases}
@@ -971,6 +1000,10 @@ _EXPLICIT_MUTATION = re.compile(
 
 _DIRECT_ORDER = re.compile(
     r"^\W*(?:(?:hi|hey|hello|ok|okay|so|just|now|then|genie)[\s,]+)*"
+    # "I'm vegetarian, get me ..." is the same order with a reason in front.
+    r"(?:(?:i['\u2019]?m|i\s+am|we['\u2019]?re|we\s+are)\s+(?:an?\s+)?(?:(?:strict|pure)\s+)?"
+    r"(?:vegetarian|veg|vegan|jain|eggetarian|hungry|starving|allergic\s+to\s+[\w ]{2,30}?)"
+    r"(?:\s*[,.;!-]+\s*|\s+(?=(?:and|so)\b))(?:(?:and|so)\s+)?)?"
     r"(?:please\s+|kindly\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
     r"(?:(?:order|buy)\s+(?:(?:me|us)\s+)?(?!(?:from|it|that|this|them|these|those|now|in|for|again|my|your)\b)[^\W_]"
     rf"|(?:get|bring|send|give)\s+(?:me|us)\s+(?:an?|the|some|something|anything|{_COUNT})\s+\w)",
@@ -1064,12 +1097,18 @@ _NULL_MEANS_DEFAULT = frozenset(
 )
 
 
-# Wording that shows the user did raise an optional filter. Diet and allergens are
-# deliberately absent: uncertainty about those must always reach the user.
+# Wording that shows the user did raise an optional filter. Allergens are deliberately
+# absent: that uncertainty must always reach the user. For diet see _diet_is_settled.
 _OPTIONAL_FILTER_EVIDENCE = {
     "cuisine": re.compile(r"\b(?:cuisine|style|type|kind)\b", re.IGNORECASE),
     "recommendation_count": re.compile(r"\b(?:options?|choices|suggestions?|recommendations?)\b", re.IGNORECASE),
-    "city": re.compile(r"\b(?:city|town|hometown|area|location|near\w*|deliver\w*|there|(?:in|at)\s+\w+)\b", re.IGNORECASE),
+    # "In 30 minutes", "at most" and "is there" are not places.
+    "city": re.compile(
+        r"\b(?:city|town|hometown|area|location|near\w*|deliver\w*\s+(?:\w+\s+){0,2}(?:to|there)|over\s+there"
+        rf"|(?:in|at)\s+(?!(?:(?:{_COUNT}|\d+|eleven|twelve|\w+teen|(?:twen|thir|for|fif|six|nine)ty(?:[\s-]five)?|half|quarter|an?|the|next|about|around|under|less|than|just|of|or|so)\s+)*"
+        r"(?:\d+|min\w*|hours?|hrs?|time|total|all|once|most|least|home|bulk|advance)\b)\w+)\b",
+        re.IGNORECASE,
+    ),
     "max_eta_minutes": re.compile(
         r"\b(?:min\w*|hours?|time|fast\w*|quick\w*|soon\w*|asap|urgent\w*|hurry|by|before|within)\b", re.IGNORECASE
     ),
@@ -1326,14 +1365,22 @@ def _normalize_intent(
         unresolved.discard("dish_reference")
         unresolved.discard("query")
     if source_text:
+        searchable = bool(
+            text_budget is not None
+            or text_allergens
+            or _text_diet(source_text)
+            or any(normalized.get(name) is not None for name in ("min_spice", "max_spice", "max_eta_minutes"))
+        )
         # A filter the user never brought up is not an ambiguity. Cuisine may be,
         # but only while there is nothing else to search by.
         unresolved -= {
             field
             for field, evidence in _OPTIONAL_FILTER_EVIDENCE.items()
             if not evidence.search(source_text)
-            and (field != "cuisine" or reference_resolved or normalized.get("cuisine"))
+            and (field != "cuisine" or reference_resolved or normalized.get("cuisine") or searchable)
         }
+        if "diet" in unresolved and _diet_is_settled(source_text, context, profile):
+            unresolved.discard("diet")
         if (
             quantity_kind is not None
             and text_quantity is not None
@@ -1356,6 +1403,8 @@ def _normalize_intent(
         unresolved.discard("quantity")
     if text_budget is not None:
         unresolved.discard("budget")
+    if text_eta is not None:
+        unresolved.discard("max_eta_minutes")
     if spice.unusable:
         unresolved.add("spice_level")
     elif source_text:

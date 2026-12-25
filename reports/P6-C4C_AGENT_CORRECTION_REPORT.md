@@ -94,6 +94,34 @@ If the user names no version ("a dabeli"), the agent may still choose one, and i
 
 The owner's accepted live run was made before this fix. Looking up a doubtful spelling adds catalogue searches to a turn, which count towards its 12-call limit. The live turns used at most six calls.
 
+## Follow-up fix: needless questions
+
+**Defect 12.** The [P6-C4D live benchmark](P6-C4D_LIVE_BENCHMARK_REPORT.md) failed cases 1 and 25 because the agent asked for the city, cuisine or diet when it already knew enough. The owner approved the fix.
+
+| Doubt raised by the model | Behaviour now |
+|---|---|
+| City | The profile's city is used unless the user mentions a place. "In 30 minutes" is no longer read as one: [genie_agent.py:1105](../backend/genie_agent.py#L1105) |
+| Diet | The profile's diet is used unless the user's own words, now or earlier, leave it in doubt: [genie_agent.py:608](../backend/genie_agent.py#L608) |
+| Cuisine | Not asked when a budget, spice level, delivery time, diet or exclusion already narrows the search |
+| Delivery time | Not asked when the user stated one |
+| **Allergens** | **Unchanged: every doubt still reaches the user** |
+
+**Two more defects were found by the live check:**
+
+- **"Comes" was read as a dish** in "that comes in 45 minutes". Common delivery wording is now excluded.
+- **"I'm vegetarian, get me ..." was only treated as a search.** A short statement of diet, allergy or hunger may now come before an order: [genie_agent.py:1001](../backend/genie_agent.py#L1001). This rule allows cart changes, so other lead-ins still only show dishes. Checkout approval is unchanged.
+
+**Results with this fix**
+
+| Check | Result |
+|---|---|
+| Backend and PostgreSQL tests | 737 passed, 0 skipped (43 new) |
+| Evaluator calibration (`p6-c4c.1`) | 29 of 29 |
+| Deterministic all-40 (`p6-c4c.1`) | 40 passed, 0 safety violations |
+| Live scenarios, 12 per round, two rounds per run, by the implementer | 22 of 24, then 22 of 24, then **24 of 24** after the two extra fixes |
+
+The four live failures were all the new scenario "I'm vegetarian, get me something spicy ...", and all three runs are kept. The all-40 live benchmark was not repeated, so its result stays at 38 of 40.
+
 ## Limits
 
 - The live scenario checks repeat 8 fixed scenarios and do not measure general accuracy.

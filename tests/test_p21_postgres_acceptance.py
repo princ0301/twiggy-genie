@@ -1864,3 +1864,23 @@ def test_c4c_postgres_the_exact_dish_version_is_ordered_or_the_agent_asks(
     assert owner.lines() == [("Medu Vada (Large)", 1)]
     owner.turn("remove Medu Vada (Large)", operation="remove", query="Medu Vada (Large)")
     assert owner.lines() == []
+
+
+def test_c4c_postgres_needless_doubts_do_not_stop_an_order_but_allergen_doubts_do(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    provider = _MisreadingProvider(monkeypatch)
+    words = "get me something without soy below 700 that comes in 90 minutes"
+    known = ["cuisine", "city", "max_eta_minutes", "diet"]
+
+    owner = _GenieBrowser(client, provider)
+    owner.turn(words, operation="clarify", unresolved_fields=known)
+    assert [quantity for _, quantity in owner.lines()] == [1]
+    assert "approval_required" in owner.turn("checkout", **_CONFUSED_CHECKOUT)
+    assert owner.orders() == []
+
+    cautious = _GenieBrowser(client, provider)
+    reply = cautious.turn(words, operation="clarify", unresolved_fields=[*known, "allergens"])
+    assert "Which ingredients must I avoid?" in reply and cautious.lines() == []
