@@ -78,6 +78,7 @@ class Chat:
         monkeypatch.setattr("backend.genie_agent.ClientSession", _Shop)
         self.checkpoint: dict[str, Any] = {}
         self.model_calls = 0
+        self.said: list[str] = []
 
     def say(self, text: str, operation: str = "clarify", **intent: Any) -> str:
         agent = GenieAgent(
@@ -88,12 +89,15 @@ class Chat:
             emit=lambda *_: None,
         )
 
+        history = [{"role": "user", "content": words} for words in self.said]
+        self.said.append(text)
+
         async def extract(_text: str, _state: Any) -> dict[str, Any]:
             self.model_calls += 1
             return {"operation": operation, **intent}
 
         agent.provider.extract = extract  # type: ignore[method-assign]
-        result = asyncio.run(agent.run(thread_id="t", turn_sequence=1, text=text, request_id="r", history=[]))
+        result = asyncio.run(agent.run(thread_id="t", turn_sequence=1, text=text, request_id="r", history=history))
         self.checkpoint = result["checkpoint"]
         return str(result["result_text"])
 
@@ -368,3 +372,11 @@ def test_other_ways_to_state_a_limit() -> None:
 )  # fmt: skip
 def test_counts_above_ten_in_words(words: str, expected: int | None) -> None:
     assert _parse_quantity(words)[1] == expected
+
+
+def test_a_count_from_a_finished_request_is_not_reused(chat: Chat) -> None:
+    chat.say("order three jeera rice", "add", query="jeera rice")
+    assert "How many Jeera Rice" in chat.say("change the quantity of my jeera rice", "set_quantity", quantity=3)
+    chat.say("never mind")
+    chat.say("order a Dabeli (Large)", "add", query="Dabeli (Large)", quantity=3)
+    assert chat.cart == {"Jeera Rice": 3, "Dabeli (Large)": 1}

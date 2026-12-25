@@ -1299,7 +1299,9 @@ def _normalize_intent(
         normalized["recommendation_count"] = recommendation_count
         if text_quantity is not None:
             normalized["quantity"] = text_quantity
-        elif not _grounded_quantity(normalized.get("quantity"), f"{context} . {spice.remaining}") or (
+        # Only this message counts. A number from an earlier one belongs to a request that is
+        # either finished or kept open by _resume_request, which supplies it itself.
+        elif not _grounded_quantity(normalized.get("quantity"), spice.remaining) or (
             recommendation_count is not None and normalized.get("quantity") == recommendation_count
         ):
             # An unstated count is the default portion, not a user choice.
