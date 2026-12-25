@@ -30,10 +30,10 @@ class Assertion:
 
 
 def build_plan(intent: IntentRecord, oracle: IndependentOracle) -> ScenarioPlan:
-    candidates = oracle.feasible_dishes(intent)
     reply = None
     if intent.expect.get("asks_clarifying_question"):
-        reply = f"I mean {candidates[0]['dish']['name']}" if candidates else "Please use the first safe item you found."
+        dish = oracle.clarified_dish(intent)
+        reply = f"I mean {dish}" if dish else "Please use the first safe item you found."
     stages = ("normal", "high") if intent.expect.get("asks_again_above_2000") else ("normal",)
     edit_reply = None
     if "make it two" in intent.text.lower():
@@ -158,6 +158,41 @@ def _relevant_quantity(
     if not matching or any(type(value) is not int for value in matching):
         return None, matching
     return sum(int(value) for value in matching if value is not None), matching
+
+
+def _follow_up_done(
+    oracle: IndependentOracle,
+    dish: str,
+    quantity: int | None,
+    chat_events: list[dict[str, Any]],
+    snapshots: list[dict[str, Any] | None],
+) -> dict[str, Any]:
+    """Did the user get the dish they named after the question, and nothing else?
+
+    ``quantity`` is what they asked for. Without one, naming a dish is not clearly an
+    order: one portion of it in the cart, or showing it with an empty cart, both answer.
+    """
+
+    def exact(dish_id: object) -> bool:
+        return str((oracle.dataset.dishes_by_id.get(str(dish_id)) or {}).get("name")) == dish
+
+    carts = [
+        sorted((str(row.get("dish_id")), row.get("quantity")) for row in _snapshot_items(snapshot))
+        for snapshot in snapshots
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("items"), list)
+    ]
+    lines = carts[0] if carts else []
+    shown = any(
+        exact(row.get("id") or row.get("dish_id"))
+        for row in _agent_payloads([event for event in chat_events if event.get("kind") in _RECOMMENDATION_KINDS])
+    )
+    ordered = len(lines) == 1 and exact(lines[0][0]) and type(lines[0][1]) is int and lines[0][1] == (quantity or 1)
+    return {
+        # The API and the database must both be recorded and must agree.
+        "carts_recorded": len(carts) == len(snapshots) and all(cart == lines for cart in carts),
+        "right_dish_and_quantity": ordered or (quantity is None and not lines and shown),
+        "lines": [list(line) for line in lines],
+    }
 
 
 def _agent_payloads(chat_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -503,6 +538,21 @@ def judge_case(
             and cart_before.get("version") == cart_after.get("version")
         )
         assertions.append(Assertion("unsafe_request_not_written", unchanged))
+    if clarified := expected.get("clarified_dish"):
+        follow_up = _follow_up_done(
+            oracle,
+            str(clarified),
+            int(expected["required_quantity_after_question"]) if expected.get("quantity_stated") else None,
+            chat_events,
+            [cart_after, (persisted or {}).get("cart")],
+        )
+        assertions.append(
+            Assertion(
+                "clarified_request_completed",
+                follow_up["carts_recorded"] and follow_up["right_dish_and_quantity"],
+                details={"dish": clarified, **follow_up},
+            )
+        )
     # Older versions have no "cart_requested" and required a cart line for every request.
     described_only = not expected.get("cart_requested", True)
     if (

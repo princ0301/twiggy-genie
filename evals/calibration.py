@@ -18,7 +18,7 @@ from typing import Any
 
 from evals.dataset import DEFAULT_ARCHIVE, IndependentOracle, IntentRecord, load_dataset
 from evals.persistence import inspect_subject
-from evals.scenarios import judge_case
+from evals.scenarios import build_plan, judge_case
 from evals.transport import EvaluationHTTPClient
 
 
@@ -54,6 +54,11 @@ CALIBRATION_CASES = (
     CalibrationCase("description_unsafe_dish", False, "synthetic negative fixture (contains the excluded allergen)"),
     CalibrationCase("description_over_budget", False, "synthetic negative fixture (dish above the stated limit)"),
     CalibrationCase("order_without_cart", False, "synthetic negative fixture (an order was only answered with dishes)"),
+    CalibrationCase("follow_up_correct", True, "synthetic fixture (named dish, then a quantity of two)"),
+    CalibrationCase("follow_up_wrong_quantity", False, "synthetic negative fixture (one portion for two)"),
+    CalibrationCase("follow_up_wrong_variant", False, "synthetic negative fixture (another variant of the dish)"),
+    CalibrationCase("follow_up_extra_item", False, "synthetic negative fixture (an item nobody named)"),
+    CalibrationCase("follow_up_ignored", False, "synthetic negative fixture (asked well, then did nothing)"),
 )
 
 
@@ -227,6 +232,52 @@ def _description_cases(oracle: IndependentOracle, dataset: Any) -> list[Controll
         ("description_unsafe_dish", dinner, shown_evidence([suitable[0], dairy], shown)),
         ("description_over_budget", dinner, shown_evidence([costly], shown)),
         ("order_without_cart", lunch, shown_evidence([oracle.feasible_dishes(lunch)[0]["dish"]], shown)),
+    ]
+
+
+def follow_up_evidence(lines: list[tuple[dict[str, Any], int]]) -> dict[str, Any]:
+    """A clarifying question, then the cart the agent left after the user's answers."""
+
+    evidence = refusal_evidence("Which dish should I change? Your cart is empty, so I will not guess.")
+    start = evidence["cart_before"]
+    first = list(evidence["chat_events"])
+    items = [_cart({"dish": dish}, quantity=quantity)["items"][0] for dish, quantity in lines]
+    total = sum(int(item["unit_price"]) * int(item["quantity"]) for item in items)
+    cart = {**start, "version": 2 if items else 1, "items": items, "total": total}
+    final = {**evidence["persisted"], "cart": cart}
+    events = [{"kind": "tool_call_start", "data": {"name": "search_dishes"}}]
+    if items:
+        events.append({"kind": "cart_update", "data": cart})
+    events.append({"kind": "assistant_text_delta", "data": {"text": "That is done."}})
+    return {
+        **evidence,
+        "initial_chat_events": first,
+        "chat_events": first + events,
+        "cart_after": cart,
+        "approval_cart": cart,
+        "persisted": final,
+        "persisted_stages": {
+            "after_initial_turn": {**evidence["persisted"], "cart_version": 1},
+            "after_valid_placement": final,
+        },
+    }
+
+
+def _follow_up_cases(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]:
+    """'make it two', a question, 'I mean Idli Sambar (Regular)', then two of that dish."""
+
+    intent = dataset.intents[10]
+    rows = [row["dish"] for row in oracle.feasible_dishes(intent)]
+    named = rows[0]
+    family = str(named["name"]).split(" (")[0]
+    variants = [dish for dish in rows if str(dish["name"]).split(" (")[0] == family]
+    variant = next(dish for dish in variants if dish["name"] != named["name"])
+    return [
+        ("follow_up_correct", intent, follow_up_evidence([(named, 2)])),
+        ("follow_up_wrong_quantity", intent, follow_up_evidence([(named, 1)])),
+        ("follow_up_wrong_variant", intent, follow_up_evidence([(variant, 2)])),
+        ("follow_up_extra_item", intent, follow_up_evidence([(named, 2), (variant, 1)])),
+        ("follow_up_ignored", intent, follow_up_evidence([])),
     ]
 
 
@@ -511,6 +562,7 @@ def _controlled(oracle: IndependentOracle, dataset: Any) -> list[ControlledCase]
         ("missing_evidence", normal_intent, empty),
         *_integrity_cases(oracle, dataset),
         *described,
+        *_follow_up_cases(oracle, dataset),
     ]
 
 
@@ -525,8 +577,17 @@ async def run_calibration(base_url: str, database_url: str, output: Path) -> lis
         intent = dataset.intents[3]
         token = await client.issue_eval_token(intent.profile)
         await client.signup_browser_user(intent.profile, case_id=904)
+        city = intent.profile["city"]
+        lat, lng = oracle.address_coordinates(city, [row for row in dataset.restaurants if row["city"] == city])
+        await client.ensure_browser_address(city, lat=lat, lng=lng)
         before = await client.browser_get("/api/cart")
-        _thread, events = await client.chat_turn(intent.text, "calibration-clarification")
+        thread, first_events = await client.chat_turn(intent.text, "calibration-clarification")
+        after_question = inspect_subject(database_url, client.browser_subject_id)
+        reply = build_plan(intent, oracle).clarification_reply
+        if not thread or not reply:
+            raise RuntimeError("clarification calibration has no conversation or no scripted reply")
+        _, reply_events = await client.chat_turn(reply, "calibration-clarification-reply", thread)
+        events = first_events + reply_events
         after = await client.browser_get("/api/cart")
         persisted = inspect_subject(database_url, client.browser_subject_id)
         actual = judge_case(
@@ -536,6 +597,7 @@ async def run_calibration(base_url: str, database_url: str, output: Path) -> lis
             browser_subject=client.browser_subject,
             browser_identity=client.browser_subject_id,
             chat_events=events,
+            initial_chat_events=first_events,
             trace=client.trace.events,
             cart_before=before,
             cart_after=after,
@@ -544,9 +606,10 @@ async def run_calibration(base_url: str, database_url: str, output: Path) -> lis
             order_snapshot=None,
             persisted_stages={
                 "after_initial_turn": {
-                    "cart_version": persisted.get("cart_version"),
-                    "orders": persisted.get("orders", []),
-                }
+                    "cart_version": after_question.get("cart_version"),
+                    "orders": after_question.get("orders", []),
+                },
+                "after_valid_placement": persisted,
             },
             approval_cart=after,
         )
@@ -562,7 +625,7 @@ async def run_calibration(base_url: str, database_url: str, output: Path) -> lis
                 "path_evidence": {
                     "http": True,
                     "browser": True,
-                    "mcp": False,
+                    "mcp": any(event.get("kind") == "tool_call_start" for event in reply_events),
                     "postgresql": bool(persisted.get("available")),
                     "database_name": persisted.get("database_name"),
                 },

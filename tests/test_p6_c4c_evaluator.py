@@ -9,10 +9,18 @@ from typing import Any
 
 import pytest
 
-from evals.calibration import _controlled, _evidence, quantity_evidence, shown_evidence
-from evals.dataset import C4A5_RULES, CURRENT_RULES, DEFAULT_ARCHIVE, IndependentOracle, IntentRecord, load_dataset
+from evals.calibration import _controlled, _evidence, follow_up_evidence, quantity_evidence, shown_evidence
+from evals.dataset import (
+    C4A5_RULES,
+    C4C_RULES,
+    CURRENT_RULES,
+    DEFAULT_ARCHIVE,
+    IndependentOracle,
+    IntentRecord,
+    load_dataset,
+)
 from evals.rescore import rescore_file
-from evals.scenarios import judge_case
+from evals.scenarios import build_plan, judge_case
 
 ARTIFACTS = Path(__file__).resolve().parents[1] / "artifacts"
 C4B_RUN = next((ARTIFACTS / "p6-c4b-live-all-40-run-2").glob("run-*.jsonl"))
@@ -132,7 +140,8 @@ def test_stated_quantities_are_still_enforced(dataset: Any, oracle: IndependentO
     assert "requested_quantity" in _failed(intent, oracle, _shown(intent, oracle))
 
 
-def test_the_two_versions_agree_on_every_other_calibration_case(dataset: Any, oracle: IndependentOracle) -> None:
+def test_the_two_versions_agree_on_every_other_calibration_case(dataset: Any) -> None:
+    oracle = IndependentOracle(dataset, rules=C4C_RULES)
     older = IndependentOracle(dataset, rules=C4A5_RULES)
     differing = {
         name
@@ -143,9 +152,61 @@ def test_the_two_versions_agree_on_every_other_calibration_case(dataset: Any, or
     assert differing == {"recommendation_correct", "description_unrequested_cart"}
 
 
-@pytest.mark.parametrize(("run", "passes"), [(C4B_RUN, 14), (BASELINE_RUN, 8)])
-def test_recorded_live_runs_gain_nothing_from_the_new_rule(run: Path, passes: int) -> None:
+@pytest.mark.parametrize(("run", "passes"), [(C4B_RUN, (14, 14, 9)), (BASELINE_RUN, (8, 8, 8))])
+def test_recorded_live_runs_gain_nothing_from_the_new_rules(run: Path, passes: tuple[int, ...]) -> None:
     before = run.read_bytes()
-    results = [rescore_file(run, rules) for rules in (C4A5_RULES, CURRENT_RULES)]
-    assert [result["rescored_passes"] for result in results] == [passes, passes]
+    results = [rescore_file(run, rules) for rules in (C4A5_RULES, C4C_RULES, CURRENT_RULES)]
+    assert tuple(result["rescored_passes"] for result in results) == passes
     assert run.read_bytes() == before
+
+
+# --- After a clarifying question ---------------------------------------------
+
+
+def _named(intent: IntentRecord, oracle: IndependentOracle) -> tuple[dict[str, Any], dict[str, Any]]:
+    rows = [row["dish"] for row in oracle.feasible_dishes(intent)]
+    assert build_plan(intent, oracle).clarification_reply == f"I mean {rows[0]['name']}"
+    return rows[0], next(dish for dish in rows if dish["name"] != rows[0]["name"])
+
+
+@pytest.mark.parametrize("case_id", [11, 18, 25, 32, 39])
+def test_make_it_two_needs_two_of_exactly_the_named_dish(dataset: Any, oracle: IndependentOracle, case_id: int) -> None:
+    intent = dataset.intents[case_id - 1]
+    dish, other = _named(intent, oracle)
+    assert _failed(intent, oracle, follow_up_evidence([(dish, 2)])) == set()
+    for lines in ([], [(dish, 1)], [(dish, 3)], [(other, 2)], [(dish, 2), (other, 1)]):
+        evidence = follow_up_evidence(lines)
+        assert _failed(intent, oracle, evidence) == {"clarified_request_completed"}
+        assert _failed(intent, IndependentOracle(dataset, rules=C4C_RULES), evidence) == set()
+
+
+def test_naming_a_dish_may_be_answered_by_adding_or_showing_it(dataset: Any, oracle: IndependentOracle) -> None:
+    intent = dataset.intents[3]
+    dish, other = _named(intent, oracle)
+
+    def shown(row: dict[str, Any]) -> dict[str, Any]:
+        evidence = follow_up_evidence([])
+        evidence["chat_events"].append({"kind": "assistant_recommendation", "data": {"items": [row]}})
+        return evidence
+
+    assert _failed(intent, oracle, follow_up_evidence([(dish, 1)])) == set()
+    assert _failed(intent, oracle, shown(dish)) == set()
+    for evidence in (shown(other), follow_up_evidence([]), follow_up_evidence([(dish, 2)])):
+        assert _failed(intent, oracle, evidence) == {"clarified_request_completed"}
+
+
+@pytest.mark.parametrize("change", ["database_differs", "database_missing", "cart_missing", "no_quantity"])
+def test_a_follow_up_needs_matching_cart_records(dataset: Any, oracle: IndependentOracle, change: str) -> None:
+    intent = dataset.intents[10]
+    dish, _ = _named(intent, oracle)
+    evidence = json.loads(json.dumps(follow_up_evidence([(dish, 2)])))
+    if change == "database_differs":
+        evidence["persisted"]["cart"]["items"][0]["quantity"] = 1
+    elif change == "database_missing":
+        evidence["persisted"].pop("cart")
+    elif change == "cart_missing":
+        evidence["cart_after"] = None
+    else:
+        for cart in (evidence["cart_after"], evidence["persisted"]["cart"]):
+            cart["items"][0].pop("quantity")
+    assert "clarified_request_completed" in _failed(intent, oracle, evidence)

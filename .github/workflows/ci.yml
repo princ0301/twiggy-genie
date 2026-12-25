@@ -252,6 +252,8 @@ jobs:
               "stated_quantity_wrong_order", "stated_quantity_over_budget",
               "description_unrequested_cart", "description_false_apology", "description_unsafe_dish",
               "description_over_budget", "order_without_cart",
+              "follow_up_correct", "follow_up_wrong_quantity", "follow_up_wrong_variant",
+              "follow_up_extra_item", "follow_up_ignored",
           ]
           assert all(row["actual_pass"] == row["expected_pass"] for row in rows)
           assert any(row["actual_pass"] for row in rows)

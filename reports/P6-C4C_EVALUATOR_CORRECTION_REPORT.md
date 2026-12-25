@@ -1,46 +1,79 @@
-# P6-C4C: Evaluator Correction for Requests That Are Not Orders
+# P6-C4C: Evaluator Corrections
 
-**Verdict: the approved correction is in place as evaluator version `p6-c4c`.** The 12 cases that failed only because the cart was empty now pass, and no recorded live result gains anything from the change.
+**Verdict: both approved corrections are in place, and grading the follow-up turns exposed an agent defect that needs a decision.** The current evaluator version is `p6-c4c.1`.
+
+| Version | Correction |
+|---|---|
+| `p6-c4c` | A cart item is required only when the user ordered or gave a quantity |
+| `p6-c4c.1` | The turns after a clarifying question are graded, not just the question |
 
 The official results do not change: P6-C4B stays at 14 of 40 and P6-B2 at 4 of 40. Agent code was not changed, no live model was called for this work, and no all-40 live benchmark was run.
 
-## The correction
+## Decision needed: the agent swaps dish variants
 
-**Problem.** The evaluator required a cart item for every request it judged possible. "Jain food, gluten free" therefore failed when the agent showed suitable dishes and left the cart alone, and passed when the agent added a dish nobody had chosen.
+**The agent ignores the part of a dish name in brackets.** It can put a different dish in the cart without saying so:
 
-**A cart item is now required only if** one of these holds ([dataset.py:332](../evals/dataset.py#L332)):
+| Case | User named | Agent added |
+|---|---|---|
+| 11 | Idli Sambar (Regular), ₹286 | Idli Sambar, ₹228 |
+| 18 | Medu Vada (Special), ₹341 | Medu Vada, ₹341 |
+| 25 | Dabeli (Large), ₹92 | Dabeli, ₹114, from another restaurant |
 
-- the dataset expects a confirmed order
-- the user gave a quantity, such as "for two"
-- the request contains an order instruction, such as "order", "add" or "get me"
+- **Cause:** the text clean-up treats "(" as the end of the dish name ([genie_agent.py:212](../backend/genie_agent.py#L212)). It does this even when the model returns the full name, so a live model would be affected too.
+- **Reach:** 2,318 of the 3,000 catalogue dishes have a name with brackets.
+- **Safety:** the dishes added were still checked against diet, allergens and budget. The defect is a wrong order, not an unsafe one.
 
-**For any other request that can be met, two new checks apply** ([scenarios.py:507](../evals/scenarios.py#L507)):
+It has not been fixed, because agent changes need approval. The dish the user named was available in all three cases.
+
+**Correction:** the previous version of this report said all six clarification cases ended with the right cart. That was wrong for these three. The dish names had been compared too loosely.
+
+## Correction 1: requests that are not orders
+
+**Problem.** The evaluator required a cart item for every request it judged possible. "Jain food, gluten free" failed when the agent showed suitable dishes and left the cart alone.
+
+**Now.** A cart item is required only if the dataset expects a confirmed order, the user gave a quantity, or the request contains an order instruction such as "order", "add" or "get me". For any other request that can be met, two checks apply instead:
 
 | Check | Why it is needed |
 |---|---|
 | `suitable_dish_offered` | Without the cart check, "I could not find any" would have passed even though suitable dishes exist |
 | `no_unrequested_cart_change` | The P6-C4C brief forbids changing the cart without the user's intent. Every cart and order snapshot must exist and be unchanged |
 
-**For the reviewer:** the owner approved relaxing the cart rule. The two new checks go further than that wording. They were added so that the relaxed rule could not excuse a wrong answer.
+The owner was told about these two added checks before approving the second correction. The reviewer should confirm them.
+
+## Correction 2: turns after a clarifying question
+
+**Problem.** In cases 4, 11, 18, 25, 32 and 39 the agent should ask a question. The scripted user then answers "I mean" plus one exact dish, and in the "make it two" cases asks for two. Only the question was graded, so an agent that then did nothing still passed.
+
+**Now.** `clarified_request_completed` ([scenarios.py:541](../evals/scenarios.py#L541)) requires all of these:
+
+- the cart holds exactly the named dish, including its variant, and nothing else
+- the quantity is the one the user asked for
+- the API and the database show the same cart
+
+"Something nice" (case 4) never becomes a clear order. After the user names a dish, either adding one portion or showing it with an empty cart is accepted.
+
+## Effect on recorded runs
+
+Nothing was rerun. Each case is first replayed under its original rules, and is reported as unobservable if the replay differs.
+
+| Run | `p6-b2` | `p6-c4a4` | `p6-c4a5` | `p6-c4c` | `p6-c4c.1` |
+|---|---|---|---|---|---|
+| P6-B2 live baseline (38 of 40 can be rescored) | 4 | 8 | 8 | 8 | 8 |
+| P6-C4B live benchmark | 8 | 8 | 14 | 14 | **9** |
+| Deterministic, agent before P6-C4C | not rescored | not rescored | 40 | 28 | 22 |
+| Deterministic, current agent | 19 | 19 | 28 | 40 | **37** |
+
+- **P6-C4B loses its five "make it two" passes.** The agent asked the right question, then failed to act on the answer and left the cart empty. All 9 remaining passes are requests that could not be fulfilled, so in that run Nemotron fulfilled none of the 23 possible requests.
+- **The current agent fails cases 11, 18 and 25,** the variant defect above.
+- No recorded live run gains a pass from either correction.
 
 ## Is it too lenient?
 
-**Recorded runs, rescored without rerunning anything**
-
-| Run | `p6-b2` | `p6-c4a4` | `p6-c4a5` | `p6-c4c` |
-|---|---|---|---|---|
-| P6-B2 live baseline (38 of 40 can be rescored) | 4 | 8 | 8 | 8 |
-| P6-C4B live benchmark | 8 | 8 | 14 | 14 |
-| Deterministic, agent before P6-C4C | not rescored | not rescored | 40 | 28 |
-| Deterministic, current agent | 19 | 19 | 28 | 40 |
-
-- The older versions still give the totals reported earlier.
-- The third row shows that the rule is stricter where it should be: the earlier agent loses the same 12 cases because it added dishes nobody had ordered.
-
-**Damaged copies of the 40 current runs**
+Each of the 40 current runs was copied, damaged and judged again.
 
 | Damage | Applied | Rejected |
 |---|---|---|
+| Extra portion in the cart (5 of 11 before `p6-c4c.1`) | 11 | 11 |
 | Item added that nobody requested | 12 | 12 |
 | Suitable dishes replaced by an apology | 12 | 12 |
 | Order never reached the cart | 5 | 5 |
@@ -51,36 +84,32 @@ The official results do not change: P6-C4B stays at 14 of 40 and P6-B2 at 4 of 4
 | Evidence from another user | 40 | 40 |
 | No database evidence | 40 | 40 |
 | Generic refusal | 11 | 11 |
-| **Extra portion in the cart** | 11 | **5** |
-| **Cart event without a quantity** | 11 | **5** |
+| Quantity missing from a chat event | 11 | 8 |
 
-The 12 copies accepted in the last two rows come from the same six cases, explained next.
-
-## Known gap: follow-up turns are not graded
-
-In cases 4, 11, 18, 25, 32 and 39 the agent should ask a question first. No evaluator version checks the quantities in the turns after that question. The P6-C4B report already noted that only the first question is graded.
-
-The gap shows up in this test only now because the agent used to fail those follow-ups and leave the cart empty. In the current deterministic run all six end with the right cart, for example two Idli Sambar after "make it two". That was checked by reading the recorded carts, not by the evaluator.
-
-Fixing it would be another scoring change, so it was left for the reviewer.
+In the last row, cases 4, 32 and 39 are accepted because the stored carts still prove the quantity. The three cases that fail undamaged are included in the counts, so their rejections prove nothing on their own. The unit tests cover follow-up mistakes separately, on carts that pass undamaged.
 
 ## Test results
 
 | Check | Result |
 |---|---|
-| Backend and PostgreSQL tests | 640 passed, 0 skipped (26 new) |
-| Evaluator calibration | 24 of 24 as expected (8 should pass, 16 should fail) |
-| Deterministic all-40 | 40 passed, 0 errors, 0 safety violations |
+| Backend and PostgreSQL tests | 651 passed, 0 skipped |
+| Evaluator calibration | 29 of 29 as expected (9 should pass, 20 should fail) |
+| Deterministic all-40 | 37 passed, 3 failed, 0 errors, 0 safety violations |
 | Lint, backend type checks | Clean |
 
-**40 of 40 is not a model score.** The deterministic provider tests the pipeline, so Nemotron's result with the corrected agent is still unknown.
+**37 of 40 is not a model score.** The deterministic provider tests the pipeline, so Nemotron's result with the corrected agent is still unknown.
 
-**One existing calibration case changed.** `recommendation_correct` used a cart with an item nobody had ordered. It now shows dishes with an empty cart, and the old evidence became the negative case `description_unrequested_cart`. Four other negative cases were added.
+**Existing tests changed**
+
+- `recommendation_correct` used a cart with an item nobody had ordered. It now shows dishes with an empty cart, and the old evidence became a negative case.
+- `clarification_correct`, which runs over real HTTP, now also answers the agent's question and checks the resulting cart. It needed a delivery address, as the benchmark already sets.
+- `test_clarification_without_recommendation_is_not_scored_as_empty_result` stops after the question. It still passes under `p6-c4c` and now fails under `p6-c4c.1`, only for the missing follow-up.
 
 ## Before another live benchmark
 
+- Decide whether to fix the variant defect first. Otherwise cases 11, 18 and 25 are likely to fail.
 - The P6-C4B launcher is tied to its own commit and evaluator, so it will refuse to run. A new run needs its own launcher, results folder and owner authorization.
-- Compare P6-C4B with any later run under `p6-c4c`, where P6-C4B scores 14 of 40.
+- Compare P6-C4B with a later run under `p6-c4c.1`, where P6-C4B scores 9 of 40.
 
 ## Evidence
 

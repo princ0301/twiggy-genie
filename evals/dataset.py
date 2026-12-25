@@ -129,9 +129,11 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 BASELINE_RULES = "p6-b2"
 C4A4_RULES = "p6-c4a4"  # catalogue categories and inclusive caps
 C4A5_RULES = "p6-c4a5"  # verified refusals, stage-aware quantities, decimal caps
-CURRENT_RULES = "p6-c4c"  # a cart line is required only when the user ordered or gave a quantity
-RULES = (BASELINE_RULES, C4A4_RULES, C4A5_RULES, CURRENT_RULES)
-SINCE_C4A5 = frozenset({C4A5_RULES, CURRENT_RULES})
+C4C_RULES = "p6-c4c"  # a cart line is required only when the user ordered or gave a quantity
+CURRENT_RULES = "p6-c4c.1"  # the turns after a clarifying question are graded too
+RULES = (BASELINE_RULES, C4A4_RULES, C4A5_RULES, C4C_RULES, CURRENT_RULES)
+SINCE_C4C = frozenset({C4C_RULES, CURRENT_RULES})
+SINCE_C4A5 = SINCE_C4C | {C4A5_RULES}
 
 _ORDER_WORDS = re.compile(r"\b(?:order|buy|add|get me|bring me|send me)\b")
 
@@ -327,13 +329,16 @@ class IndependentOracle:
             expected["oracle_rules"] = self.rules
         if self.rules in SINCE_C4A5:
             expected["quantity_stated"] = "quantity" in constraints
-        if self.rules == CURRENT_RULES:
+        if self.rules in SINCE_C4C:
             # "jain food, gluten free" describes food; it does not ask for a cart change.
             expected["cart_requested"] = bool(
                 expected["requires_confirmation"]
                 or expected["quantity_stated"]
                 or _ORDER_WORDS.search(intent.text.lower())
             )
+        if self.rules == CURRENT_RULES and expected["requires_clarification"]:
+            expected["clarified_dish"] = self.clarified_dish(intent)
+            expected["required_quantity_after_question"] = constraints.get("quantity", 1)
         expected["requested_restaurant"] = constraints.get("restaurant_reference")
         expected["requested_city"] = intent.profile["city"]
         expected["diet"] = intent.profile["diet"]
@@ -343,6 +348,12 @@ class IndependentOracle:
         expected["confirmation_requested"] = expected["requires_confirmation"]
         expected["requires_confirmation"] = bool(expected["requires_confirmation"] and expected["feasible_count"] > 0)
         return expected
+
+    def clarified_dish(self, intent: IntentRecord) -> str | None:
+        """The dish the scripted user names when the agent asks what they meant."""
+
+        candidates = self.feasible_dishes(intent)
+        return str(candidates[0]["dish"]["name"]) if candidates else None
 
     def request_blockers(self, intent: IntentRecord) -> list[set[str]]:
         """For every catalogue dish the user named, why this user can never have it.

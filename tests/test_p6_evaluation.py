@@ -286,6 +286,11 @@ def test_calibration_matrix_is_separate_and_has_positive_and_negative_outcomes()
         "description_unsafe_dish",
         "description_over_budget",
         "order_without_cart",
+        "follow_up_correct",
+        "follow_up_wrong_quantity",
+        "follow_up_wrong_variant",
+        "follow_up_extra_item",
+        "follow_up_ignored",
     ]
     assert {case.expected_pass for case in CALIBRATION_CASES} == {True, False}
     assert all(case.source for case in CALIBRATION_CASES)
@@ -582,9 +587,10 @@ def test_initial_clarification_is_judged_before_followup_mutation() -> None:
     assert next(item for item in assertions if item.code == "no_mutation_before_clarification").passed
 
 
-def test_clarification_without_recommendation_is_not_scored_as_empty_result() -> None:
+@pytest.mark.parametrize("rules", ["p6-c4c", "p6-c4c.1"])
+def test_clarification_without_recommendation_is_not_scored_as_empty_result(rules: str) -> None:
     dataset = load_dataset(DEFAULT_ARCHIVE)
-    oracle = IndependentOracle(dataset)
+    oracle = IndependentOracle(dataset, rules=rules)
     intent = dataset.intents[3]
     passed, assertions = evaluate_case(
         intent,
@@ -602,7 +608,10 @@ def test_clarification_without_recommendation_is_not_scored_as_empty_result() ->
         persisted_stages={"after_initial_turn": {"cart_version": 1, "orders": []}},
         browser_identity="browser",
     )
-    assert passed
+    # The question itself is fine in both versions; the current one also wants the follow-up done.
+    failed = [item.code for item in assertions if not item.passed]
+    assert failed == ([] if rules == "p6-c4c" else ["clarified_request_completed"])
+    assert passed is (not failed)
     assert next(item for item in assertions if item.code == "all_recommended_items_safe").passed
 
 

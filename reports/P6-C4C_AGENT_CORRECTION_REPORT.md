@@ -67,7 +67,7 @@ The agent now shows suitable dishes and leaves the cart alone. Each case passes 
 - The dataset's own expectations for these requests cover diet, allergens and budget. Unlike "get me a light jain lunch", they do not ask for a confirmed order.
 - They passed before only because the agent added a dish nobody had chosen.
 
-**Decision:** the owner approved a new evaluator version, `p6-c4c`, that requires a cart quantity only when the user ordered or stated one. The results in this report still use `p6-c4a5`.
+**Decision:** the owner approved a new evaluator version, `p6-c4c`, that requires a cart quantity only when the user ordered or stated one. The results in this report still use `p6-c4a5`. A later version, `p6-c4c.1`, also grades the turns after a clarifying question and found that the agent [swaps dish variants](P6-C4C_EVALUATOR_CORRECTION_REPORT.md#decision-needed-the-agent-swaps-dish-variants); that defect is not fixed.
 
 ## Limits
 
