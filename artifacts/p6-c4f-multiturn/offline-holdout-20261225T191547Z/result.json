@@ -1,0 +1,19 @@
+{
+  "phase": "P6-C4F",
+  "mode": "offline",
+  "set": "holdout",
+  "started_at": "2026-12-25T19:15:47.830689+00:00",
+  "head_commit": "5e86e4432a8bf8ce1b617fd53476ab537a50ec8c",
+  "uncommitted_changes": [],
+  "dataset_sha256": "0345cae6c07ee54e5c2fabec2fdea6b53d0187d61ecb030bd4fd333d6f52783c",
+  "model": "deterministic",
+  "database": "localhost:55432/twiggy_test",
+  "scenarios": 28,
+  "passed": 24,
+  "failed": [
+    "how_many_later",
+    "but_make_that_four",
+    "another_then_fewer",
+    "cannot_have_dairy"
+  ]
+}

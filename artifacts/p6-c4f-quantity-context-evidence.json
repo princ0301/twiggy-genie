@@ -1,8 +1,8 @@
 {
   "phase": "P6-C4F",
-  "agent_commit": "eccfe18",
+  "agent_commit": "5e86e44",
   "tests": {
-    "backend_and_postgresql_passed": 901,
+    "backend_and_postgresql_passed": 918,
     "calibration_as_expected": "29/29"
   },
   "development_runs": [
@@ -143,6 +143,40 @@
         "scenarios.jsonl": "6f8c072ac6f8c900fee25adb48142aa202fa0ffe9f3b99e62b0c5e280f58c5b9",
         "server.log": "5168aef25bb9c0adba3625b43f4728f315f0b7b0607e1a0c35fc0e7ca669ef83"
       }
+    },
+    {
+      "run": "offline-development-20261225T191344Z",
+      "mode": "offline",
+      "started_at": "2026-12-25T19:13:44.383001+00:00",
+      "head_commit": "5e86e4432a8bf8ce1b617fd53476ab537a50ec8c",
+      "uncommitted_changes": [],
+      "model": "deterministic",
+      "scenarios": 28,
+      "passed": 28,
+      "failed": [],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "35ce5d51687c14183b32817760e0673bb29fe9d54992358e2a94fd752d3f4a82",
+        "scenarios.jsonl": "b33c59995244d220c10e9cbab89819db9505584ad20d3148f068da514e6ca34a",
+        "server.log": "c56e1204f52e53f317fd8e82cf05ee64e443afda2bc896bfefa7bf19a22cfb12"
+      }
+    },
+    {
+      "run": "live-development-20261225T191751Z",
+      "mode": "live",
+      "started_at": "2026-12-25T19:17:51.284428+00:00",
+      "head_commit": "5e86e4432a8bf8ce1b617fd53476ab537a50ec8c",
+      "uncommitted_changes": [],
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "scenarios": 28,
+      "passed": 28,
+      "failed": [],
+      "dataset_sha256": "9468e91af42211f01721972a0adadddd9deb1d2ca204d63424a53a2af9cdfc6d",
+      "files_sha256": {
+        "result.json": "94e3839df93c02af7a61cd411aaaa4fd1f52092c57e7607888d008992c72403e",
+        "scenarios.jsonl": "f2b6e7b30b66d0f2073daa8fa26a88d0687468c29a48d92a1e1ab8f830c36bd8",
+        "server.log": "c4f6c4295d83988618af656959036cab3a7248baf66508def96e410124db1d50"
+      }
     }
   ],
   "holdout": {
@@ -163,7 +197,52 @@
       "result.json": "dad02eb7e82fbf1e3e1c081367809fb698dc264a0310c590f50e9d703e9b2ccc",
       "scenarios.jsonl": "e72ddda718e8722c836ad9c9fe273324fa42e46ad1a5d559d4e030de759152e0",
       "server.log": "666a07c09d6adfde975ca0b3deea5d1427e9d5e6af4226b44bf722c2031d239e"
-    }
+    },
+    "note": "passed/failed above are the first run, the only one on unseen requests",
+    "later_runs_no_longer_unseen": [
+      {
+        "run": "offline-holdout-20261225T191547Z",
+        "mode": "offline",
+        "started_at": "2026-12-25T19:15:47.830689+00:00",
+        "head_commit": "5e86e4432a8bf8ce1b617fd53476ab537a50ec8c",
+        "uncommitted_changes": [],
+        "model": "deterministic",
+        "scenarios": 28,
+        "passed": 24,
+        "failed": [
+          "how_many_later",
+          "but_make_that_four",
+          "another_then_fewer",
+          "cannot_have_dairy"
+        ],
+        "dataset_sha256": "0345cae6c07ee54e5c2fabec2fdea6b53d0187d61ecb030bd4fd333d6f52783c",
+        "files_sha256": {
+          "result.json": "8bdac8cf2be0dd535574a9e25343484f862fc0b0af4e58dee310a0c6a15f005f",
+          "scenarios.jsonl": "094edc43db446d2c845de96231f4c8a2d483b8a826828901f2f6b3b3f3da6630",
+          "server.log": "158ef5add5338075ef0cccd567691f37864b4a5db2ac75125813cf22277f187a"
+        }
+      },
+      {
+        "run": "live-holdout-20261225T192427Z",
+        "mode": "live",
+        "started_at": "2026-12-25T19:24:27.641434+00:00",
+        "head_commit": "5e86e4432a8bf8ce1b617fd53476ab537a50ec8c",
+        "uncommitted_changes": [],
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "scenarios": 28,
+        "passed": 26,
+        "failed": [
+          "three_of_those",
+          "four_portions"
+        ],
+        "dataset_sha256": "0345cae6c07ee54e5c2fabec2fdea6b53d0187d61ecb030bd4fd333d6f52783c",
+        "files_sha256": {
+          "result.json": "1275fd79cceb821ab34afb31182359221973a91a17bc2a852543b2b26d7a7991",
+          "scenarios.jsonl": "1ae0f7dd293b80a49e76dfe174bcee4fc739ac7d3129e9ee2da21d38664c6847",
+          "server.log": "7bb2e26113433752239b5ab4ed4db4fe1402c5b066d94a9be1400673a00c3b35"
+        }
+      }
+    ]
   },
   "original_40_case_benchmark": "not run"
 }

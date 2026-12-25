@@ -1,9 +1,9 @@
 # P6-C4F: Keep the Quantity Through a Clarifying Question
 
-**Result on unseen requests: 25 of 28 passed live (89%).** The three failures are described below.
+**Result on unseen requests: 25 of 28 passed live (89%).** The three failures have since been fixed; that does not change this score.
 
 - "Make it two", then "I mean Dabeli (Large)", now puts exactly two Dabeli (Large) in the cart. This no longer depends on the model remembering the "two".
-- All 901 backend and PostgreSQL tests pass, as do the 29 evaluator calibration cases.
+- All 918 backend and PostgreSQL tests pass, as do the 29 evaluator calibration cases.
 - The 28 development scenarios pass live with Nemotron, but **they are not unseen**: they were used to correct the agent. The first run passed 19 of 28.
 - A second set of 28 was committed before any run. The owner ran it once, live, on `3a2dc89`: 25 passed. This is the fair measurement.
 - This is not a claim of production readiness. The original 40-case benchmark was not run, live or offline.
@@ -14,7 +14,7 @@ When the agent asked a question, it saved nothing it could use later. The next m
 
 ## The fix
 
-The open request is now saved in the conversation's own checkpoint: operation, quantity, dish, diet, allergens, budget, delivery time, spice and restaurant ([genie_agent.py:1566](../backend/genie_agent.py#L1566)). The next message is then handled in one of these ways ([genie_agent.py:1648](../backend/genie_agent.py#L1648)):
+The open request is now saved in the conversation's own checkpoint: operation, quantity, dish, diet, allergens, budget, delivery time, spice and restaurant ([genie_agent.py:1568](../backend/genie_agent.py#L1568)). The next message is then handled in one of these ways ([genie_agent.py:1654](../backend/genie_agent.py#L1654)):
 
 | The user | What happens |
 |---|---|
@@ -64,6 +64,10 @@ There are two sets of 28 in [evals/multiturn](../evals/multiturn/), separate fro
 | Development, offline | `eccfe18` | 28 of 28 | |
 | Development, live | `eccfe18` | 28 of 28 | |
 | **Unseen set, live, run by the owner** | `3a2dc89` | **25 of 28** | See below |
+| Development, offline | `5e86e44` | 28 of 28 | |
+| Development, live | `5e86e44` | 28 of 28 | |
+| Second set, offline, no longer unseen | `5e86e44` | 24 of 28 | See below |
+| Second set, live, no longer unseen | `5e86e44` | 26 of 28 | See below |
 
 The offline runs use a simple stand-in for the model. All runs are kept, including the failed ones.
 
@@ -77,11 +81,25 @@ The offline runs use a simple stand-in for the model. All runs are kept, includi
 
 All three causes are in the agent's own code. The allergy refusal itself was correct, and no unsafe or unrequested dish was added. Of the two approved orders, the one above ₹2,000 took both approvals, and PostgreSQL holds the right quantities (10 and 2).
 
+All three were fixed in `5e86e44`, with regression tests.
+
+## The second set after those fixes
+
+These runs only check the fixes; the requests are no longer unseen.
+
+**Live, 26 of 28:**
+
+- `three_of_those`: the NVIDIA request timed out after 45 seconds, so the agent never handled the first message. This fix is therefore confirmed offline and by tests, but not live.
+- `four_portions`: it passed the first time. This time the model raised an allergen doubt about "Gulab Jamun (Regular), please", and the agent asked "Which ingredients must I avoid?". Allergen doubts are always passed on to the user, so this was left alone. The quantity is kept while the question is open.
+- `shellfish_profile` and `not_more_than_600` now pass.
+
+**Offline, 24 of 28:** the stand-in model does not understand four wordings that Nemotron handled in both live runs: "I want to change how many", "Dabeli (Special) but make that four", "cut it down to one" and "fine, Chole Bhature". In each case the agent asked or found nothing, and the cart was not changed wrongly. They were not tuned further.
+
 ## Tests
 
 | Check | Result |
 |---|---|
-| Backend and PostgreSQL tests | 901 passed |
+| Backend and PostgreSQL tests | 918 passed |
 | Evaluator calibration | 29 of 29 as expected |
 | Frontend lint and types | Clean |
 | Role-permission test, frontend build, browser test | Run in hosted CI |
@@ -96,6 +114,8 @@ All three causes are in the agent's own code. The allergy refusal itself was cor
 
 - Both scenario sets were written by the author of the fix. Requests from the reviewer or owner would be a fairer test.
 - Many scenarios open with "make it two" or something close to it, so they test this defect thoroughly and general ordering less so.
+- Some wordings are understood only because the model understands them; see the four offline failures.
+- An allergen doubt that the model invents still costs the user one extra question.
 - "The first one" or "the second one" is not understood; the agent asks for the dish by name.
 - If no available dish matches a word but a restaurant's name does, browsing still lists that restaurant's dishes. They are never ordered this way.
 - Counts above 99 are not supported.
