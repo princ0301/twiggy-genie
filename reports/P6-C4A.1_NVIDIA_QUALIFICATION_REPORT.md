@@ -119,3 +119,10 @@ qualification gate.
   endpoint returns sanitized headers and usage.
 - Public deployment qualification, the all-40 benchmark and PR merge remain
   out of scope.
+
+## Commit and hosted verification
+
+The implementation was committed as `424cd2525dd0e4127a621bf389168ce01c4cafca`.
+Hosted GitHub Actions run [51753359321](https://github.com/princ0301/twiggy-genie/actions/runs/51753359321)
+completed successfully for the provider, backend, frontend and browser smoke
+jobs. The run includes the corrected bounded-429 regression.
