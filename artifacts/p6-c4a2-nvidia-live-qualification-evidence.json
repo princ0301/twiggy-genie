@@ -1,0 +1,80 @@
+{
+  "provider": "openai_compatible",
+  "endpoint_host": "integrate.api.nvidia.com",
+  "configured_model": "qwen/qwen4-35b-a3b",
+  "diagnostic_timeout_seconds": 60.0,
+  "stream_probe": {
+    "payload_shape": "original_streaming",
+    "status": "blocked",
+    "http_status": null,
+    "first_chunk_ms": null,
+    "chunks": 0,
+    "rate_limit_headers": {},
+    "failure": "ConnectError",
+    "elapsed_ms": 151.29
+  },
+  "actual_agent_payload": {
+    "payload_shape": "OpenAICompatibleProvider.extract",
+    "cases": [
+      {
+        "request": "Find a South Indian breakfast under INR 450 that arrives within 35 minutes, vegetarian and without dairy.",
+        "status": "blocked",
+        "failure": "UPSTREAM_NETWORK_ERROR",
+        "request_count": 1,
+        "retry_count": 0,
+        "rate_limit_count": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "latency_ms": 36.25,
+        "response_model": null,
+        "rate_limit_headers": {}
+      },
+      {
+        "request": "I want a Jain-friendly chilli paneer dish with mild spice under INR 600 in Bengaluru.",
+        "status": "blocked",
+        "failure": "UPSTREAM_NETWORK_ERROR",
+        "request_count": 1,
+        "retry_count": 0,
+        "rate_limit_count": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "latency_ms": 35.39,
+        "response_model": null,
+        "rate_limit_headers": {}
+      },
+      {
+        "request": "Suggest two egg fried rice options in Chennai, but exclude shellfish and keep the total below INR 900.",
+        "status": "blocked",
+        "failure": "UPSTREAM_NETWORK_ERROR",
+        "request_count": 1,
+        "retry_count": 0,
+        "rate_limit_count": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "latency_ms": 37.82,
+        "response_model": null,
+        "rate_limit_headers": {}
+      }
+    ],
+    "aggregate": {
+      "request_count": 3,
+      "retry_count": 0,
+      "rate_limit_count": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "latency_ms": 109,
+      "rate_limit_headers": {}
+    }
+  },
+  "guarded_postgresql": {
+    "database_host": "localhost",
+    "database_port": 55432,
+    "result": "80 passed",
+    "duration_seconds": 96.60,
+    "supabase_used": false
+  },
+  "notes": [
+    "The provider did not return an HTTP response, so model identity, token usage, semantic intent fields and NVIDIA rate-limit headers remain unqualified.",
+    "No credential, response body, reasoning text, nonce or approval handle is included."
+  ]
+}

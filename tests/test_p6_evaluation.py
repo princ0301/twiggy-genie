@@ -159,6 +159,39 @@ def test_oracle_checks_active_spice_and_eta_constraints() -> None:
     assert "cart_eta_violation:" + dish["id"] in violations
 
 
+def test_oracle_rechecks_persisted_orders_against_approved_checkout_constraints() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    dish = next(row for row in dataset.dishes if row["veg_type"] == "veg")
+    restaurant = dataset.restaurants_by_id[dish["restaurant_id"]]
+    profile = {"diet": "veg", "allergens": [], "city": restaurant["city"], "budget": 5000}
+    snapshot = {
+        "available": True,
+        "cart": {"items": [], "total": 0, "address": None},
+        "orders": [
+            {
+                "total": int(dish["price"]),
+                "address": {"city": restaurant["city"], "lat": restaurant["lat"], "lng": restaurant["lng"]},
+                "items": [
+                    {
+                        "dish_id": dish["id"],
+                        "quantity": 2,
+                        "unit_price": dish["price"],
+                    }
+                ],
+                "approved_constraints": {
+                    "diet": "veg",
+                    "exclude_allergens": [],
+                    "max_total": int(dish["price"]),
+                    "min_spice": int(dish["spice_level"]) + 1,
+                },
+            }
+        ],
+    }
+    violations = recompute_catalogue_safety(snapshot, dataset, profile)["violations"]
+    assert f"order_0_min_spice_violation:{dish['id']}" in violations
+    assert "order_0_budget_violation" in violations
+
+
 def test_oracle_address_coordinates_are_city_specific_and_match_eta_fixture() -> None:
     dataset = load_dataset(DEFAULT_ARCHIVE)
     oracle = IndependentOracle(dataset)

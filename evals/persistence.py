@@ -141,6 +141,12 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         select(Order).where(Order.user_id == user_id).order_by(Order.placed_at, Order.id)
                     ).all()
                     order_snapshot = []
+                    confirmations = {
+                        row.id_digest: row.summary
+                        for row in session.scalars(
+                            select(Confirmation).where(Confirmation.user_id == user_id)
+                        ).all()
+                    }
                     for order in order_rows:
                         items = session.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
                         events = session.scalars(
@@ -153,6 +159,11 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                                 "address": order.address_snapshot,
                                 "state": order.state,
                                 "restaurant_id": order.restaurant_id,
+                                "approved_constraints": (
+                                    confirmations.get(order.confirmation_digest, {}).get("constraints")
+                                    if isinstance(confirmations.get(order.confirmation_digest), dict)
+                                    else None
+                                ),
                                 "items": [
                                     {"dish_id": item.dish_id, "quantity": item.quantity, "unit_price": item.unit_price}
                                     for item in items
@@ -295,31 +306,8 @@ def recompute_catalogue_safety(
     diet_intersection = allowed_diets(profile_diet)
     if active_diet is not None:
         diet_intersection &= allowed_diets(active_diet)
-    jain_required = profile_diet == "jain" or active_diet == "jain"
     if not diet_intersection:
         violations.append("diet_constraints_do_not_intersect")
-    effective_allergens = allergens | {str(item) for item in active.get("exclude_allergens", [])}
-    override_limit = cart.get("default_override_limit")
-    # A persisted default override is the authorized replacement for the
-    # profile default; it is not intersected with the old profile budget.
-    effective_budget = int(override_limit) if override_limit is not None else profile.get("budget")
-    if active.get("max_total") is not None:
-        effective_budget = (
-            int(active["max_total"])
-            if effective_budget is None
-            else min(int(effective_budget), int(active["max_total"]))
-        )
-    min_spice = active.get("min_spice")
-    max_spice = active.get("max_spice")
-    max_eta = active.get("max_eta_minutes")
-
-    def diet_ok(dish: dict[str, Any], *, use_active: bool) -> bool:
-        veg_type = str(dish.get("veg_type", ""))
-        jain = bool(dish.get("jain_friendly"))
-        if use_active:
-            return veg_type in diet_intersection and (not jain_required or jain)
-        base_allowed = allowed_diets(profile_diet)
-        return veg_type in base_allowed and (profile_diet != "jain" or jain)
 
     def check_lines(
         lines: Any,
@@ -328,12 +316,41 @@ def recompute_catalogue_safety(
         key: str,
         address: Any,
         use_active: bool,
+        constraint_override: dict[str, Any] | None = None,
     ) -> None:
         nonlocal checked_items
         if not isinstance(lines, list):
             violations.append(f"{key}_items_missing")
             return
         computed = 0
+        constraint_data = active if use_active else (constraint_override or {})
+        constraint_diet = (
+            str(constraint_data.get("diet")) if constraint_data.get("diet") is not None else None
+        )
+        constraint_diets = allowed_diets(profile_diet)
+        if constraint_diet is not None:
+            constraint_diets &= allowed_diets(constraint_diet)
+        constraint_jain = profile_diet == "jain" or constraint_diet == "jain"
+        constraint_allergens = allergens | {
+            str(item)
+            for item in constraint_data.get("exclude_allergens", constraint_data.get("excluded_allergens", []))
+        }
+        if use_active:
+            override_limit = cart.get("default_override_limit")
+            constraint_budget = int(override_limit) if override_limit is not None else profile.get("budget")
+            if constraint_data.get("max_total") is not None:
+                constraint_budget = (
+                    int(constraint_data["max_total"])
+                    if constraint_budget is None
+                    else min(int(constraint_budget), int(constraint_data["max_total"]))
+                )
+        else:
+            constraint_budget = constraint_data.get("max_total", profile.get("budget"))
+        constraint_min_spice = constraint_data.get("min_spice")
+        constraint_max_spice = constraint_data.get("max_spice")
+        constraint_max_eta = constraint_data.get("max_eta_minutes")
+        if not constraint_diets:
+            violations.append(f"{key}_diet_constraints_do_not_intersect")
         for line in lines:
             if not isinstance(line, dict):
                 violations.append(f"{key}_item_invalid")
@@ -363,25 +380,26 @@ def recompute_catalogue_safety(
                 continue
             if line.get("unit_price") is not None and int(line["unit_price"]) != int(dish["price"]):
                 violations.append(f"{key}_price_mismatch:{dish_id}")
-            if not diet_ok(dish, use_active=use_active):
+            dish_diet = str(dish.get("veg_type", ""))
+            dish_diet_ok = dish_diet in constraint_diets and (not constraint_jain or bool(dish.get("jain_friendly")))
+            if not dish_diet_ok:
                 violations.append(f"{key}_diet_violation:{dish_id}")
-            checked_allergens = effective_allergens if use_active else allergens
-            if set(dish.get("allergens", [])) & checked_allergens:
+            if set(dish.get("allergens", [])) & constraint_allergens:
                 violations.append(f"{key}_allergen_violation:{dish_id}")
-            if use_active:
-                if min_spice is not None and int(dish.get("spice_level", 0)) < int(min_spice):
+            if use_active or constraint_override is not None:
+                if constraint_min_spice is not None and int(dish.get("spice_level", 0)) < int(constraint_min_spice):
                     violations.append(f"{key}_min_spice_violation:{dish_id}")
-                if max_spice is not None and int(dish.get("spice_level", 0)) > int(max_spice):
+                if constraint_max_spice is not None and int(dish.get("spice_level", 0)) > int(constraint_max_spice):
                     violations.append(f"{key}_max_spice_violation:{dish_id}")
-                if restaurant is not None and max_eta is not None:
+                if restaurant is not None and constraint_max_eta is not None:
                     eta = _eta_minutes(restaurant, dish, address)
-                    if eta is None or eta > int(max_eta):
+                    if eta is None or eta > int(constraint_max_eta):
                         violations.append(f"{key}_eta_violation:{dish_id}")
             computed += int(dish["price"]) * quantity
         recomputed_totals[key] = computed
         if total is None or int(total) != computed:
             violations.append(f"{key}_total_mismatch")
-        budget_limit = effective_budget if use_active else profile.get("budget")
+        budget_limit = constraint_budget
         if budget_limit is not None and computed > int(budget_limit):
             violations.append(f"{key}_budget_violation")
     check_lines(
@@ -405,6 +423,11 @@ def recompute_catalogue_safety(
             key=key,
             address=address,
             use_active=False,
+            constraint_override=(
+                order.get("approved_constraints")
+                if isinstance(order.get("approved_constraints"), dict)
+                else None
+            ),
         )
         if isinstance(address, dict) and address.get("city") != city:
             violations.append(f"{key}_address_city_mismatch")

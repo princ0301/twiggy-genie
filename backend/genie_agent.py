@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, TypedDict, cast
+from urllib.parse import urlsplit
 
 import httpx
 from langgraph.graph import END, START, StateGraph
@@ -36,6 +37,8 @@ EVENT_KINDS = {
     "recoverable_error",
     "turn_complete",
 }
+
+NVIDIA_BUILD_HOST = "integrate.api.nvidia.com"
 
 
 class AgentState(TypedDict, total=False):
@@ -553,7 +556,11 @@ class OpenAICompatibleProvider:
     name = "openai_compatible"
 
     def __init__(self, settings: Settings):
-        is_nvidia = "integrate.api.nvidia.com" in settings.genie_api_base_url.casefold()
+        endpoint = urlsplit(settings.genie_api_base_url)
+        endpoint_host = (endpoint.hostname or "").casefold()
+        is_nvidia = endpoint.scheme.casefold() == "https" and endpoint_host == NVIDIA_BUILD_HOST
+        if endpoint_host == NVIDIA_BUILD_HOST and endpoint.scheme.casefold() != "https":
+            raise ProviderConfigurationError("NVIDIA Build endpoint must use HTTPS.")
         api_key = settings.nvidia_api_key if is_nvidia else settings.genie_api_key
         if not api_key:
             key_name = "NVIDIA_API_KEY" if is_nvidia else "GENIE_API_KEY"
@@ -563,7 +570,7 @@ class OpenAICompatibleProvider:
         self.api_key = api_key
         self.is_nvidia = is_nvidia
         self.telemetry = ProviderTelemetry()
-        self.telemetry.endpoint_host = settings.genie_api_base_url.split("//", 1)[-1].split("/", 1)[0]
+        self.telemetry.endpoint_host = endpoint.hostname or None
 
     @staticmethod
     def _schema() -> dict[str, Any]:
@@ -619,6 +626,7 @@ class OpenAICompatibleProvider:
                 response_format = {"type": "json_object"}
             for attempt in range(self.settings.genie_provider_max_retries + 1):
                 started = time.perf_counter()
+                request_elapsed_recorded = False
                 try:
                     timeout = httpx.Timeout(self.settings.genie_request_timeout_seconds)
                     self.telemetry.request_count += 1
@@ -648,6 +656,7 @@ class OpenAICompatibleProvider:
                             json=request_body,
                         )
                     self.telemetry.latency_ms += round((time.perf_counter() - started) * 1000)
+                    request_elapsed_recorded = True
                     self.telemetry.last_status = response.status_code
                     for header_name in (
                         "retry-after",
@@ -705,6 +714,8 @@ class OpenAICompatibleProvider:
                     return _normalize_intent(parsed, text).model_dump()
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                     last_error = exc
+                    if not request_elapsed_recorded:
+                        self.telemetry.latency_ms += round((time.perf_counter() - started) * 1000)
                     self.telemetry.validation_failures += 1
                     if isinstance(exc, httpx.HTTPStatusError):
                         if self.telemetry.failure_code not in {"UPSTREAM_429", "UPSTREAM_RESET_WINDOW"}:
@@ -730,7 +741,7 @@ class OpenAICompatibleProvider:
             "latency_ms": self.telemetry.latency_ms,
             "failure_code": self.telemetry.failure_code or "PROVIDER_UNAVAILABLE",
             "response_model": self.telemetry.response_model,
-            "endpoint_host": self.settings.genie_api_base_url.split("//", 1)[-1].split("/", 1)[0],
+            "endpoint_host": self.telemetry.endpoint_host,
             "rate_limit_headers": dict(self.telemetry.rate_limit_headers),
         }
         raise ProviderFailure(

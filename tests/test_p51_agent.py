@@ -13,6 +13,7 @@ from backend.genie_agent import (
     GenieAgent,
     MCPToolClient,
     OpenAICompatibleProvider,
+    ProviderConfigurationError,
     ProviderFailure,
     _explicit_policy_conflict,
     _normalize_intent,
@@ -394,6 +395,30 @@ def test_nvidia_provider_sends_thinking_flag_and_discards_reasoning(monkeypatch)
     assert provider.telemetry.output_tokens == 8
 
 
+def test_nvidia_credentials_require_exact_https_hostname() -> None:
+    settings = Settings(
+        app_env="test",
+        genie_provider="openai_compatible",
+        genie_api_base_url="https://integrate.api.nvidia.com.evil.example/v1",
+        genie_api_key="groq-key",
+        nvidia_api_key="nvidia-key",
+    )
+    provider = OpenAICompatibleProvider(settings)
+    assert provider.is_nvidia is False
+    assert provider.api_key.get_secret_value() == "groq-key"
+    assert provider.telemetry.endpoint_host == "integrate.api.nvidia.com.evil.example"
+
+    with pytest.raises(ProviderConfigurationError, match="must use HTTPS"):
+        OpenAICompatibleProvider(
+            Settings(
+                app_env="test",
+                genie_provider="openai_compatible",
+                genie_api_base_url="http://integrate.api.nvidia.com/v1",
+                nvidia_api_key="nvidia-key",
+            )
+        )
+
+
 def test_provider_does_not_retry_before_a_long_upstream_reset(monkeypatch) -> None:
     calls = 0
 
@@ -432,3 +457,34 @@ def test_provider_does_not_retry_before_a_long_upstream_reset(monkeypatch) -> No
     assert calls == 1
     assert provider.telemetry.retry_count == 0
     assert provider.telemetry.failure_code == "UPSTREAM_RESET_WINDOW"
+
+
+def test_provider_records_latency_for_network_failures(monkeypatch) -> None:
+    class FailingClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, url, **_kwargs):
+            await asyncio.sleep(0.002)
+            raise httpx.ConnectError("unreachable", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr("backend.genie_agent.httpx.AsyncClient", FailingClient)
+    provider = OpenAICompatibleProvider(
+        Settings(
+            app_env="test",
+            genie_provider="openai_compatible",
+            genie_api_base_url="https://integrate.api.nvidia.com/v1",
+            nvidia_api_key="test-nvidia-key",
+            genie_provider_max_retries=0,
+        )
+    )
+    with pytest.raises(ProviderFailure):
+        asyncio.run(provider.extract("find a safe dosa", {}))
+    assert provider.telemetry.latency_ms > 0
+    assert provider.telemetry.failure_code == "UPSTREAM_NETWORK_ERROR"
