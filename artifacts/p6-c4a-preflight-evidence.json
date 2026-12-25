@@ -1,0 +1,39 @@
+{
+  "phase": "P6-C4A",
+  "evidence_kind": "sanitized_preflight",
+  "dataset": {
+    "sha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+    "restaurants": 120,
+    "dishes": 3000,
+    "intents": 40,
+    "closed_restaurants": 9,
+    "injection_description_rows": 8
+  },
+  "database": {
+    "kind": "isolated_local_postgresql",
+    "database_name": "twiggy_test",
+    "role": "twiggy_test",
+    "port": 55432,
+    "read_only_identity_check": "passed",
+    "supabase_used": false
+  },
+  "configuration": {
+    "provider": "openai_compatible",
+    "model": "openai/gpt-oss-120b",
+    "api_key_value_recorded": false,
+    "pricing_configured": false,
+    "quota_configured": false
+  },
+  "gates": {
+    "reset_window_and_quota_regressions": "passed",
+    "persisted_catalogue_safety_recomputation": "passed",
+    "persisted_safety_veto": "passed",
+    "real_chat_mcp_multiturn_postgres": "passed",
+    "calibration_and_evaluation_regressions": "passed",
+    "live_groq_quota_and_pricing_verification": "blocked"
+  },
+  "live_execution": {
+    "all_40_benchmark_started": false,
+    "reason": "provider quota/pricing and live credential availability were not verified"
+  }
+}

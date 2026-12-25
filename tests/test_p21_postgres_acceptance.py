@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import socket
+import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -13,6 +16,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+import uvicorn
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -302,14 +306,6 @@ def _signup_api_user(client: TestClient, *, budget: int | None) -> tuple[str, di
     return token, headers
 
 
-@pytest.mark.xfail(
-    condition=not os.getenv("P6_C21_AGENT_MCP_URL"),
-    reason=(
-        "P6_C21_AGENT_MCP_URL must point at the isolated HTTP MCP deployment "
-        "for the real agent-to-MCP qualification"
-    ),
-    strict=False,
-)
 def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(client: TestClient) -> None:
     """Exercise two Genie turns against the isolated Postgres-backed MCP service.
 
@@ -318,6 +314,26 @@ def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(clien
     """
 
     _token, headers = _signup_api_user(client, budget=5000)
+    settings = client.app.dependency_overrides[get_settings]()
+    requested_url = os.getenv("P6_C21_AGENT_MCP_URL")
+    if requested_url:
+        settings.genie_mcp_url = requested_url
+    else:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = int(probe.getsockname()[1])
+        server = uvicorn.Server(
+            uvicorn.Config(client.app, host="127.0.0.1", port=port, log_level="critical", lifespan="on")
+        )
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        for _ in range(50):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                    break
+            except OSError:
+                time.sleep(0.1)
+        settings.genie_mcp_url = f"http://127.0.0.1:{port}/mcp"
     csrf = client.cookies.get("twiggy_csrf")
     browser_headers = {**headers, "X-CSRF-Token": csrf or ""}
     thread_response = client.post("/api/genie/threads", headers=browser_headers)
@@ -334,25 +350,30 @@ def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(clien
         assert response.status_code == 200, response.text
         return response.text
 
-    first = turn("order paneer")
-    second = turn("make it two")
-    cart = client.get("/api/cart", headers=headers)
-    assert cart.status_code == 200
-    cart_events = [
-        json.loads(line[5:].strip())
-        for line in (first + second).splitlines()
-        if line.startswith("data:")
-    ]
-    update_versions = [
-        int(event["data"]["version"])
-        for event in cart_events
-        if event.get("kind") == "cart_update" and isinstance(event.get("data"), dict)
-    ]
-    assert update_versions == [int(initial_cart["version"]) + 1, int(initial_cart["version"]) + 2]
-    assert cart.json()["version"] == int(initial_cart["version"]) + 2
-    assert [(item["dish_id"], int(item["quantity"])) for item in cart.json()["items"]] == [("D1656", 2)]
-    assert client.get("/api/orders", headers=headers).json()["items"] == []
-    assert "cart_update" in first + second
+    try:
+        first = turn("order paneer")
+        second = turn("make it two")
+        cart = client.get("/api/cart", headers=headers)
+        assert cart.status_code == 200
+        cart_events = [
+            json.loads(line[5:].strip())
+            for line in (first + second).splitlines()
+            if line.startswith("data:")
+        ]
+        update_versions = [
+            int(event["data"]["version"])
+            for event in cart_events
+            if event.get("kind") == "cart_update" and isinstance(event.get("data"), dict)
+        ]
+        assert update_versions == [int(initial_cart["version"]) + 1, int(initial_cart["version"]) + 2]
+        assert cart.json()["version"] == int(initial_cart["version"]) + 2
+        assert [(item["dish_id"], int(item["quantity"])) for item in cart.json()["items"]] == [("D1656", 2)]
+        assert client.get("/api/orders", headers=headers).json()["items"] == []
+        assert "cart_update" in first + second
+    finally:
+        if not requested_url:
+            server.should_exit = True
+            thread.join(timeout=5)
 
 
 def test_p631_upstream_429_reaches_http200_sse_evaluator(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:

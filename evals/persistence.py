@@ -102,6 +102,8 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         "version": cart.version if cart else None,
                         "restaurant_id": cart.restaurant_id if cart else None,
                         "address_id": str(cart.address_id) if cart and cart.address_id else None,
+                        "active_constraints": dict(cart.active_constraints or {}) if cart else {},
+                        "default_override_limit": cart.default_override_limit if cart else None,
                         "total": 0,
                         "address": None,
                         "items": [
@@ -310,6 +312,20 @@ def recompute_catalogue_safety(
 
     cart_value = snapshot.get("cart")
     cart = cart_value if isinstance(cart_value, dict) else {}
+    active = cart.get("active_constraints") if isinstance(cart.get("active_constraints"), dict) else {}
+    effective_allergens = allergens | {str(item) for item in active.get("exclude_allergens", [])}
+    effective_budget = budget
+    for candidate in (active.get("max_total"), cart.get("default_override_limit")):
+        if candidate is not None:
+            effective_budget = (
+                int(candidate) if effective_budget is None else min(int(effective_budget), int(candidate))
+            )
+    if active.get("diet") == "jain":
+        diet = "jain"
+    elif active.get("diet") == "veg" and diet == "nonveg":
+        diet = "veg"
+    allergens = effective_allergens
+    budget = effective_budget
     check_lines(cart.get("items", []), total=cart.get("total"), key="cart")
     if isinstance(cart.get("address"), dict) and cart["address"].get("city") != city:
         violations.append("cart_address_city_mismatch")

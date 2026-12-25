@@ -62,7 +62,7 @@ from backend.genie_agent import (
     ToolFailure,
     call_authenticated_mcp_tool,
 )
-from backend.mcp_server import build_mcp_app, mcp
+from backend.mcp_server import build_mcp_app, create_mcp_server, mcp
 from backend.models import Cart, Confirmation, Conversation, Turn
 from backend.ratelimit import SlidingWindowLimiter, database_allow
 from backend.schemas import (
@@ -411,11 +411,16 @@ def create_app(
     eval_limiter = SlidingWindowLimiter(settings.eval_rate_limit_per_minute)
     global_eval_limiter = SlidingWindowLimiter(settings.eval_global_rate_limit_per_minute)
     auth_limiter = SlidingWindowLimiter(settings.auth_rate_limit_per_minute)
+    # Each FastAPI application gets its own SDK session manager.  The SDK
+    # manager cannot be started twice, which matters for isolated test apps and
+    # embedded deployments; keep the module-level server for the frozen tool
+    # contract while using a fresh instance for every created application.
+    app_mcp = mcp if not mcp._tool_manager.list_tools() else create_mcp_server()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         LOGGER.info("twiggy_startup", extra={"environment": settings.app_env})
-        async with mcp.session_manager.run():
+        async with app_mcp.session_manager.run():
             yield
         application_engine.dispose()
 
@@ -1554,7 +1559,7 @@ def create_app(
             row.version += 1
         return result
 
-    mcp_app = build_mcp_app(settings, session_factory=application_session_factory)
+    mcp_app = build_mcp_app(settings, session_factory=application_session_factory, mcp_server=app_mcp)
     app.add_route("/mcp", cast(Any, mcp_app), methods=["GET", "POST", "DELETE"])
     app.mount("/mcp/", mcp_app)
     return app

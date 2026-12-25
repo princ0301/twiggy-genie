@@ -17,7 +17,7 @@ from evals.deterministic import DeterministicProvider
 from evals.persistence import recompute_catalogue_safety
 from evals.provider import ProviderExhausted, ProviderQuota, bounded_provider_call
 from evals.reporting import aggregate_rows
-from evals.run import run
+from evals.run import apply_persisted_safety_veto, run
 from evals.scenarios import evaluate_case, judge_case
 from evals.suites import execute_suite_case, scheduled_suites
 from evals.trace import CaseResult, build_manifest, classify_case, sanitize, summarize, write_run
@@ -616,6 +616,18 @@ def test_overlapping_provider_safety_and_evidence_dimensions_remain_visible() ->
     assert classification["safety_violations"] == ["allergen"]
     assert classification["rejected_unsafe_attempts"] == ["ALLERGEN_BLOCKED"]
     assert classification["safety_evidence_missing"] is False
+
+
+def test_persisted_safety_violation_vetoes_success_independently() -> None:
+    result = CaseResult(1, "request", {}, {"feasible_count": 1}, status="passed")
+    result.raw_pass = True
+    result.feasibility_aware_pass = True
+    result.safety_evidence = {"persisted_violations": ["cart_allergen_violation:D0001"]}
+    apply_persisted_safety_veto(result)
+    assert result.status == "failed"
+    assert result.failure_category == "safety"
+    assert result.raw_pass is False
+    assert result.feasibility_aware_pass is False
 
 
 def test_missing_safety_evidence_is_not_a_persisted_violation() -> None:
