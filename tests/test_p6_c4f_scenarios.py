@@ -5,13 +5,14 @@ from __future__ import annotations
 import pytest
 
 from evals.dataset import DEFAULT_ARCHIVE, load_dataset
-from evals.multiturn import allowed, city_catalogue, judge_turn, load_scenarios
+from evals.multiturn import SCENARIOS, allowed, city_catalogue, judge_turn, load_scenarios
 
 DATASET = load_dataset(DEFAULT_ARCHIVE)
 
 
-def test_scenarios_are_new_and_cover_the_brief() -> None:
-    scenarios = load_scenarios()
+@pytest.mark.parametrize("which", sorted(SCENARIOS))
+def test_scenarios_are_new_and_cover_the_brief(which: str) -> None:
+    scenarios = load_scenarios(which)
     assert len(scenarios) >= 20 and len({row["id"] for row in scenarios}) == len(scenarios)
     assert {
         "quantity_first", "dish_first", "multi_clarification", "variant", "existing_cart", "quantity_changed",
@@ -25,7 +26,16 @@ def test_scenarios_are_new_and_cover_the_brief() -> None:
         assert not any(turn["say"].startswith("I mean Dabeli") for turn in row["turns"])
 
 
-@pytest.mark.parametrize("scenario", load_scenarios(), ids=lambda row: row["id"])
+def test_the_sets_do_not_overlap() -> None:
+    first, second = (
+        {tuple(turn["say"] for turn in row["turns"]) for row in load_scenarios(which)} for which in SCENARIOS
+    )
+    assert not first & second
+
+
+@pytest.mark.parametrize(
+    "scenario", [row for which in SCENARIOS for row in load_scenarios(which)], ids=lambda row: row["id"]
+)
 def test_every_expected_cart_exists_in_the_catalogue(scenario: dict) -> None:
     catalogue = city_catalogue(DATASET, scenario["profile"]["city"])
     for turn in scenario["turns"]:
@@ -36,7 +46,7 @@ def test_every_expected_cart_exists_in_the_catalogue(scenario: dict) -> None:
                 dish["name"] == name
                 and allowed(dish, scenario["profile"])
                 and dish["eta"] <= fits.get("max_eta", 10**6)
-                and dish["spice_level"] <= fits.get("max_spice", 5)
+                and fits.get("min_spice", 0) <= dish["spice_level"] <= fits.get("max_spice", 5)
                 and int(dish["price"]) * quantity < fits.get("total_below", 10**9)
                 for dish in catalogue.values()
             ), (scenario["id"], name)

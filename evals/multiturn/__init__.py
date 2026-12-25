@@ -13,11 +13,14 @@ from typing import Any
 
 from evals.dataset import DatasetBundle, IndependentOracle
 
-SCENARIOS = Path(__file__).with_name("p6_c4f_scenarios.json")
+SCENARIOS = {
+    "development": Path(__file__).with_name("p6_c4f_scenarios.json"),
+    "holdout": Path(__file__).with_name("p6_c4f_holdout.json"),
+}
 
 
-def load_scenarios() -> list[dict[str, Any]]:
-    return list(json.loads(SCENARIOS.read_text(encoding="utf-8"))["scenarios"])
+def load_scenarios(which: str = "development") -> list[dict[str, Any]]:
+    return list(json.loads(SCENARIOS[which].read_text(encoding="utf-8"))["scenarios"])
 
 
 def city_catalogue(dataset: DatasetBundle, city: str) -> dict[str, dict[str, Any]]:

@@ -140,8 +140,17 @@ def _text_restaurant_reference(text: str) -> str | None:
 _NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
     "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
 }
-_COUNT = rf"(?:\d{{1,2}}|{'|'.join(_NUMBER_WORDS)})"
+_ONES = "one|two|three|four|five|six|seven|eight|nine"
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_COUNT = (
+    # "Twenty-five" is one number, never twenty.
+    rf"(?:\d{{1,2}}|(?:{_TENS})[\s-](?:{_ONES})|(?:{_TENS})(?![\s-](?:{_ONES})\b)"
+    rf"|{'|'.join(word for word, number in _NUMBER_WORDS.items() if number < 20)})"
+)
 
 # Words that never belong to a dish name and therefore end a dish span.
 _REFERENCE_NOISE = frozenset(
@@ -173,7 +182,7 @@ _REFERENCE_NOISE = frozenset(
     level scale heat spiciness spicier milder hotter bland moderate moderately slightly bit little touch
     list compare browse browsing available top
     don't dont can't cant won't isn't doesn't shouldn't wouldn't couldn't didn't aren't handle tolerate
-    mean meant said saying talking thinking referring actually rather instead sorry oops well hmm um uh correction
+    mean meant said saying talking thinking referring actually rather instead sorry oops well hmm um uh oh ah alright right correction
     after mood hungry feel feeling surprise checkout check out nothing none hate hates dislike dislikes sick ill filling hearty satisfying comforting
     """.split()
 ) | frozenset(_NUMBER_WORDS)
@@ -399,7 +408,14 @@ def _ground_reference(reference: Any, text: str) -> str | None:
 # "Veg Thali (Coastal) (Large)". People also say these words without the brackets.
 _VARIANTS = ("coastal", "regular", "large", "special", "combo")
 _VARIANT = rf"(?:{'|'.join(_VARIANTS)})"
-_ONLY_A_VARIANT = re.compile(rf"\W*(?:(?:the|a|an)\s+)?{_VARIANT}(?:\s+(?:one|size|version|please))*\W*", re.IGNORECASE)
+# Sizes the catalogue does not use. In brackets they still name a version, so the agent
+# must say it is unavailable instead of quietly dropping the word.
+_SIZE_WORDS = frozenset("family medium mini small jumbo full half single double party king regular large".split())
+_ONLY_A_VARIANT = re.compile(
+    rf"\W*(?:(?:oh|ok|okay|yes|no|sorry|actually|then)[\s,]+)*(?:(?:the|a|an)\s+)?{_VARIANT}"
+    r"(?:[\s,]+(?:one|size|version|please|then|thanks))*\W*",
+    re.IGNORECASE,
+)
 
 
 def _split_variant(reference: str) -> tuple[str, str]:
@@ -470,7 +486,7 @@ def _with_variant(reference: str, text: str) -> str:
         for group in re.findall(r"\(([^()]*)\)", match.group(1)):
             tokens = _tokens(group)
             # "(no onion)" and "(for two)" are remarks, not part of the name.
-            if tokens and not any(map(_is_noise, tokens)):
+            if tokens and (not any(map(_is_noise, tokens)) or group.strip().casefold() in _SIZE_WORDS):
                 named.append(" ".join(tokens))
     if before := re.search(rf"\b((?:{_VARIANT}\s+)+)veg\s+{phrase}", source, re.IGNORECASE):
         named.extend(before.group(1).split())
@@ -661,6 +677,14 @@ def _text_allergens(text: str) -> list[str]:
 def _text_eta(text: str) -> int | None:
     if re.search(r"\b(?:not|never|no longer)\s+(?:within|in|under|arrives? in)\b", text, re.IGNORECASE):
         return None
+    longest = re.search(
+        r"\b(?:at\s+most|up\s+to|max(?:imum)?(?:\s+of)?|(?:not|no|never|nothing|none|don't|without)\b[^,.;!?\d]{0,30}?\b(?:more\s+than|longer\s+than|over|above))"
+        r"\s+(\d{1,3})\s*(?:minutes?|mins?)\b",
+        text.replace("\u2019", "'"),
+        re.IGNORECASE,
+    )
+    if longest:
+        return max(1, int(longest.group(1)))
     match = re.search(
         r"\b(within|in|under|below|less than|arrives? in)\s+(\d{1,3})\s*(?:minutes?|mins?)\b", text, flags=re.IGNORECASE
     )
@@ -677,7 +701,7 @@ _AMOUNT = (
     r"((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?(?:\s*(?:k|thousand)\b)?)(?![\d\w]|[.,]\d)"
     r"(?!\s*(?:minutes?|mins?|hours?|hrs?)\b)"
 )
-_NOT_EXCEED = r"(?:not|never|n't|no)\s+(?:to\s+)?(?:exceed(?:ing)?|over|above|more\s+than|(?:go|going|cost(?:ing)?)\s+(?:over|above))"
+_NOT_EXCEED = r"(?:not|never|n't|no|nothing|none|without)\s+(?:to\s+)?(?:exceed(?:ing)?|over|above|more\s+than|(?:go|going|cost(?:ing)?)\s+(?:over|above))"
 
 
 def _rupees(value: str) -> Decimal:
@@ -693,7 +717,7 @@ def _parse_budget(text: str) -> tuple[int, bool] | None:
     """
 
     text = _parse_spice(text).remaining.replace("\u2019", "'")
-    if re.search(r"\b(?:not|no longer|never)\s+(?:be\s+)?(?:under|below|less than)\b", text, re.IGNORECASE):
+    if re.search(r"\b(?:not|no longer|never|nothing|none)\s+(?:be\s+)?(?:under|below|less than)\b", text, re.IGNORECASE):
         return None
 
     def amount(match: re.Match[str]) -> Decimal:
@@ -721,7 +745,7 @@ def _text_budget(text: str) -> int | None:
 
 
 def _to_count(value: str) -> int:
-    return int(value) if value.isdigit() else _NUMBER_WORDS[value.casefold()]
+    return int(value) if value.isdigit() else sum(_NUMBER_WORDS[word] for word in re.split(r"[\s-]+", value.casefold()))
 
 
 # -- spice -------------------------------------------------------------------
@@ -742,10 +766,12 @@ class SpiceRequest:
 
 _SPICE_NOUN = r"(?:(?:spice|spiciness|heat)(?:[\s-]+(?:level|limit|rating|scale|cap))?|spicy[\s-]+level)"
 _SPICE_LEVEL = rf"(10|\d|{'|'.join(_NUMBER_WORDS)}|zero)\b(?!\.\d)(?:\s*(?:/|out\s+of)\s*(\d{{1,2}})\b)?(?!\s*(?:{_CURRENCY}|minutes?|mins?)\b)"
-_NEGATED = r"(?:not|no|never|don't|dont|doesn't|shouldn't|mustn't|must\s+not|should\s+not|can't|cannot)"
+# "Nothing above 2" is a maximum, exactly like "not above 2".
+_NOTHING = r"(?:nothing|none|no\s+(?:dish|dishes|food|item|items|one))(?:\s+(?:that(?:'s|\s+is)?|which\s+is))?|without"
+_NEGATED = rf"(?:{_NOTHING}|not|no|never|don't|dont|doesn't|shouldn't|mustn't|must\s+not|should\s+not|can't|cannot)"
 # Negated comparators come first: "not above 3" is a maximum.
 _COMPARATORS: tuple[tuple[str, str], ...] = (
-    ("le", rf"at\s+most|up\s*to|{_NEGATED}\s+(?:more|higher|greater|hotter|spicier)\s+than|{_NEGATED}\s+(?:go\s+|be\s+)?(?:above|over|exceed(?:ing)?|beyond)|max(?:imum)?|capped\s+at|within"),
+    ("le", rf"at\s+most|up\s*to|{_NEGATED}\s+(?:more|higher|greater|hotter|spicier)\s+than|{_NEGATED}\s+(?:go(?:ing)?\s+|be(?:ing)?\s+)?(?:above|over|exceed(?:ing)?|beyond)|max(?:imum)?|capped\s+at|within"),
     ("ge", rf"at\s+least|{_NEGATED}\s+(?:less|lower|milder)\s+than|{_NEGATED}\s+(?:go\s+|be\s+)?(?:below|under)|min(?:imum)?"),
     ("lt", r"under|below|less\s+than|lower\s+than|milder\s+than"),
     ("gt", r"over|above|more\s+than|higher\s+than|greater\s+than|hotter\s+than|spicier\s+than"),
@@ -923,6 +949,19 @@ def _amount(value: str) -> int:
     return _AMOUNT_WORDS[key] if key in _AMOUNT_WORDS else _to_count(key)
 
 
+_CHANGE_QUANTITY = re.compile(
+    r"\b(?:change|update|adjust|edit|modify)\s+(?:the\s+|my\s+)?(?:quantity|qty|number|amount|count|portions?)\b"
+    r"|\b(?:change|update|adjust|edit|modify)\b[^,.;!?]{1,40}\b(?:quantity|qty)\b",
+    re.IGNORECASE,
+)
+# "Order two, please": a count, with nothing said about what it counts.
+_COUNT_OF_NOTHING = re.compile(
+    rf"\b(?:order|get|add|want|need|bring|send|give|have|take)\s+(?:me\s+|us\s+)?{_QUANTITY}"
+    r"(?=\s*(?:$|[,.;:!]|(?:please|for\s+(?:us|me)|now|and|but|under|below|within|without|with\s+no)\b))",
+    re.IGNORECASE,
+)
+
+
 def _parse_quantity(text: str) -> tuple[str | None, int | None]:
     """Return ``(set | add | remove | None, amount)`` from the user's words.
 
@@ -978,6 +1017,10 @@ def _grounded_quantity(value: Any, text: str) -> bool:
     return value in amounts
 
 
+# A question about food is not an order, and never changes the cart.
+_ASKS_BACK = re.compile(
+    r"^\W*(?:is|are|was|does|did|who|when|where|why|do\s+(?:you|they|we|i)|how(?!\s+about)|what(?!\s+about)|which)\b", re.IGNORECASE
+)
 _READ_ONLY = re.compile(
     # Asking for advice, in any position.
     r"^\s*(?:(?:hi|hey|hello|ok|okay|so|please|kindly|genie|just|now|then)[\s,]+)*(?:suggest|recommend|advise)\b"
@@ -1066,6 +1109,9 @@ def _is_read_only_request(text: str) -> bool:
 
     value = text.replace("\u2019", "'")
     if _READ_ONLY.search(value) or _recommendation_count(value)[0] is not None:
+        return True
+    if _ASKS_BACK.search(value) and not _EXPLICIT_MUTATION.search(value):
+        # "What is a Gulab Jamun like?" names a dish without asking for one.
         return True
     return bool(_BROWSE_VERB.search(value)) and not _EXPLICIT_MUTATION.search(value)
 
@@ -1235,6 +1281,9 @@ def _normalize_intent(
     recommendation_count, _ = _recommendation_count(source_text)
     quantity_kind, text_quantity = _parse_quantity(source_text)
     read_only = bool(source_text) and _is_read_only_request(source_text)
+    if quantity_kind is None and text_quantity is None and not read_only and _CHANGE_QUANTITY.search(source_text):
+        # The new amount is missing, so it is asked for. This is never a new order.
+        normalized["operation"], quantity_kind = "set_quantity", "set"
     spice = _parse_spice(source_text)
     if source_text and _CHECKOUT.fullmatch(source_text.replace("\u2019", "'")):
         # This only prepares a preview. Placing the order still needs browser approval.
@@ -1486,10 +1535,6 @@ _NOTHING_TO_AVOID = re.compile(
     r"|you|really|restrictions?|particular|special|diet|specific|preference))*"
     r"|i\s+(?:don't\s+have|have\s+no|have\s+none)(?:\s+(?:any|known|food|allerg\w+|restrictions?))*)\W*",
     re.IGNORECASE,
-)
-# A question about food is not an answer, and never changes the cart.
-_ASKS_BACK = re.compile(
-    r"^\W*(?:is|are|was|does|did|who|when|where|why|do\s+(?:you|they|we|i)|how(?!\s+about)|what(?!\s+about)|which)\b", re.IGNORECASE
 )
 _LEAD_IN = (
     r"^\W*(?:(?:ok|okay|yes|yeah|no|sorry|actually|just|only|rather|please|well|i\s+(?:mean|meant|said|want|wanted)"
@@ -2603,7 +2648,10 @@ class GenieAgent:
                 or intent.get("max_spice") is not None
                 or intent.get("restaurant_reference")
             )
-            if resumed.get("may_add") and operation in {"add", "set_quantity"} and not has_request_reference:
+            unnamed = bool(_COUNT_OF_NOTHING.search(current["text"])) and not intent.get("restaurant_reference")
+            if (
+                operation in {"add", "set_quantity"} and (resumed.get("may_add") or (operation == "add" and unnamed))
+            ) and not has_request_reference:
                 count = intent.get("quantity")
                 current["result_text"] = (
                     f"Which dish would you like{f' {count} of' if count else ''}? I have not changed your cart."
@@ -3154,6 +3202,19 @@ class GenieAgent:
                                     "search_complete": search_complete,
                                 }
                             candidates = search.get("items", [])
+                            if candidates and dish_query and _split_variant(dish_query)[1]:
+                                # Catalogue search also matches longer names. "Masala Dosa (Regular)" must not
+                                # become "Mysore Masala Dosa (Regular)" because a limit ruled out the real one.
+                                found = str(candidates[0].get("dish", candidates[0]).get("name", "")).casefold()
+                                if found != dish_query.casefold():
+                                    exact = await client.call(
+                                        session,
+                                        "search_dishes",
+                                        {"quantity": 1, "filters": {"city": self.profile.get("city"), "query": dish_query, "constraints": {}}},
+                                    )
+                                    names = [str(row.get("dish", row).get("name", "")).casefold() for row in exact.get("items", [])]
+                                    if dish_query.casefold() in names:
+                                        candidates = []
                             if not search.get("search_complete", True):
                                 requested = intent.get("dish_reference") or intent.get("query") or "that dish"
                                 current["result_text"] = (

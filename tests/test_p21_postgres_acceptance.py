@@ -1854,10 +1854,13 @@ def test_c4c_postgres_the_exact_dish_version_is_ordered_or_the_agent_asks(
     reply = owner.turn("order Medu Vada (Jumbo)", operation="add", query="Medu Vada (Jumbo)")
     assert "find Medu Vada (Jumbo)" in reply and "Which one would you like?" in reply
     assert "cart_update" not in reply and owner.lines() == []
-    # "Large" alone does not say which dish.
-    assert "What would you like to eat?" in owner.turn("large please", operation="add", query="Large")
-    assert owner.lines() == []
-    owner.turn("Medu Vada (Large)", operation="add", query="Medu Vada (Large)")
+    # "Large" alone does not say which dish, unless the agent has just asked which version.
+    newcomer = _GenieBrowser(client, provider)
+    assert "What would you like to eat?" in newcomer.turn("large please", operation="add", query="Large")
+    assert newcomer.lines() == []
+    owner = _GenieBrowser(client, provider)
+    owner.turn("order Medu Vada (Jumbo)", operation="add", query="Medu Vada (Jumbo)")
+    owner.turn("large please", operation="add", query="Large")
     assert owner.lines() == [("Medu Vada (Large)", 1)]
     # Editing the line by its full name, and a version that is not in the cart.
     owner.turn("remove Medu Vada (Special)", operation="remove", query="Medu Vada (Special)")
@@ -1884,3 +1887,103 @@ def test_c4c_postgres_needless_doubts_do_not_stop_an_order_but_allergen_doubts_d
     cautious = _GenieBrowser(client, provider)
     reply = cautious.turn(words, operation="clarify", unresolved_fields=[*known, "allergens"])
     assert "Which ingredients must I avoid?" in reply and cautious.lines() == []
+
+
+def _place(owner: _GenieBrowser, stage: str) -> dict[str, object]:
+    challenge = owner.post("approval/challenge", {"stage": stage})
+    assert challenge.status_code == 200, challenge.text
+    approval = {"stage": stage, "action_nonce": challenge.json()["action_nonce"]}
+    committed = owner.post("approval", approval)
+    assert committed.status_code == 200, committed.text
+    assert owner.post("approval", approval).status_code in {409, 410}, "an approval was accepted twice"
+    return committed.json()
+
+
+@pytest.mark.parametrize("finish", ["approve", "decline"])
+def test_c4f_postgres_quantity_survives_the_question_up_to_a_high_value_order(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str, finish: str
+) -> None:
+    from evals.persistence import approval_violations, inspect_subject
+
+    assert TEST_DATABASE_URL is not None
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    # This provider never remembers the count.
+    owner = _GenieBrowser(client, _MisreadingProvider(monkeypatch))
+    owner.turn("make that twelve", operation="set_quantity")
+    owner.turn("nothing with soy", operation="clarify")
+    assert owner.lines() == []
+    owner.turn("I meant Medu Vada (Large)", operation="add", query="Medu Vada", quantity=1)
+    before = owner.lines()
+    assert before == [("Medu Vada (Large)", 12)]
+    with client.app.state.session_factory() as session:
+        cheapest = min(session.scalars(select(Dish.price).where(Dish.name == "Medu Vada (Large)")))
+    assert cheapest * 12 > 2000
+
+    assert "approval_required" in owner.turn("checkout", **_CONFUSED_CHECKOUT)
+    subject = client.get("/api/profile", headers=owner.headers).json()["user_id"]
+    if finish == "decline":
+        assert owner.post("decline").status_code == 200
+        assert owner.orders() == [] and owner.lines() == before
+        assert inspect_subject(TEST_DATABASE_URL, subject)["orders"] == []
+        return
+    assert _place(owner, "normal")["requires_high"] is True
+    assert owner.orders() == []
+    assert _place(owner, "high")["placed"] is True
+    snapshot = inspect_subject(TEST_DATABASE_URL, subject)
+    [placed] = snapshot["orders"]
+    assert [item["quantity"] for item in placed["items"]] == [12]
+    assert placed["approval_evidence"]["stages"] == ["high", "normal"]
+    assert approval_violations(placed, "order_0") == []
+    assert owner.lines() == [] and len(owner.orders()) == 1
+
+
+def test_c4f_postgres_open_requests_stay_in_their_own_conversation(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    provider = _MisreadingProvider(monkeypatch)
+    first, second = _GenieBrowser(client, provider), _GenieBrowser(client, provider)
+    first.turn("make it two", operation="set_quantity")
+    second.turn("make it five", operation="set_quantity")
+
+    # A stranger cannot answer in someone else's conversation.
+    stranger = client.post(
+        f"/api/genie/threads/{first.thread}/turn",
+        headers=second.headers,
+        json={"text": "Medu Vada (Large)", "request_id": f"c4f-{uuid.uuid4()}"},
+    )
+    assert stranger.status_code in {403, 404}
+    # The same user's other conversation knows nothing about the question either.
+    elsewhere = client.post("/api/genie/threads", headers=first.headers).json()["thread_id"]
+    asked_in, first.thread = first.thread, elsewhere
+    first.turn("Medu Vada (Large)", operation="search", query="Medu Vada (Large)")
+    assert first.lines() == [] and second.lines() == []
+
+    first.thread = asked_in
+    second.turn("Medu Vada (Large)", operation="search", query="Medu Vada (Large)")
+    first.turn("Medu Vada (Large)", operation="search", query="Medu Vada (Large)")
+    assert first.lines() == [("Medu Vada (Large)", 2)]
+    assert second.lines() == [("Medu Vada (Large)", 5)]
+
+
+def test_c4f_postgres_retries_and_failures_neither_lose_nor_double_the_request(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    owner = _GenieBrowser(client, _MisreadingProvider(monkeypatch))
+    owner.turn("make it two", operation="set_quantity")
+    # An invalid model answer fails the turn. The question is still open afterwards.
+    assert "recoverable_error" in owner.turn("Medu Vada (Large)", operation="nonsense")
+    assert owner.lines() == []
+
+    owner.provider.answer = {"operation": "add", "query": "Medu Vada (Large)"}
+    body = {"text": "Medu Vada (Large)", "request_id": f"c4f-{uuid.uuid4()}"}
+    url = f"/api/genie/threads/{owner.thread}/turn"
+    for _ in range(2):
+        assert client.post(url, headers=owner.headers, json=body).status_code == 200
+        assert owner.lines() == [("Medu Vada (Large)", 2)]
+    owner.turn("make it two", operation="set_quantity")
+    assert owner.lines() == [("Medu Vada (Large)", 2)]

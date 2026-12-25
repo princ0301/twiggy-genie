@@ -14,7 +14,17 @@ from typing import Any
 import pytest
 
 from backend.config import Settings
-from backend.genie_agent import _ABANDON_ONLY, _PENDING_MAX_AGE_SECONDS, GenieAgent, _stated_quantity
+from backend.genie_agent import (
+    _ABANDON_ONLY,
+    _PENDING_MAX_AGE_SECONDS,
+    GenieAgent,
+    _is_read_only_request,
+    _parse_budget,
+    _parse_quantity,
+    _parse_spice,
+    _stated_quantity,
+    _text_eta,
+)
 from tests.test_p6_c4a3 import _Session, _Stream
 
 MENU = {
@@ -294,3 +304,67 @@ def test_limits_hold_across_turns_and_only_safety_accumulates(chat: Chat) -> Non
 )  # fmt: skip
 def test_stated_quantity(text: str, proposed: int | None, expected: int | None) -> None:
     assert _stated_quantity(text, proposed) == expected
+
+
+@pytest.mark.parametrize("words", ["order two please, no peanuts", "get me three, under 500 in total", "order 4"])
+def test_a_count_without_a_dish_is_asked_about(chat: Chat, words: str) -> None:
+    assert "Which dish would you like" in chat.say(words, "add")
+    assert chat.cart == {}
+
+
+def test_changing_the_quantity_without_a_number_asks_for_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = Chat(monkeypatch, {"D4": 1})
+    assert "How many Jeera Rice" in chat.say("change the quantity of my jeera rice", "add", query="jeera rice")
+    assert chat.cart == {"Jeera Rice": 1}
+    chat.say("six")
+    assert chat.cart == {"Jeera Rice": 6}
+
+
+@pytest.mark.parametrize(
+    "words", ["oh sorry, the Dabeli (Large)", "alright, Dabeli (Large) then", "hmm, Dabeli (Large)"]
+)
+def test_filler_words_are_not_a_dish(chat: Chat, words: str) -> None:
+    chat.say("make it two", "set_quantity")
+    chat.say(words, "add")
+    assert chat.cart == {"Dabeli (Large)": 2}
+
+
+def test_a_size_the_catalogue_lacks_is_never_dropped(chat: Chat) -> None:
+    reply = chat.say("order two Medu Vada (Family)", "add", query="Medu Vada")
+    assert "couldn't find Medu Vada (Family)" in reply and chat.cart == {}
+    chat.say("the large one then", "add")
+    assert chat.cart == {"Medu Vada (Large)": 2}
+
+
+@pytest.mark.parametrize("words", ["what is a dabeli like?", "is the dabeli spicy", "does the dabeli have nuts?"])
+def test_a_question_about_a_dish_adds_nothing(chat: Chat, words: str) -> None:
+    chat.say(words, "add", query="dabeli")
+    assert chat.cart == {}
+    assert not _is_read_only_request("what about the large one")
+
+
+@pytest.mark.parametrize("start", ["nothing", "none", "no dish", "not", "nothing that's", "without going"])
+def test_a_negated_limit_is_never_reversed(start: str) -> None:
+    spice = _parse_spice(f"{start} above spice level 2")
+    assert (spice.minimum, spice.maximum) == (None, 2)
+    if start in {"nothing", "none", "not", "without going"}:
+        assert _parse_budget(f"{start} over 300 rupees") == (300, True)
+
+
+def test_other_ways_to_state_a_limit() -> None:
+    assert _parse_spice("nothing below spice level 3").minimum == 3
+    assert _parse_budget("nothing below 300") is None
+    for words in ("not more than 30 minutes", "nothing that takes longer than 30 minutes", "at most 30 minutes"):
+        assert _text_eta(words) == 30
+        assert _parse_budget(words) is None
+
+
+@pytest.mark.parametrize(
+    "words,expected",
+    [
+        ("make that twelve", 12), ("make it twenty-five", 25), ("set it to twenty five please", 25),
+        ("make it sixteen", 16), ("order thirty dabeli", 30), ("dabeli in twenty five minutes", None),
+    ],
+)  # fmt: skip
+def test_counts_above_ten_in_words(words: str, expected: int | None) -> None:
+    assert _parse_quantity(words)[1] == expected

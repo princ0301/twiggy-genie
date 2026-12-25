@@ -1,7 +1,10 @@
 """Run the P6-C4F multi-turn scenarios. This is not the 40-case benchmark.
 
-    python -m scripts.p6_c4f_multiturn_eval --offline      no model calls
-    python -m scripts.p6_c4f_multiturn_eval                live, with Nemotron
+    python -m scripts.p6_c4f_multiturn_eval --set development --offline    no model calls
+    python -m scripts.p6_c4f_multiturn_eval --set holdout                  live, with Nemotron
+
+The development set was used to correct the agent. The holdout set was committed before
+it was ever run, so only its first live run says anything about new requests.
 
 Uses only the isolated database on port 55432. Every run keeps its own new folder,
 and each scenario is saved the moment it ends.
@@ -148,12 +151,20 @@ async def run_scenario(scenario: dict[str, Any], number: int, *, live: bool) -> 
     }  # fmt: skip
 
 
-async def run_all(folder: Any, *, live: bool) -> list[dict[str, Any]]:
+async def run_all(folder: Any, which: str, *, live: bool) -> list[dict[str, Any]]:
     from evals.multiturn import load_scenarios
 
     results = []
-    for number, scenario in enumerate(load_scenarios(), 1):
-        result = await run_scenario(scenario, number, live=live)
+    # Live requests go one at a time to respect the provider; offline ones need not wait.
+    slots = asyncio.Semaphore(1 if live else 4)
+
+    async def one(number: int, scenario: dict[str, Any]) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        async with slots:
+            return number, scenario, await run_scenario(scenario, number, live=live)
+
+    tasks = [asyncio.create_task(one(number, row)) for number, row in enumerate(load_scenarios(which), 1)]
+    for finished in asyncio.as_completed(tasks):
+        number, scenario, result = await finished
         results.append(result)
         with (folder / "scenarios.jsonl").open("a", encoding="utf-8") as journal:
             journal.write(json.dumps(result, ensure_ascii=False) + "\n")
@@ -168,10 +179,12 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description="P6-C4F multi-turn scenarios")
     parser.add_argument("--offline", action="store_true", help="use the deterministic provider, with no model calls")
-    live = not parser.parse_args().offline
+    parser.add_argument("--set", choices=sorted(SCENARIOS), default="holdout", dest="which")
+    options = parser.parse_args()
+    live, which = not options.offline, options.which
     os.chdir(ROOT)
     started = datetime.now(UTC)
-    launcher.OUTPUT = RESULTS / f"{'live' if live else 'offline'}-{started:%Y%m%dT%H%M%SZ}"
+    launcher.OUTPUT = RESULTS / f"{'live' if live else 'offline'}-{which}-{started:%Y%m%dT%H%M%SZ}"
     try:
         launcher.apply_configuration()
         launcher.check_backend_settings()
@@ -180,7 +193,7 @@ def main() -> int:
         launcher.prepare_database()
         launcher.check_catalogue()
         with launcher.backend("server.log"):
-            results = asyncio.run(run_all(launcher.OUTPUT, live=live))
+            results = asyncio.run(run_all(launcher.OUTPUT, which, live=live))
     except Blocked as exc:
         print(f"BLOCKED: {exc}")
         return 4
@@ -188,10 +201,11 @@ def main() -> int:
     report = {
         "phase": "P6-C4F",
         "mode": "live" if live else "offline",
+        "set": which,
         "started_at": started.isoformat(),
         "head_commit": git("rev-parse", "HEAD"),
         "uncommitted_changes": git("status", "--porcelain", "--", "backend", "evals", "scripts").splitlines(),
-        "dataset_sha256": hashlib.sha256(SCENARIOS.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+        "dataset_sha256": hashlib.sha256(SCENARIOS[which].read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
         "model": MODEL if live else "deterministic",
         "database": DATABASE.rsplit("@", 1)[-1],
         "scenarios": len(results),
