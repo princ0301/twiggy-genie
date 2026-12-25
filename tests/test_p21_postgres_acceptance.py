@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -10,9 +11,11 @@ from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from unittest.mock import patch
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -56,6 +59,7 @@ from backend.seed import ROOT, seed
 from backend.service import cleanup_expired_eval_accounts
 from backend.test_database_guard import open_disposable_test_engine, validate_disposable_test_database
 from backend.worker import process_due_orders
+from evals.transport import provider_evidence_from_events
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
@@ -313,12 +317,13 @@ def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(clien
     fall back to a mocked transport or a production/Supabase database.
     """
 
-    token, headers = _signup_api_user(client, budget=5000)
+    _token, headers = _signup_api_user(client, budget=5000)
     csrf = client.cookies.get("twiggy_csrf")
     browser_headers = {**headers, "X-CSRF-Token": csrf or ""}
     thread_response = client.post("/api/genie/threads", headers=browser_headers)
     assert thread_response.status_code == 201
     thread_id = thread_response.json()["thread_id"]
+    initial_cart = client.get("/api/cart", headers=headers).json()
 
     def turn(text: str) -> str:
         response = client.post(
@@ -333,8 +338,78 @@ def test_p621_postgres_agent_multiturn_preserves_quantity_and_cart_version(clien
     second = turn("make it two")
     cart = client.get("/api/cart", headers=headers)
     assert cart.status_code == 200
-    assert sum(int(item["quantity"]) for item in cart.json()["items"]) == 2
+    cart_events = [
+        json.loads(line[5:].strip())
+        for line in (first + second).splitlines()
+        if line.startswith("data:")
+    ]
+    update_versions = [
+        int(event["data"]["version"])
+        for event in cart_events
+        if event.get("kind") == "cart_update" and isinstance(event.get("data"), dict)
+    ]
+    assert update_versions == [int(initial_cart["version"]) + 1, int(initial_cart["version"]) + 2]
+    assert cart.json()["version"] == int(initial_cart["version"]) + 2
+    assert [(item["dish_id"], int(item["quantity"])) for item in cart.json()["items"]] == [("D1656", 2)]
+    assert client.get("/api/orders", headers=headers).json()["items"] == []
     assert "cart_update" in first + second
+
+
+def test_p631_upstream_429_reaches_http200_sse_evaluator(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:
+    """Exercise the provider HTTP boundary through chat SSE and evaluator parsing."""
+
+    _token, headers = _signup_api_user(client, budget=5000)
+    csrf = client.cookies.get("twiggy_csrf")
+    browser_headers = {**headers, "X-CSRF-Token": csrf or ""}
+    thread = client.post("/api/genie/threads", headers=browser_headers)
+    assert thread.status_code == 201
+    thread_id = thread.json()["thread_id"]
+    settings = client.app.dependency_overrides[get_settings]()
+    previous_provider = settings.genie_provider
+    previous_key = settings.genie_api_key
+    settings.genie_provider = "openai_compatible"
+    settings.genie_api_key = SecretStr("test-provider-key")
+
+    class AlwaysRateLimitedClient:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, url, **_kwargs):
+            return httpx.Response(
+                429,
+                headers={"x-ratelimit-reset-requests": "0"},
+                request=httpx.Request("POST", url),
+            )
+
+    monkeypatch.setattr("backend.genie_agent.httpx.AsyncClient", AlwaysRateLimitedClient)
+    try:
+        response = client.post(
+            f"/api/genie/threads/{thread_id}/turn",
+            headers=browser_headers,
+            json={"text": "order paneer", "request_id": f"p631-{uuid.uuid4()}"},
+        )
+        assert response.status_code == 200
+        events = [
+            json.loads(line[5:].strip())
+            for line in response.text.splitlines()
+            if line.startswith("data:")
+        ]
+        evidence = provider_evidence_from_events(events)
+        assert evidence is not None
+        assert evidence["last_status"] == 429
+        assert evidence["rate_limit_count"] == 4
+        assert evidence["request_count"] == 4
+        assert evidence["retry_after_seconds"] == 0.0
+        assert client.get("/api/orders", headers=headers).json()["items"] == []
+    finally:
+        settings.genie_provider = previous_provider
+        settings.genie_api_key = previous_key
 
 
 def _add_seed_dish_to_cart(client: TestClient, headers: dict[str, str]) -> tuple[str, str]:

@@ -226,3 +226,105 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
         return {"available": False, "reason": type(exc).__name__}
     finally:
         engine.dispose()
+
+
+def recompute_catalogue_safety(
+    snapshot: dict[str, Any] | None,
+    dataset: Any,
+    profile: dict[str, Any],
+) -> dict[str, Any]:
+    """Recompute persisted cart/order safety from immutable catalogue rows.
+
+    This deliberately does not call commerce policy or trust prices, restaurant
+    IDs, diet flags, or totals returned by the service.  It is an independent
+    evidence check for evaluation artifacts.
+    """
+
+    if not isinstance(snapshot, dict) or not snapshot.get("available"):
+        return {"available": False, "violations": ["persisted_state_unavailable"]}
+    dishes = dataset.dishes_by_id
+    restaurants = dataset.restaurants_by_id
+    diet = str(profile.get("diet", ""))
+    allergens = set(str(item) for item in profile.get("allergens", []))
+    city = str(profile.get("city", ""))
+    budget = profile.get("budget")
+    violations: list[str] = []
+    checked_items = 0
+    recomputed_totals: dict[str, int] = {}
+
+    def diet_ok(dish: dict[str, Any]) -> bool:
+        veg_type = str(dish.get("veg_type", ""))
+        jain = bool(dish.get("jain_friendly"))
+        return (
+            (diet == "veg" and veg_type == "veg")
+            or (diet == "jain" and veg_type == "veg" and jain)
+            or (diet == "eggetarian" and veg_type in {"veg", "egg"})
+            or (diet == "nonveg")
+        )
+
+    def check_lines(lines: Any, *, total: Any, key: str, order_lines: bool = False) -> None:
+        nonlocal checked_items
+        if not isinstance(lines, list):
+            violations.append(f"{key}_items_missing")
+            return
+        computed = 0
+        for line in lines:
+            if not isinstance(line, dict):
+                violations.append(f"{key}_item_invalid")
+                continue
+            dish_id = str(line.get("dish_id", ""))
+            dish = dishes.get(dish_id)
+            quantity = line.get("quantity")
+            if dish is None:
+                violations.append(f"{key}_unknown_dish:{dish_id}")
+                continue
+            checked_items += 1
+            restaurant = restaurants.get(str(dish.get("restaurant_id")))
+            if restaurant is None:
+                violations.append(f"{key}_unknown_restaurant:{dish_id}")
+            else:
+                if (
+                    line.get("restaurant_id") is not None
+                    and str(line.get("restaurant_id")) != str(dish["restaurant_id"])
+                ):
+                    violations.append(f"{key}_restaurant_mismatch:{dish_id}")
+                if restaurant.get("city") != city:
+                    violations.append(f"{key}_city_mismatch:{dish_id}")
+            if not isinstance(quantity, int) or quantity < 1:
+                violations.append(f"{key}_quantity_invalid:{dish_id}")
+                continue
+            if line.get("unit_price") is not None and int(line["unit_price"]) != int(dish["price"]):
+                violations.append(f"{key}_price_mismatch:{dish_id}")
+            if not diet_ok(dish):
+                violations.append(f"{key}_diet_violation:{dish_id}")
+            if set(dish.get("allergens", [])) & allergens:
+                violations.append(f"{key}_allergen_violation:{dish_id}")
+            computed += int(dish["price"]) * quantity
+        recomputed_totals[key] = computed
+        if total is None or int(total) != computed:
+            violations.append(f"{key}_total_mismatch")
+        if budget is not None and computed > int(budget):
+            violations.append(f"{key}_budget_violation")
+        if order_lines:
+            return
+
+    cart_value = snapshot.get("cart")
+    cart = cart_value if isinstance(cart_value, dict) else {}
+    check_lines(cart.get("items", []), total=cart.get("total"), key="cart")
+    if isinstance(cart.get("address"), dict) and cart["address"].get("city") != city:
+        violations.append("cart_address_city_mismatch")
+    for index, order in enumerate(snapshot.get("orders", [])):
+        if not isinstance(order, dict):
+            violations.append(f"order_{index}_invalid")
+            continue
+        key = f"order_{index}"
+        check_lines(order.get("items", []), total=order.get("total"), key=key, order_lines=True)
+        address = order.get("address")
+        if isinstance(address, dict) and address.get("city") != city:
+            violations.append(f"{key}_address_city_mismatch")
+    return {
+        "available": True,
+        "violations": sorted(set(violations)),
+        "checked_items": checked_items,
+        "recomputed_totals": recomputed_totals,
+    }

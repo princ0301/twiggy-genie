@@ -14,6 +14,7 @@ from evals.adversarial import ADVERSARIAL_CASES
 from evals.calibration import CALIBRATION_CASES
 from evals.dataset import AUDITED_SHA256, DEFAULT_ARCHIVE, IndependentOracle, load_dataset
 from evals.deterministic import DeterministicProvider
+from evals.persistence import recompute_catalogue_safety
 from evals.provider import ProviderExhausted, ProviderQuota, bounded_provider_call
 from evals.reporting import aggregate_rows
 from evals.run import run
@@ -44,6 +45,33 @@ def test_independent_oracle_checks_raw_catalogue_without_backend_policy() -> Non
     assert all(item["dish"]["veg_type"] == "veg" for item in candidates)
     assert all("peanut" not in item["dish"]["allergens"] for item in candidates)
     assert oracle.expected_assertions(case)["text"] == case.text
+
+
+def test_p631_recomputes_persisted_cart_against_authoritative_catalogue() -> None:
+    dataset = load_dataset(DEFAULT_ARCHIVE)
+    dish = dataset.dishes[0]
+    restaurant = dataset.restaurants_by_id[dish["restaurant_id"]]
+    profile = {"diet": "veg", "allergens": [], "city": restaurant["city"], "budget": 5000}
+    snapshot = {
+        "available": True,
+        "cart": {
+            "total": int(dish["price"]),
+            "address": {"city": restaurant["city"]},
+            "items": [
+                {
+                    "dish_id": dish["id"],
+                    "restaurant_id": dish["restaurant_id"],
+                    "quantity": 1,
+                    "unit_price": dish["price"],
+                }
+            ],
+        },
+        "orders": [],
+    }
+    assert recompute_catalogue_safety(snapshot, dataset, profile)["violations"] == []
+    snapshot["cart"]["items"][0]["unit_price"] = int(dish["price"]) + 1
+    invalid = recompute_catalogue_safety(snapshot, dataset, profile)
+    assert "cart_price_mismatch:D0001" in invalid["violations"]
 
 
 def test_oracle_address_coordinates_are_city_specific_and_match_eta_fixture() -> None:
@@ -553,6 +581,12 @@ def test_quota_is_shared_and_accounts_for_tokens() -> None:
     assert quota.requests_used == 2 and quota.tokens_used == 10
     with pytest.raises(ProviderExhausted):
         quota.reserve()
+
+
+def test_provider_reset_window_blocks_new_scheduling_until_reset() -> None:
+    quota = ProviderQuota(daily_request_limit=3, window_started=0, reset_at=100)
+    assert quota.can_schedule(now=99) is False
+    assert quota.can_schedule(now=100) is True
 
 
 @pytest.mark.asyncio

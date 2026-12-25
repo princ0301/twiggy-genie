@@ -74,6 +74,9 @@ def provider_evidence_from_events(events: list[dict[str, Any]]) -> dict[str, Any
                     "rate_limit_count",
                     "last_status",
                     "retry_after_seconds",
+                    "input_tokens",
+                    "output_tokens",
+                    "latency_ms",
                     "failure_code",
                 )
                 if key in candidate
@@ -351,12 +354,15 @@ class EvaluationHTTPClient:
         status_code = 0
         content_type = ""
         response_body = ""
+        attempts_made = 0
+        usage_seen = False
+        try:
+            self.provider_quota.reserve()
+        except ProviderExhausted as exc:
+            self.trace.add("provider_exhausted", reason=str(exc), request_id=request_id)
+            raise
         for attempt in range(self.provider_max_retries + 1):
-            try:
-                self.provider_quota.reserve()
-            except ProviderExhausted as exc:
-                self.trace.add("provider_exhausted", reason=str(exc), request_id=request_id)
-                raise
+            attempts_made += 1
             lines: list[str] = []
             async with self._client.stream(
                 "POST",
@@ -405,6 +411,7 @@ class EvaluationHTTPClient:
             break
         elapsed = (time.perf_counter() - started) * 1000
         if status_code >= 400:
+            self.provider_quota.reconcile_requests(attempts_made)
             self.trace.add("chat_error", status=status_code, body=response_body, elapsed_ms=round(elapsed))
             if status_code == 429:
                 raise ProviderExhausted("provider rate limited chat turn", status_code=429)
@@ -442,6 +449,14 @@ class EvaluationHTTPClient:
                     self.provider_429_count = max(
                         self.provider_429_count, int(evidence.get("rate_limit_count", 0) or 0)
                     )
+                    request_count = evidence.get("request_count")
+                    if request_count is not None:
+                        self.provider_quota.reconcile_requests(int(request_count))
+                        usage_seen = True
+                    self.provider_quota.record_usage(
+                        input_tokens=int(evidence.get("input_tokens", 0) or 0),
+                        output_tokens=int(evidence.get("output_tokens", 0) or 0),
+                    )
                     self.trace.add(
                         "provider_sse_error",
                         status=evidence.get("last_status"),
@@ -457,10 +472,13 @@ class EvaluationHTTPClient:
                     request_count = usage.get("request_count")
                     if request_count is not None:
                         self.provider_quota.reconcile_requests(int(request_count))
+                        usage_seen = True
                     self.provider_quota.record_usage(
                         input_tokens=int(usage.get("input_tokens", 0) or 0),
                         output_tokens=int(usage.get("output_tokens", 0) or 0),
                     )
+        if not usage_seen:
+            self.provider_quota.reconcile_requests(attempts_made)
         self.trace.add(
             "chat",
             request_id=request_id,

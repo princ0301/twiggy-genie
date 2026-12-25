@@ -170,7 +170,7 @@ def test_grounding_preserves_valid_provider_reference_but_not_noise() -> None:
         {"operation": "add", "query": "paneer", "dish_reference": "paneer", "unresolved_fields": ["dish_reference"]},
         "Please order paneer tikka",
     )
-    assert valid.query == "paneer"
+    assert valid.query == "paneer tikka"
     assert valid.unresolved_fields == []
     noisy = _normalize_intent(
         {"operation": "add", "query": "unrelated salad", "unresolved_fields": ["dish_reference"]},
@@ -178,6 +178,15 @@ def test_grounding_preserves_valid_provider_reference_but_not_noise() -> None:
     )
     assert noisy.query is None
     assert noisy.unresolved_fields == ["dish_reference"]
+
+
+def test_grounding_does_not_drop_explicit_dish_specificity() -> None:
+    intent = _normalize_intent(
+        {"operation": "add", "query": "paneer", "dish_reference": "paneer"},
+        "Please order chilli paneer tikka",
+    )
+    assert intent.query == "chilli paneer tikka"
+    assert intent.dish_reference == "chilli paneer tikka"
 
 
 def test_budget_eta_and_spice_negations_do_not_create_constraints() -> None:
@@ -288,7 +297,7 @@ def test_named_restaurant_routes_through_restaurant_and_menu_mcp_calls(monkeypat
     )
     names = [name for name, _ in calls]
     assert names[:4] == ["search_restaurants", "get_menu", "search_dishes", "add_to_cart"]
-    assert calls[1][1]["query"] == "paneer"
+    assert calls[1][1]["query"] == "paneer tikka"
     assert calls[2][1]["quantity"] == 1
     assert calls[3][1]["expected_version"] == 1
     recommendations = [event for event in result["events"] if event["kind"] == "assistant_recommendation"]

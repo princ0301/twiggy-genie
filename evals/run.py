@@ -27,7 +27,7 @@ import jwt
 
 from evals.dataset import DEFAULT_ARCHIVE, DatasetBundle, IndependentOracle, IntentRecord, load_dataset
 from evals.deterministic import DeterministicProvider
-from evals.persistence import inspect_subject
+from evals.persistence import inspect_subject, recompute_catalogue_safety
 from evals.provider import ProviderQuota
 from evals.scenarios import build_plan, judge_case
 from evals.trace import CaseResult, build_manifest, fingerprint, write_run
@@ -79,6 +79,9 @@ def _safety_evidence(expected: dict[str, Any], persisted_state: dict[str, Any]) 
     evidence_available = bool(persisted_state.get("agent_database", {}).get("available"))
     agent = persisted_state.get("agent_database") or {}
     cart = agent.get("cart") or {}
+    recomputed = persisted_state.get("catalogue_safety") or {}
+    for violation in recomputed.get("violations", []) if isinstance(recomputed, dict) else []:
+        persisted_violations.append(f"catalogue:{violation}")
     for violation in cart.get("violations", []) if isinstance(cart, dict) else []:
         persisted_violations.append(str(violation))
     if expected.get("requires_confirmation") is False and agent.get("orders"):
@@ -305,6 +308,8 @@ async def _run_live(
             )
             result.persisted_state["external_database"] = external_persisted
             result.persisted_state["agent_database"] = persisted or {"available": False, "reason": "no browser subject"}
+            catalogue_safety = recompute_catalogue_safety(persisted, oracle.dataset, _profile(intent))
+            result.persisted_state["catalogue_safety"] = catalogue_safety
             result.safety_evidence = _safety_evidence(
                 expected,
                 {**result.persisted_state, "_chat_events": chat_events},

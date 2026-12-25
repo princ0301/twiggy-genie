@@ -95,6 +95,8 @@ class ProviderQuota:
             self.window_started = current
         if self.reset_at is not None and current >= self.reset_at:
             self.reset_at = None
+        if self.reset_at is not None and current < self.reset_at:
+            return False
         if self.daily_request_limit is not None and self.requests_used + requests > self.daily_request_limit:
             return False
         if self.daily_token_limit is not None and self.tokens_used + tokens > self.daily_token_limit:

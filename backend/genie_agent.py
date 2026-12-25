@@ -80,18 +80,25 @@ class ProviderFailure(RuntimeError):
 def _provider_retry_seconds(headers: httpx.Headers) -> float:
     """Parse provider reset metadata without allowing unbounded sleeps."""
 
-    value = headers.get("retry-after") or headers.get("x-ratelimit-reset-requests")
-    if value:
+    now = time.time()
+    for header_name in (
+        "retry-after",
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-reset-tokens",
+        "x-ratelimit-reset",
+    ):
+        value = headers.get(header_name)
+        if not value:
+            continue
         try:
             numeric = float(value)
-            now = time.time()
             return max(0.0, numeric - now) if numeric > now + 5 else max(0.0, numeric)
         except ValueError:
             try:
                 parsed = email.utils.parsedate_to_datetime(value)
-                return max(0.0, parsed.timestamp() - time.time())
+                return max(0.0, parsed.timestamp() - now)
             except (TypeError, ValueError, OverflowError):
-                pass
+                continue
     return 0.25
 
 
@@ -205,6 +212,10 @@ def _reference_compatible(reference: Any, source_text: str) -> bool:
     return bool(tokens) and all(token in source for token in tokens)
 
 
+def _reference_tokens(reference: Any) -> set[str]:
+    return {token for token in re.findall(r"[a-z0-9]+", str(reference).casefold()) if token not in _REFERENCE_STOPWORDS}
+
+
 # Keep this definition adjacent to the normalization boundary so all callers
 # use the same currency-aware parser, including real U+20B9 input.
 def _text_budget(text: str) -> int | None:
@@ -288,9 +299,13 @@ def _normalize_intent(value: dict[str, Any], source_text: str = "", profile: dic
     provider_reference = normalized.get("dish_reference") or normalized.get("query")
     reference_resolved = False
     if request_reference:
+        request_tokens = _reference_tokens(request_reference)
+        provider_tokens = _reference_tokens(provider_reference) if provider_reference else set()
         chosen_reference = (
             str(provider_reference).strip()
-            if provider_reference and _reference_compatible(provider_reference, source_text)
+            if provider_reference
+            and _reference_compatible(provider_reference, source_text)
+            and provider_tokens == request_tokens
             else request_reference
         )
         normalized["dish_reference"] = chosen_reference
@@ -641,6 +656,9 @@ class OpenAICompatibleProvider:
             "last_status": self.telemetry.last_status,
             "retry_after_seconds": self.telemetry.last_retry_after_seconds,
             "retry_delays_ms": list(self.telemetry.retry_delays_ms),
+            "input_tokens": self.telemetry.input_tokens,
+            "output_tokens": self.telemetry.output_tokens,
+            "latency_ms": self.telemetry.latency_ms,
             "failure_code": self.telemetry.failure_code or "PROVIDER_UNAVAILABLE",
         }
         raise ProviderFailure(
@@ -1254,11 +1272,52 @@ class GenieAgent:
                                     projected_cursor = projected.get("next_cursor")
                                     if not projected_cursor:
                                         break
-                                search = {"items": projected_items, "cart_version": projected_cart_version}
+                                search = {
+                                    "items": projected_items,
+                                    "cart_version": projected_cart_version,
+                                    "search_complete": not bool(projected_cursor),
+                                }
                             else:
                                 search_query = intent.get("query")
-                                search = await client.call(session, "search_dishes", {"quantity": intent.get("quantity") or 1, "filters": {"query": search_query, "cuisine": intent.get("cuisine"), "constraints": constraints}})
+                                search_items: list[dict[str, Any]] = []
+                                search_cursor: str | None = None
+                                search_cart_version: int | None = None
+                                search_complete = False
+                                for _ in range(20):
+                                    search_arguments: dict[str, Any] = {
+                                        "quantity": intent.get("quantity") or 1,
+                                        "filters": {
+                                            "query": search_query,
+                                            "cuisine": intent.get("cuisine"),
+                                            "constraints": constraints,
+                                        },
+                                    }
+                                    if search_cursor:
+                                        search_arguments["cursor"] = search_cursor
+                                    search_page = await client.call(session, "search_dishes", search_arguments)
+                                    search_items.extend(search_page.get("items", []))
+                                    search_cart_version = search_page.get("cart_version", search_cart_version)
+                                    next_cursor = search_page.get("next_cursor")
+                                    if not next_cursor:
+                                        search_complete = True
+                                        break
+                                    if next_cursor == search_cursor:
+                                        break
+                                    search_cursor = str(next_cursor)
+                                search = {
+                                    "items": search_items,
+                                    "cart_version": search_cart_version,
+                                    "search_complete": search_complete,
+                                }
                             candidates = search.get("items", [])
+                            if not search.get("search_complete", True):
+                                requested = intent.get("dish_reference") or intent.get("query") or "that dish"
+                                current["result_text"] = (
+                                    f"I could not complete the catalogue search for {requested}; "
+                                    "I will not add an item until all matching pages are verified. Please retry."
+                                )
+                                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                return current
                             if not candidates:
                                 requested = (
                                     intent.get("dish_reference")
