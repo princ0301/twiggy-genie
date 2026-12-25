@@ -1825,3 +1825,42 @@ def test_c4c_postgres_descriptions_and_follow_ups_change_only_what_was_asked(
     for words, expected in (("set the quantity to three", 3), ("one more please", 4), ("remove one", 3)):
         owner.turn(words, **confused)
         assert [quantity for _, quantity in owner.lines()] == [expected], words
+
+
+def test_c4c_postgres_the_exact_dish_version_is_ordered_or_the_agent_asks(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    provider = _MisreadingProvider(monkeypatch)
+    for words, answer, expected in (
+        # The model may return the whole name, only the dish, or only the version.
+        ("I mean Masala Dosa (Special)", {"operation": "add", "query": "Masala Dosa"}, ("Masala Dosa (Special)", 1)),
+        ("get me two large medu vadas", {"query": "medu vada", "quantity": 2}, ("Medu Vada (Large)", 2)),
+        ("order Medu Vada (Regular)", {"operation": "add", "query": "Regular"}, ("Medu Vada (Regular)", 1)),
+        ("order Medu Vada", {"operation": "add", "query": "Medu Vada"}, ("Medu Vada", 1)),
+        # Plural in the catalogue, and "veg" is part of the name.
+        (
+            "order Veg Hakka Noodles (Combo)",
+            {"operation": "add", "query": "Hakka Noodles"},
+            ("Veg Hakka Noodles (Combo)", 1),
+        ),
+    ):
+        owner = _GenieBrowser(client, provider)
+        reply = owner.turn(words, **answer)
+        assert owner.lines() == [expected], (words, reply)
+
+    owner = _GenieBrowser(client, provider)
+    reply = owner.turn("order Medu Vada (Jumbo)", operation="add", query="Medu Vada (Jumbo)")
+    assert "find Medu Vada (Jumbo)" in reply and "Which one would you like?" in reply
+    assert "cart_update" not in reply and owner.lines() == []
+    # "Large" alone does not say which dish.
+    assert "What would you like to eat?" in owner.turn("large please", operation="add", query="Large")
+    assert owner.lines() == []
+    owner.turn("Medu Vada (Large)", operation="add", query="Medu Vada (Large)")
+    assert owner.lines() == [("Medu Vada (Large)", 1)]
+    # Editing the line by its full name, and a version that is not in the cart.
+    owner.turn("remove Medu Vada (Special)", operation="remove", query="Medu Vada (Special)")
+    assert owner.lines() == [("Medu Vada (Large)", 1)]
+    owner.turn("remove Medu Vada (Large)", operation="remove", query="Medu Vada (Large)")
+    assert owner.lines() == []

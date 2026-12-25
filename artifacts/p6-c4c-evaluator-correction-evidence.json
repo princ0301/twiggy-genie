@@ -711,7 +711,7 @@
    ]
   }
  },
- "agent_defect_found_not_fixed": {
+ "agent_defect_found": {
   "summary": "the bracketed variant in a dish name is dropped, so another dish can be added",
   "source": "backend/genie_agent.py _is_noise",
   "catalogue_names_with_variant": 2318,
@@ -729,6 +729,8 @@
     "named": "D2718",
     "added": "D1506"
    }
-  }
- }
+  },
+  "status": "fixed after these measurements; see p6-c4c-agent-correction-evidence.json"
+ },
+ "measured_at_commit": "5916be7"
 }

@@ -67,7 +67,32 @@ The agent now shows suitable dishes and leaves the cart alone. Each case passes 
 - The dataset's own expectations for these requests cover diet, allergens and budget. Unlike "get me a light jain lunch", they do not ask for a confirmed order.
 - They passed before only because the agent added a dish nobody had chosen.
 
-**Decision:** the owner approved a new evaluator version, `p6-c4c`, that requires a cart quantity only when the user ordered or stated one. The results in this report still use `p6-c4a5`. A later version, `p6-c4c.1`, also grades the turns after a clarifying question and found that the agent [swaps dish variants](P6-C4C_EVALUATOR_CORRECTION_REPORT.md#decision-needed-the-agent-swaps-dish-variants); that defect is not fixed.
+**Decision:** the owner approved a new evaluator version, `p6-c4c`, that requires a cart quantity only when the user ordered or stated one. The results in this report still use `p6-c4a5`. A later version, `p6-c4c.1`, also grades the turns after a clarifying question and found that the agent swapped dish versions. That defect is [fixed below](#follow-up-fix-dish-versions).
+
+## Follow-up fix: dish versions
+
+**Defect 11.** The agent dropped the bracketed part of a dish name, so "Idli Sambar (Regular)" could become "Idli Sambar" at another price. 2,318 of the 3,000 catalogue dishes have such a name. The `p6-c4c.1` evaluator exposed it, and the owner approved the fix.
+
+**Behaviour now**
+
+- **The named version is ordered.** It is taken from the user's words, with or without brackets, even if the model returns only "Medu Vada" or only "Large": [genie_agent.py:445](../backend/genie_agent.py#L445).
+- **If that version is unavailable, the agent asks.** It says so, shows the versions that are available and leaves the cart alone: [genie_agent.py:2182](../backend/genie_agent.py#L2182).
+- **"Large please" gets a question,** because it does not say which dish.
+- **Spelling is checked against the catalogue.** Some names are plural, or contain "Veg" or "Bowl", which can also be a diet or a serving: [genie_agent.py:426](../backend/genie_agent.py#L426). This also fixes "brownies", which was searched as "browny".
+
+If the user names no version ("a dabeli"), the agent may still choose one, and it names the dish it added.
+
+**Results with this fix**
+
+| Check | Result |
+|---|---|
+| Every catalogue dish name, 6 phrasings and 5 possible model answers each | 6,900 of 6,900 resolved to the right name |
+| Backend and PostgreSQL tests | 694 passed, 0 skipped (43 new) |
+| Evaluator calibration (`p6-c4c.1`) | 29 of 29 |
+| Deterministic all-40 (`p6-c4c.1`) | 40 passed, 0 safety violations. Cases 11, 18 and 25 hold two of the exact dish |
+| Live scenarios, one round run by the implementer | 10 of 10, including two new ones for versions (16 model calls, no repairs or rate limits) |
+
+The owner's accepted live run was made before this fix. Looking up a doubtful spelling adds catalogue searches to a turn, which count towards its 12-call limit. The live turns used at most six calls.
 
 ## Limits
 

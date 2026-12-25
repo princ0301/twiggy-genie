@@ -392,6 +392,97 @@ def _ground_reference(reference: Any, text: str) -> str | None:
     return None
 
 
+# How the catalogue tells versions of one dish apart, in the order it writes them:
+# "Veg Thali (Coastal) (Large)". People also say these words without the brackets.
+_VARIANTS = ("coastal", "regular", "large", "special", "combo")
+_VARIANT = rf"(?:{'|'.join(_VARIANTS)})"
+_ONLY_A_VARIANT = re.compile(rf"\W*(?:(?:the|a|an)\s+)?{_VARIANT}(?:\s+(?:one|size|version|please))*\W*", re.IGNORECASE)
+
+
+def _split_variant(reference: str) -> tuple[str, str]:
+    """ "Dabeli (Large)" -> ("Dabeli", "(Large)")."""
+
+    base, bracket, rest = reference.partition("(")
+    return base.strip(), f"{bracket}{rest}".strip()
+
+
+def _same_dish(name: str) -> str:
+    """A dish name without its version or serving word, for comparing versions of one dish."""
+
+    return re.sub(r"\s+bowl$", "", str(_catalogue_query(_split_variant(name)[0].casefold()) or ""))
+
+
+def _fuller_name(reference: str, text: str) -> str | None:
+    """The longer name the user may have meant: "veg" and "bowl" can belong to a dish or not."""
+
+    base, variant = _split_variant(reference)
+    phrase = r"[\s-]+".join(re.escape(word) for word in base.split())
+    found = re.search(rf"\b(?:veg\s+)?{phrase}(?:s|\s+bowls?)?\b", text.replace("\u2019", "'"), re.IGNORECASE)
+    if not found or len(found.group(0).split()) == len(base.split()):
+        return None
+    return f"{found.group(0)} {variant}".strip()
+
+
+def _possible_names(reference: str, text: str) -> list[tuple[str, list[str]]]:
+    """What the user may have said, each with the catalogue spellings worth looking up.
+
+    Catalogue search is a literal match and some names are plural, so
+    "Noodle (Large)" would miss "Noodles (Large)". Empty when nothing is in doubt.
+    """
+
+    names: list[tuple[str, list[str]]] = []
+    for spoken in filter(None, (_fuller_name(reference, text), reference)):
+        base, variant = _split_variant(spoken)
+        spellings = [str(_catalogue_query(spoken)), spoken]
+        if base.casefold().endswith("ies"):
+            spellings.append(f"{base[:-1]} {variant}".strip())  # "brownies" is not "browny"
+        elif variant and not base.casefold().endswith("s"):
+            spellings.append(f"{base}s {variant}")
+        names.append((spoken, list(dict.fromkeys(spellings))))
+    return names if len(names) > 1 or len(names[0][1]) > 1 else []
+
+
+def _with_variant(reference: str, text: str) -> str:
+    """Put back the version of the dish the user named, as the catalogue writes it.
+
+    Versions are different dishes with different prices, so dropping "(Large)"
+    would order something the user did not choose.
+    """
+
+    words = _split_variant(reference)[0].split()
+    named: list[str] = []
+    while len(words) > 1 and words[0].casefold() in _VARIANTS:
+        named.append(words.pop(0))
+    while len(words) > 1 and words[-1].casefold() in _VARIANTS:
+        named.append(words.pop())
+    base = " ".join(words)
+    phrase = r"[\s-]+".join(re.escape(word) for word in words)
+    source = text.replace("\u2019", "'")
+    # "Bowl" is usually a serving word, but some dishes are named "... Bowl (Large)".
+    bowl = re.search(rf"\b{phrase}\s+(bowl)s?\b(\s*\()?", source, re.IGNORECASE)
+    if bowl and (named or bowl.group(2)):
+        base = f"{base} {bowl.group(1)}"
+        phrase = rf"{phrase}\s+bowl"
+    for match in re.finditer(rf"\b{phrase}s?((?:\s*\([^()]{{1,30}}\))+)", source, re.IGNORECASE):
+        for group in re.findall(r"\(([^()]*)\)", match.group(1)):
+            tokens = _tokens(group)
+            # "(no onion)" and "(for two)" are remarks, not part of the name.
+            if tokens and not any(map(_is_noise, tokens)):
+                named.append(" ".join(tokens))
+    if before := re.search(rf"\b((?:{_VARIANT}\s+)+)veg\s+{phrase}", source, re.IGNORECASE):
+        named.extend(before.group(1).split())
+    if after := re.search(
+        rf"\b{phrase}s?\s*[,-]\s*({_VARIANT})(?=\s*(?:$|[,.;!?]|please\b))", source, re.IGNORECASE
+    ):
+        named.append(after.group(1))
+    if not named:
+        return " ".join(words)
+    order = {name: place for place, name in enumerate(_VARIANTS)}
+    unique = {name.casefold(): name for name in named}
+    ordered = sorted(unique, key=lambda name: order.get(name, len(order)))
+    return " ".join([base, *(f"({unique[name].title()})" for name in ordered)])[:160]
+
+
 def _text_cuisines(text: str) -> list[str]:
     found = []
     for pattern, canonical in _CUISINES:
@@ -1107,6 +1198,9 @@ def _normalize_intent(
     if source_text and _CHECKOUT.fullmatch(source_text.replace("\u2019", "'")):
         # This only prepares a preview. Placing the order still needs browser approval.
         return AgentIntent(operation="checkout", evidence=[source_text[:160]])
+    if source_text and _ONLY_A_VARIANT.fullmatch(source_text):
+        # "Large please" does not say which dish, and many dishes have a large version.
+        return AgentIntent(operation="clarify", unresolved_fields=["dish_reference"], evidence=[source_text[:160]])
     if normalized.get("operation") == "order":
         normalized["operation"] = "add"
     elif normalized.get("operation") == "place":
@@ -1204,6 +1298,9 @@ def _normalize_intent(
             fallback = None
         if reference is None and normalized.get("operation") in {"search", "add", "clarify"}:
             reference = fallback
+        elif reference and fallback and all(word in _VARIANTS for word in reference.casefold().split()):
+            # The provider returned only "Large"; the user's words say large what.
+            reference = fallback
         # A bare cuisine is a filter, not a dish. "Biryani" is legitimately both.
         if reference and any(
             canonical != "biryani" and set(reference.casefold().split()) <= set(canonical.split())
@@ -1217,6 +1314,8 @@ def _normalize_intent(
             reference = None
         if reference and restaurant_reference and reference.casefold() in restaurant_reference.casefold():
             reference = None
+        if reference:
+            reference = _with_variant(reference, source_text)
         normalized["dish_reference"] = normalized["query"] = reference
         reference_resolved = reference is not None
     if source_text and not restaurant_reference and normalized.get("restaurant_reference"):
@@ -2080,6 +2179,51 @@ class GenieAgent:
             cart = await client.call(session, "view_cart", {})
             return _no_match_text(subject, constraints, self.profile, cart_items=cart.get("items"))
 
+        async def offer_other_versions(
+            current: AgentState,
+            client: MCPToolClient,
+            session: Any,
+            constraints: dict[str, Any],
+            restaurant: dict[str, Any] | None = None,
+        ) -> bool:
+            """The named version is unavailable: show the others and let the user choose."""
+
+            intent = current["intent"]
+            wanted = str(intent.get("dish_reference") or intent.get("query") or "")
+            if not _split_variant(wanted)[1]:
+                return False
+            found = await client.call(
+                session,
+                "search_dishes",
+                {"quantity": intent.get("quantity") or 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": _same_dish(wanted), "constraints": constraints}},
+            )
+            versions: dict[str, dict[str, Any]] = {}
+            for row in found.get("items", []):
+                dish = row.get("dish", row)
+                name = str(dish.get("name", ""))
+                if _same_dish(name) == _same_dish(wanted) and (restaurant is None or str(dish.get("restaurant_id")) == str(restaurant["id"])):
+                    versions.setdefault(name, dish)
+            shown = list(versions.values())[:5]
+            if not shown:
+                return False
+            cart = await client.call(session, "view_cart", {})
+            where = f"at {restaurant['name']}" if restaurant else f"in {self.profile.get('city')}"
+            if cart.get("items") and not restaurant:
+                where = "at the restaurant already in your cart"
+            limits = _describe_limits(constraints, self.profile)
+            current["result_text"] = (
+                f"I couldn't find {wanted} {where}{f' that meets all of these: {limits}' if limits else ''}. "
+                f"These versions are available: {', '.join(str(dish['name']) for dish in shown)}. "
+                "Which one would you like? Please give its full name. I have not changed your cart."
+            )
+            add_event(
+                current,
+                "assistant_recommendation",
+                {"source": "agent_discovery", "items": shown, "text": current["result_text"]},
+            )
+            add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+            return True
+
         async def act(current: AgentState) -> AgentState:
             intent = current["intent"]
             operation = intent.get("operation", "clarify")
@@ -2345,6 +2489,28 @@ class GenieAgent:
                             add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                             return current
 
+                        dish_query = _catalogue_query(intent.get("query") or intent.get("dish_reference"))
+                        if operation in {"search", "add", "replace"} and dish_query:
+                            named_dish = str(intent.get("query") or intent.get("dish_reference"))
+                            for spoken, spellings in _possible_names(named_dish, current["text"]):
+                                best = None
+                                for spelling in spellings:
+                                    known = await client.call(
+                                        session,
+                                        "search_dishes",
+                                        {"quantity": 1, "filters": {"city": self.profile.get("city"), "query": spelling, "constraints": constraints}},
+                                    )
+                                    rows = known.get("items", [])
+                                    # An exact name is always listed first.
+                                    if rows and str(rows[0].get("dish", rows[0]).get("name", "")).casefold() == spelling.casefold():
+                                        best = spelling
+                                        break
+                                    best = best or (spelling if rows else None)
+                                if best:
+                                    intent["dish_reference"] = intent["query"] = spoken
+                                    dish_query = best
+                                    break
+
                         if operation == "search":
                             shown = min(intent.get("recommendation_count") or 5, 10)
                             dish = intent.get("dish_reference") or intent.get("query")
@@ -2354,8 +2520,12 @@ class GenieAgent:
                                 result = await client.call(
                                     session,
                                     "search_dishes",
-                                    {"quantity": intent.get("quantity") or 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": _catalogue_query(dish), "constraints": constraints}},
+                                    {"quantity": intent.get("quantity") or 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": dish_query, "constraints": constraints}},
                                 )
+                                if not result.get("items") and await offer_other_versions(
+                                    current, client, session, constraints
+                                ):
+                                    return current
                                 names = [
                                     item.get("dish", item).get("name", item.get("id", "dish"))
                                     for item in result.get("items", [])[:shown]
@@ -2378,7 +2548,7 @@ class GenieAgent:
                                 result = await client.call(
                                     session,
                                     "search_restaurants",
-                                    {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("restaurant_reference") or _catalogue_query(dish), "open_only": True, "constraints": constraints},
+                                    {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("restaurant_reference") or dish_query, "open_only": True, "constraints": constraints},
                                 )
                                 names = [item.get("name", item.get("id", "restaurant")) for item in result.get("items", [])[:shown]]
                                 current["result_text"] = (
@@ -2477,7 +2647,7 @@ class GenieAgent:
                                     )
                                     add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                     return current
-                                search = await client.call(session, "search_dishes", {"quantity": source["quantity"], "replacing_dish_id": source["dish_id"], "filters": {"query": _catalogue_query(intent.get("query")), "constraints": bounds}})
+                                search = await client.call(session, "search_dishes", {"quantity": source["quantity"], "replacing_dish_id": source["dish_id"], "filters": {"query": dish_query, "constraints": bounds}})
                                 candidates = search.get("items", [])
                                 if not candidates:
                                     current["result_text"] = f"I could not find a strictly {wording} eligible replacement."
@@ -2499,6 +2669,7 @@ class GenieAgent:
                                 if mutation_operation != "remove":
                                     args["quantity"] = quantity or 1
                         else:
+                            exact_restaurant: dict[str, Any] | None = None
                             if intent.get("restaurant_reference"):
                                 restaurant_items: list[dict[str, Any]] = []
                                 restaurant_offset = 0
@@ -2545,7 +2716,7 @@ class GenieAgent:
                                         "get_menu",
                                         {
                                             "restaurant_id": exact_restaurant["id"],
-                                            "query": _catalogue_query(intent.get("query") or intent.get("dish_reference")),
+                                            "query": dish_query,
                                             "limit": 100,
                                             "offset": menu_offset,
                                             "constraints": constraints,
@@ -2566,7 +2737,7 @@ class GenieAgent:
                                         "filters": {
                                             # Without a dish, the restaurant's own name keeps the
                                             # search to its menu instead of the whole catalogue.
-                                            "query": _catalogue_query(intent.get("query") or intent.get("dish_reference"))
+                                            "query": dish_query
                                             or exact_restaurant["name"],
                                             "cuisine": intent.get("cuisine"),
                                             "constraints": constraints,
@@ -2594,7 +2765,7 @@ class GenieAgent:
                                     "search_complete": bool(projected_items) or not projected_cursor,
                                 }
                             else:
-                                search_query = _catalogue_query(intent.get("query"))
+                                search_query = dish_query
                                 search_items: list[dict[str, Any]] = []
                                 search_cursor: str | None = None
                                 search_cart_version: int | None = None
@@ -2636,6 +2807,10 @@ class GenieAgent:
                                     "I will not add an item until all matching pages are verified. Please retry."
                                 )
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                return current
+                            if not candidates and await offer_other_versions(
+                                current, client, session, constraints, exact_restaurant
+                            ):
                                 return current
                             if not candidates:
                                 subject = sought(intent)
@@ -2787,13 +2962,14 @@ def _catalogue_query(reference: str | None) -> str | None:
 
     if not reference:
         return None
-    head, _, last = reference.rpartition(" ")
+    base, variant = _split_variant(reference)
+    head, _, last = base.rpartition(" ")
     lower = last.casefold()
     if len(lower) > 5 and lower.endswith("ies"):
         last = last[:-3] + "y"
     elif len(lower) > 3 and lower.endswith("s") and not lower.endswith("ss"):
         last = last[:-1]
-    return f"{head} {last}".strip()
+    return f"{head} {last} {variant}".strip()
 
 
 def _safe_cart(cart: dict[str, Any]) -> dict[str, Any]:

@@ -176,9 +176,29 @@ async def declined_checkout(b: Browser) -> None:
     b.expect(await b.orders() == [] and await b.cart() == lines, "declining changed the cart or placed an order")
 
 
+async def exact_version(b: Browser) -> None:
+    for words, expected in (("get me two large medu vadas", 2), ("one more Medu Vada (Large) please", 3)):
+        await b.say(words)
+        lines = [(b.catalogue[dish_id]["name"], quantity) for dish_id, quantity in await b.cart()]
+        b.expect(lines == [("Medu Vada (Large)", expected)], f"{words!r}: cart holds {lines}")
+
+
+async def missing_version(b: Browser) -> None:
+    await b.say("order Medu Vada (Jumbo)")
+    b.expect("jumbo" in b.reply.lower() and "?" in b.reply, f"did not say and ask: {b.reply[:200]!r}")
+    b.dishes_shown(name="medu vada")
+    b.expect(await b.cart() == [], "another version was put in the cart")
+    await b.say("Medu Vada (Special)")
+    b.expect(
+        all(b.catalogue[dish_id]["name"] == "Medu Vada (Special)" for dish_id in [*b.shown, *dict(await b.cart())])
+        and b.shown,
+        f"answered with another version: {b.reply[:160]!r}",
+    )
+
+
 SCENARIOS = [
     jain_without_gluten, vegetarian_without_peanuts, desserts, missing_dish, vague_then_named, suggestions_only,
-    approved_checkout, declined_checkout,
+    approved_checkout, declined_checkout, exact_version, missing_version,
 ]  # fmt: skip
 
 

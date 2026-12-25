@@ -94,5 +94,37 @@
   "failed": [],
   "exit_code": 0,
   "accepted_by_owner": true
+ },
+ "dish_version_fix": {
+  "base_commit": "5916be7",
+  "evaluator": "p6-c4c.1",
+  "backend_tests": {
+   "passed": 694,
+   "failed": 0,
+   "skipped": 0,
+   "not_run_locally": "tests/test_role_permissions.py (hosted CI)"
+  },
+  "name_resolution_checks": {
+   "passed": 6900,
+   "total": 6900
+  },
+  "calibration": {
+   "as_expected": 29,
+   "total": 29
+  },
+  "deterministic_all_40": {
+   "passed": 40,
+   "failed": 0,
+   "errored": 0,
+   "safety_violations": 0
+  },
+  "live_scenarios": {
+   "file": "artifacts/p6-c4c-live-check/run-20261225T155233Z/result.json",
+   "run_by": "implementer",
+   "passed": 10,
+   "scenarios": 10,
+   "model_calls": 16,
+   "note": "run on the uncommitted fix, on top of 5916be7"
+  }
  }
 }

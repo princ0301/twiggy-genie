@@ -1,17 +1,19 @@
 # P6-C4C: Evaluator Corrections
 
-**Verdict: both approved corrections are in place, and grading the follow-up turns exposed an agent defect that needs a decision.** The current evaluator version is `p6-c4c.1`.
+**Verdict: both approved corrections are in place.** The current evaluator version is `p6-c4c.1`. Grading the follow-up turns exposed an agent defect, which has since been [fixed](P6-C4C_AGENT_CORRECTION_REPORT.md#follow-up-fix-dish-versions) with the owner's approval.
+
+**The numbers below were measured before that fix.** With it, the deterministic all-40 passes 40 of 40 under `p6-c4c.1`. The results for recorded live runs are unaffected.
 
 | Version | Correction |
 |---|---|
 | `p6-c4c` | A cart item is required only when the user ordered or gave a quantity |
 | `p6-c4c.1` | The turns after a clarifying question are graded, not just the question |
 
-The official results do not change: P6-C4B stays at 14 of 40 and P6-B2 at 4 of 40. Agent code was not changed, no live model was called for this work, and no all-40 live benchmark was run.
+The official results do not change: P6-C4B stays at 14 of 40 and P6-B2 at 4 of 40. Agent code was not changed by the evaluator work, no live model was called for this work, and no all-40 live benchmark was run.
 
-## Decision needed: the agent swaps dish variants
+## Defect found: the agent swapped dish variants
 
-**The agent ignores the part of a dish name in brackets.** It can put a different dish in the cart without saying so:
+**The agent ignored the part of a dish name in brackets.** It could put a different dish in the cart without saying so:
 
 | Case | User named | Agent added |
 |---|---|---|
@@ -19,11 +21,11 @@ The official results do not change: P6-C4B stays at 14 of 40 and P6-B2 at 4 of 4
 | 18 | Medu Vada (Special), ₹341 | Medu Vada, ₹341 |
 | 25 | Dabeli (Large), ₹92 | Dabeli, ₹114, from another restaurant |
 
-- **Cause:** the text clean-up treats "(" as the end of the dish name ([genie_agent.py:212](../backend/genie_agent.py#L212)). It does this even when the model returns the full name, so a live model would be affected too.
+- **Cause:** the text clean-up treated "(" as the end of the dish name. It did this even when the model returned the full name, so a live model would have been affected too.
 - **Reach:** 2,318 of the 3,000 catalogue dishes have a name with brackets.
 - **Safety:** the dishes added were still checked against diet, allergens and budget. The defect is a wrong order, not an unsafe one.
 
-It has not been fixed, because agent changes need approval. The dish the user named was available in all three cases.
+The dish the user named was available in all three cases.
 
 **Correction:** the previous version of this report said all six clarification cases ended with the right cart. That was wrong for these three. The dish names had been compared too loosely.
 
@@ -107,7 +109,6 @@ In the last row, cases 4, 32 and 39 are accepted because the stored carts still 
 
 ## Before another live benchmark
 
-- Decide whether to fix the variant defect first. Otherwise cases 11, 18 and 25 are likely to fail.
 - The P6-C4B launcher is tied to its own commit and evaluator, so it will refuse to run. A new run needs its own launcher, results folder and owner authorization.
 - Compare P6-C4B with a later run under `p6-c4c.1`, where P6-C4B scores 9 of 40.
 

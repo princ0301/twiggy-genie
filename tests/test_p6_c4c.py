@@ -11,7 +11,13 @@ from typing import Any
 
 import pytest
 
-from backend.genie_agent import _clarifying_question, _is_read_only_request, _normalize_intent, _text_allergens
+from backend.genie_agent import (
+    _catalogue_query,
+    _clarifying_question,
+    _is_read_only_request,
+    _normalize_intent,
+    _text_allergens,
+)
 from tests.test_p6_c4a3 import _agent_turn, _Session
 
 
@@ -335,3 +341,68 @@ def test_safety_questions_come_first() -> None:
 )
 def test_conversational_lead_ins_are_not_part_of_the_dish(text: str, proposed: str | None) -> None:
     assert normalize(text, query=proposed)["query"] == "rava upma"
+
+
+# -- dish versions -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("proposed", ["Dabeli (Large)", "Dabeli", "Large", "Dabeli Large", None])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I mean Dabeli (Large)",
+        "order dabeli (large) please",
+        "add a large dabeli",
+        "get me two large dabelis under 500",
+        "dabeli, large please",
+        "Dabeli (Large) without peanuts",
+    ],
+)
+def test_the_named_version_is_kept_whatever_the_model_returns(text: str, proposed: str | None) -> None:
+    reference = normalize(text, "add", query=proposed)["dish_reference"]
+    assert str(_catalogue_query(reference)).casefold() == "dabeli (large)"
+
+
+@pytest.mark.parametrize(
+    ("text", "dish"),
+    [
+        ("add dabeli (no onion)", "dabeli"),
+        ("add dabeli (for two)", "dabeli"),
+        ("add dabeli (extra spicy)", "dabeli"),
+        ("add a dabeli", "dabeli"),
+        ("add dabeli (Jumbo)", "dabeli (Jumbo)"),
+        ("add a coastal large veg thali", "thali (Coastal) (Large)"),
+    ],
+)
+def test_only_a_version_is_added_to_the_name(text: str, dish: str) -> None:
+    query = "thali" if "thali" in text else "dabeli"
+    assert normalize(text, "add", query=query)["dish_reference"] == dish
+
+
+@pytest.mark.parametrize("text", ["large please", "the regular one", "Special!", "a combo"])
+def test_a_version_without_a_dish_is_a_question(text: str) -> None:
+    result = normalize(text, "add", query=text.split()[0])
+    assert (result["operation"], result["dish_reference"]) == ("clarify", None)
+    assert result["unresolved_fields"] == ["dish_reference"]
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [("order Dabeli (Large)", "Dabeli (Large)"), ("show me Dabeli (Large)", "Dabeli (Large)")],
+)
+def test_an_unavailable_version_is_never_replaced_silently(
+    monkeypatch: pytest.MonkeyPatch, text: str, name: str
+) -> None:
+    async def call_tool(self: Any, tool: str, arguments: dict[str, Any]) -> Any:
+        self.calls.append((tool, arguments))
+        query = str((arguments.get("filters") or {}).get("query")).casefold()
+        menu = [{"id": "D1", "name": "Dabeli"}, {"id": "D2", "name": "Dabeli (Combo)"}]
+        rows = [{"dish": dish} for dish in menu if query in dish["name"].casefold()]
+        payload = {"items": rows if tool == "search_dishes" else [], "cart_version": 7, "version": 7}
+        return argparse.Namespace(structuredContent=payload, isError=False)
+
+    monkeypatch.setattr(_Session, "call_tool", call_tool)
+    result, calls = _agent_turn(monkeypatch, text, {"operation": "add", "query": "Dabeli"}, {})
+    assert f"I couldn't find {name}" in result["result_text"]
+    assert "Dabeli, Dabeli (Combo)" in result["result_text"] and "I have not changed your cart" in result["result_text"]
+    assert "add_to_cart" not in _names(calls)
