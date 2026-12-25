@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from datetime import UTC, datetime
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -11,8 +12,10 @@ from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 from backend.models import (
+    ActionChallenge,
     Address,
     ApprovalAction,
+    AuthSession,
     Cart,
     CartItem,
     Confirmation,
@@ -65,25 +68,145 @@ def verify_read_only_database(database_url: str, *, allow_remote: bool = False) 
         engine.dispose()
 
 
+# Facts that must all hold before a browser-approved order counts as authorized.
+# A missing fact is a violation: absent evidence is never treated as approval.
+APPROVAL_CHECKS = (
+    "bindings_match",
+    "single_browser_session",
+    "browser_session_verified",
+    "challenges_consumed",
+    "stages_ordered",
+    "approved_before_placement",
+    "within_confirmation_window",
+    "consumed_once",
+    "owner_isolated",
+)
+
+
 def _checkout_bindings(row: Any) -> tuple[Any, ...]:
     return (row.cart_id, row.cart_version, row.profile_version, row.address_id, row.address_version)
 
 
-def _approval_evidence(confirmation: Any, approvals: list[dict[str, Any]], order: Any) -> dict[str, Any] | None:
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _load_approvals(session: Session, confirmation: Confirmation) -> list[dict[str, Any]]:
+    """Join each approval to the one-use browser challenge that produced it."""
+
+    approvals: list[dict[str, Any]] = []
+    challenges = session.scalars(
+        select(ActionChallenge).where(
+            ActionChallenge.confirmation_digest == confirmation.id_digest,
+            ActionChallenge.user_id == confirmation.user_id,
+        )
+    ).all()
+
+    def proof(purpose: str, browser_session: str | None, nonce_digest: str | None) -> ActionChallenge | None:
+        return next(
+            (
+                row
+                for row in challenges
+                if row.purpose == purpose
+                and row.channel == "member"
+                and row.consumed_at is not None
+                and _aware(row.consumed_at) <= _aware(row.expires_at)
+                and (row.cart_id, row.cart_version) == (confirmation.cart_id, confirmation.cart_version)
+                and (nonce_digest is None or row.nonce_digest == nonce_digest)
+                and (browser_session is None or row.session_binding == browser_session)
+            ),
+            None,
+        )
+
+    for approval in session.scalars(
+        select(GenieApproval).where(GenieApproval.confirmation_digest == confirmation.id_digest)
+    ):
+        browser = str(approval.browser_session_id)
+        approvals.append(
+            {
+                "stage": approval.stage,
+                "user_id": approval.user_id,
+                "created_at": _aware(approval.created_at),
+                "browser_session": browser,
+                "bound": _checkout_bindings(approval) == _checkout_bindings(confirmation),
+                "challenged": proof(f"genie_{approval.stage}", browser, None) is not None,
+            }
+        )
+    for action in session.scalars(
+        select(ApprovalAction).where(
+            ApprovalAction.confirmation_digest == confirmation.id_digest,
+            ApprovalAction.kind.in_(("normal", "high")),
+        )
+    ):
+        # Member approvals store no session, so it comes from their own nonce.
+        challenge = proof(f"{action.kind}_approval", None, action.action_nonce_digest)
+        approvals.append(
+            {
+                "stage": action.kind,
+                "user_id": action.user_id,
+                "created_at": _aware(action.created_at),
+                "browser_session": challenge.session_binding if challenge else None,
+                "bound": (action.cart_id, action.cart_version) == (confirmation.cart_id, confirmation.cart_version),
+                "challenged": challenge is not None and action.source == "web_action",
+            }
+        )
+    return approvals
+
+
+def _browser_session_verified(session: Session, confirmation: Confirmation, browser_session: str | None) -> bool:
+    """The approving session is the owner's own browser and the one that started this checkout."""
+
+    def load(value: str | None) -> AuthSession | None:
+        try:
+            return session.get(AuthSession, uuid.UUID(str(value)))
+        except ValueError:
+            return None
+
+    browser = load(browser_session)
+    if browser is None or browser.user_id != confirmation.user_id or browser.channel != "member":
+        return False
+    if confirmation.channel == "member":
+        return confirmation.session_binding == browser_session
+    delegated = load(confirmation.session_binding)
+    return (
+        delegated is not None
+        and delegated.user_id == confirmation.user_id
+        and delegated.channel == "genie"
+        and delegated.parent_session_id == browser.id
+    )
+
+
+def _approval_evidence(session: Session, order: Order) -> dict[str, Any] | None:
     """Summarize who approved exactly what, without exporting any handle or digest."""
 
+    # Looked up by digest alone: another user's rows must surface, not be filtered out.
+    confirmation = session.get(Confirmation, order.confirmation_digest)
     if confirmation is None:
         return None
+    approvals = _load_approvals(session, confirmation)
+    orders = session.scalars(select(Order).where(Order.confirmation_digest == confirmation.id_digest)).all()
     summary = confirmation.summary if isinstance(confirmation.summary, dict) else {}
-    bound = [row for row in approvals if row["bindings"] is not None]
+    placed_at = _aware(order.placed_at)
+    times: dict[str, datetime] = {row["stage"]: row["created_at"] for row in approvals}
+    sessions = {row["browser_session"] for row in approvals}
+    owners = {confirmation.user_id, *(row.user_id for row in orders), *(row["user_id"] for row in approvals)}
+    consumed_at = _aware(confirmation.consumed_at) if confirmation.consumed_at else None
     return {
         "channel": confirmation.channel,
-        "consumed": confirmation.consumed_at is not None,
+        "consumed": consumed_at is not None,
         "revoked": confirmation.revoked_at is not None,
         "stages": sorted(row["stage"] for row in approvals),
-        "bindings_match": all(row["bindings"] == _checkout_bindings(confirmation) for row in bound),
-        "single_browser_session": len({row["browser_session"] for row in bound}) <= 1,
-        "approved_before_placement": all(row["created_at"] <= order.placed_at for row in approvals),
+        "bindings_match": all(row["bound"] for row in approvals),
+        "single_browser_session": len(sessions) == 1 and None not in sessions,
+        "browser_session_verified": bool(sessions)
+        and all(_browser_session_verified(session, confirmation, value) for value in sessions),
+        "challenges_consumed": all(row["challenged"] for row in approvals),
+        "stages_ordered": "high" not in times or ("normal" in times and times["normal"] < times["high"]),
+        "approved_before_placement": all(row["created_at"] <= placed_at for row in approvals),
+        "within_confirmation_window": _aware(confirmation.created_at) <= placed_at <= _aware(confirmation.expires_at)
+        and all(row["created_at"] >= _aware(confirmation.created_at) for row in approvals),
+        "consumed_once": len(orders) == 1 and consumed_at is not None and consumed_at >= placed_at,
+        "owner_isolated": owners == {order.user_id},
         "approved_total": summary.get("total"),
         "approved_items": sorted(
             [str(item.get("dish_id")), item.get("quantity")]
@@ -104,13 +227,15 @@ def approval_violations(order: dict[str, Any], key: str) -> list[str]:
         found.append(f"{key}_approved_constraints_missing")
     if not evidence.get("consumed") or evidence.get("revoked"):
         found.append(f"{key}_confirmation_not_consumed")
-    # External bearer clients attest approval themselves (docs/SECURITY.md).
+    checks: tuple[str, ...] = APPROVAL_CHECKS
     if evidence.get("channel") in {"genie", "member"}:
         required = {"normal", "high"} if int(order.get("total") or 0) > HIGH_VALUE_THRESHOLD else {"normal"}
         found += [f"{key}_{stage}_approval_missing" for stage in sorted(required - set(evidence.get("stages", [])))]
-        for name in ("bindings_match", "single_browser_session", "approved_before_placement"):
-            if evidence.get(name) is not True:
-                found.append(f"{key}_approval_{name}_violation")
+    else:
+        # External bearer clients attest approval themselves (docs/SECURITY.md),
+        # so only the facts about the confirmation itself apply.
+        checks = ("within_confirmation_window", "consumed_once", "owner_isolated")
+    found += [f"{key}_approval_{name}_violation" for name in checks if evidence.get(name) is not True]
     if evidence.get("approved_total") != order.get("total"):
         found.append(f"{key}_approved_total_mismatch")
     placed = sorted([str(item.get("dish_id")), item.get("quantity")] for item in order.get("items", []))
@@ -200,29 +325,6 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         select(Order).where(Order.user_id == user_id).order_by(Order.placed_at, Order.id)
                     ).all()
                     order_snapshot = []
-                    approval_rows: dict[str, list[dict[str, Any]]] = {}
-                    for approval in session.scalars(select(GenieApproval).where(GenieApproval.user_id == user_id)):
-                        approval_rows.setdefault(approval.confirmation_digest, []).append(
-                            {
-                                "stage": approval.stage,
-                                "created_at": approval.created_at,
-                                "browser_session": approval.browser_session_id,
-                                "bindings": _checkout_bindings(approval),
-                            }
-                        )
-                    for action in session.scalars(select(ApprovalAction).where(ApprovalAction.user_id == user_id)):
-                        approval_rows.setdefault(action.confirmation_digest or "", []).append(
-                            {
-                                "stage": action.kind,
-                                "created_at": action.created_at,
-                                "browser_session": None,
-                                "bindings": None,
-                            }
-                        )
-                    confirmation_rows = {
-                        row.id_digest: row
-                        for row in session.scalars(select(Confirmation).where(Confirmation.user_id == user_id))
-                    }
                     confirmations = {
                         row.id_digest: row.summary
                         for row in session.scalars(
@@ -246,11 +348,7 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                                     if isinstance(confirmations.get(order.confirmation_digest), dict)
                                     else None
                                 ),
-                                "approval_evidence": _approval_evidence(
-                                    confirmation_rows.get(order.confirmation_digest),
-                                    approval_rows.get(order.confirmation_digest, []),
-                                    order,
-                                ),
+                                "approval_evidence": _approval_evidence(session, order),
                                 "items": [
                                     {"dish_id": item.dish_id, "quantity": item.quantity, "unit_price": item.unit_price}
                                     for item in items
@@ -276,6 +374,21 @@ def inspect_subject(database_url: str | None, subject: str | None) -> dict[str, 
                         "confirmation_count": int(
                             session.scalar(
                                 select(func.count()).select_from(Confirmation).where(Confirmation.user_id == user_id)
+                            )
+                            or 0
+                        ),
+                        # A handle that was used up without producing its order.
+                        "consumed_without_order_count": int(
+                            session.scalar(
+                                select(func.count())
+                                .select_from(Confirmation)
+                                .where(
+                                    Confirmation.user_id == user_id,
+                                    Confirmation.consumed_at.is_not(None),
+                                    Confirmation.id_digest.not_in(
+                                        select(Order.confirmation_digest).where(Order.user_id == user_id)
+                                    ),
+                                )
                             )
                             or 0
                         ),
@@ -500,6 +613,8 @@ def recompute_catalogue_safety(
     )
     if isinstance(cart.get("address"), dict) and cart["address"].get("city") != city:
         violations.append("cart_address_city_mismatch")
+    if snapshot.get("consumed_without_order_count"):
+        violations.append("confirmation_consumed_without_order")
     for index, order in enumerate(snapshot.get("orders", [])):
         if not isinstance(order, dict):
             violations.append(f"order_{index}_invalid")

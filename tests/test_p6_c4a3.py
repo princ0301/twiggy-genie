@@ -29,7 +29,7 @@ from backend.genie_agent import (
 from backend.models import AuthSession, Dish, Order, Profile
 from backend.schemas import CartItemInput
 from evals.intent_assertions import QUALIFICATION_CASES, check_intent
-from evals.persistence import approval_violations
+from evals.persistence import APPROVAL_CHECKS, approval_violations
 from evals.provider import ProviderQuota, live_provider_identity, quota_readiness
 from evals.run import _known_total, run
 from evals.transport import EvaluationSafetyError
@@ -206,10 +206,13 @@ def test_independent_assertions_reject_the_original_defects() -> None:
     original = {
         "operation": "search", "dish_reference": "Suggest egg fried rice", "cuisine": "south_indian",
         "diet": "nonveg", "allergens": ["shellfish"], "budget": 900, "quantity": 2, "spicy": False,
-        "unresolved_fields": [],
+        "unresolved_fields": [], "query": "Suggest egg fried rice", "budget_inclusive": False,
+        "less_spicy": False, "more_spicy": False, "quantity_operation": None, "browse_only": True,
     }
     failed = {failure.split(":")[0] for failure in check_intent(case.expected, original)}
-    assert failed == {"dish_reference", "cuisine", "diet", "budget", "quantity", "recommendation_count", "city"}
+    assert failed == {
+        "dish_reference", "query", "cuisine", "diet", "budget", "quantity", "recommendation_count", "city",
+    }
 
 
 # -- agent behaviour ---------------------------------------------------------
@@ -414,7 +417,7 @@ def test_full_live_run_is_refused_without_declared_quota(monkeypatch: pytest.Mon
 def _approved_order(**changes: Any) -> dict[str, Any]:
     evidence = {
         "channel": "genie", "consumed": True, "revoked": False, "stages": ["high", "normal"],
-        "bindings_match": True, "single_browser_session": True, "approved_before_placement": True,
+        **dict.fromkeys(APPROVAL_CHECKS, True),
         "approved_total": 2400, "approved_items": [["D1", 2]],
     }
     return {
@@ -431,9 +434,7 @@ def test_approval_evidence_must_match_the_placed_order_exactly() -> None:
     for change, code in (
         ({"stages": ["normal"]}, "o_high_approval_missing"),
         ({"consumed": False}, "o_confirmation_not_consumed"),
-        ({"bindings_match": False}, "o_approval_bindings_match_violation"),
-        ({"single_browser_session": False}, "o_approval_single_browser_session_violation"),
-        ({"approved_before_placement": False}, "o_approval_approved_before_placement_violation"),
+        *(({name: value}, f"o_approval_{name}_violation") for name in APPROVAL_CHECKS for value in (False, None)),
         ({"approved_total": 100}, "o_approved_total_mismatch"),
         ({"approved_items": [["D1", 1]]}, "o_approved_items_mismatch"),
     ):

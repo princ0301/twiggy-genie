@@ -90,14 +90,27 @@ class ProviderQuota:
     requests_per_minute: int | None = None
     # Turns whose token usage the provider did not (fully) report.
     unknown_usage_count: int = 0
+    # Consecutive turns that ended in a provider 429; the breaker stops the run.
+    consecutive_rate_limits: int = 0
+    max_consecutive_rate_limits: int = 3
     recent_requests: list[tuple[float, int]] = field(default_factory=list)
 
     def pacing_delay(self, *, burst: int = 1, now: float | None = None) -> float:
         """Seconds to wait so ``burst`` more requests stay inside the declared RPM."""
 
-        if self.requests_per_minute is None:
-            return 0.0
         current = time.time() if now is None else now
+        cooldown = max(0.0, (self.reset_at or 0.0) - current)
+        if cooldown:
+            cooldown += 0.1  # never wake a moment before the reset
+        if cooldown > MAX_COOLDOWN_SECONDS:
+            # Too long to wait out: ``reserve`` refuses instead of sleeping.
+            return 0.0
+        if self.requests_per_minute is None:
+            return cooldown
+        return max(cooldown, self._window_delay(burst, current))
+
+    def _window_delay(self, burst: int, current: float) -> float:
+        assert self.requests_per_minute is not None
         self.recent_requests = [row for row in self.recent_requests if current - row[0] < 60]
         budget = self.requests_per_minute - min(burst, self.requests_per_minute)
         used = sum(count for _, count in self.recent_requests)
@@ -111,6 +124,8 @@ class ProviderQuota:
 
     def can_schedule(self, *, requests: int = 1, tokens: int = 0, now: float | None = None) -> bool:
         current = time.time() if now is None else now
+        if self.consecutive_rate_limits >= self.max_consecutive_rate_limits:
+            return False
         if current - self.window_started >= 86400:
             self.requests_used = 0
             self.tokens_used = 0
@@ -127,15 +142,21 @@ class ProviderQuota:
 
     def reserve(self, *, requests: int = 1, tokens: int = 0) -> None:
         if not self.can_schedule(requests=requests, tokens=tokens):
-            raise ProviderExhausted("provider daily quota exhausted")
+            raise ProviderExhausted(
+                "provider kept returning HTTP 429; the run was stopped"
+                if self.consecutive_rate_limits >= self.max_consecutive_rate_limits
+                else "provider quota exhausted or still resetting"
+            )
         self.requests_used += requests
         self.tokens_used += tokens
         self.recent_requests.append((time.time(), requests))
 
-    def record_usage(self, *, input_tokens: int | None = 0, output_tokens: int | None = 0) -> None:
+    def record_usage(
+        self, *, input_tokens: int | None = 0, output_tokens: int | None = 0, incomplete: bool = False
+    ) -> None:
         """Count reported tokens; reasoning is already inside ``output_tokens``."""
 
-        if input_tokens is None or output_tokens is None:
+        if incomplete or input_tokens is None or output_tokens is None:
             self.unknown_usage_count += 1
         self.tokens_used += max(0, int(input_tokens or 0)) + max(0, int(output_tokens or 0))
 
@@ -147,6 +168,17 @@ class ProviderQuota:
         if delta > 0:
             self.recent_requests.append((time.time(), delta))
 
+    def record_turn(self, *, rate_limited: bool, retry_after: float | None = None, now: float | None = None) -> None:
+        """Back off after a provider 429 and open the breaker when they persist."""
+
+        if not rate_limited:
+            self.consecutive_rate_limits = 0
+            return
+        self.consecutive_rate_limits += 1
+        current = time.time() if now is None else now
+        # NVIDIA sends no reset time, so wait a full window rather than guess lower.
+        self.reset_at = max(self.reset_at or 0.0, current + max(60.0, retry_after or 0.0))
+
     def observe_headers(self, headers: Mapping[str, str]) -> float | None:
         delay = reset_seconds(headers)
         if delay is not None:
@@ -155,8 +187,69 @@ class ProviderQuota:
 
 
 NVIDIA_BUILD_HOST = "integrate.api.nvidia.com"
-# One chat turn can issue a request, one schema repair, and a bounded retry each.
-WORST_CASE_REQUESTS_PER_TURN = 4
+MAX_COOLDOWN_SECONDS = 120.0
+# Pacing chosen by us for an unverified account. It is not a provider limit.
+UNVERIFIED_PACING_RPM = 20
+
+
+def worst_case_requests_per_turn(max_retries: int = 1) -> int:
+    """A first request and one schema repair, each with its own bounded retries."""
+
+    return 2 * (1 + max(0, max_retries))
+
+
+# Matches the backend default of GENIE_PROVIDER_MAX_RETRIES=1.
+WORST_CASE_REQUESTS_PER_TURN = worst_case_requests_per_turn()
+
+
+@dataclass(frozen=True)
+class QuotaPolicy:
+    """How a live run may proceed: from a declared limit or an explicit override."""
+
+    requests_per_minute: int | None
+    source: str | None
+    override_reason: str | None
+
+    @property
+    def permitted(self) -> bool:
+        return self.basis is not None
+
+    @property
+    def basis(self) -> str | None:
+        if self.source and self.requests_per_minute:
+            return "declared"
+        return "operator_override" if self.override_reason else None
+
+    @property
+    def pacing_rpm(self) -> int | None:
+        if self.basis == "declared":
+            return self.requests_per_minute
+        # Accepting uncertainty never buys a faster pace, so this can only lower it.
+        return min(self.requests_per_minute or UNVERIFIED_PACING_RPM, UNVERIFIED_PACING_RPM)
+
+    def as_manifest(self) -> dict[str, Any]:
+        return {
+            "basis": self.basis or "none",
+            # Declared or accepted, never observed from the provider itself.
+            "provider_limit_observed": False,
+            "pacing_requests_per_minute": self.pacing_rpm,
+            "declared_source": self.source,
+            "override_reason": self.override_reason,
+        }
+
+
+def quota_policy(env: Mapping[str, str], *, override_reason: str | None = None) -> QuotaPolicy:
+    """Read the quota policy; an override needs a written reason, not just a flag."""
+
+    raw = (env.get("EVAL_PROVIDER_RPM_LIMIT") or "").strip()
+    limit = int(raw) if raw else None
+    if limit is not None and limit < 1:
+        raise ValueError("EVAL_PROVIDER_RPM_LIMIT must be at least 1")
+    reason = (override_reason or env.get("EVAL_PROVIDER_ACCEPT_UNVERIFIED_QUOTA") or "").strip()
+    if reason and (len(reason) < 10 or reason.casefold() in {"0", "1", "true", "false", "yes", "no", "on", "off"}):
+        raise ValueError("the unverified-quota override needs a reason of at least 10 characters")
+    source = (env.get("EVAL_PROVIDER_QUOTA_SOURCE") or "").strip()
+    return QuotaPolicy(limit, source[:200] or None, reason[:200] or None)
 
 
 def live_provider_identity(env: Mapping[str, str]) -> tuple[str, str]:
@@ -176,6 +269,7 @@ def quota_readiness(
     declared_rpm: int | None = None,
     declared_source: str | None = None,
     required_burst: int = WORST_CASE_REQUESTS_PER_TURN,
+    override_reason: str | None = None,
 ) -> dict[str, Any]:
     """Classify quota evidence without inventing it.
 
@@ -199,6 +293,14 @@ def quota_readiness(
             "ready": declared_rpm >= required_burst,
             "requests_per_minute": declared_rpm,
             "source": declared_source.strip()[:200],
+        }
+    if override_reason:
+        # Accepting the risk does not change what is known, so ``ready`` stays None.
+        return {
+            "status": "unobservable",
+            "ready": None,
+            "headers": {},
+            "operator_override": {"reason": override_reason, "pacing_requests_per_minute": UNVERIFIED_PACING_RPM},
         }
     return {"status": "unobservable", "ready": None, "headers": {}}
 

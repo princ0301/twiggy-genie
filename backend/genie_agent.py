@@ -7,11 +7,13 @@ from __future__ import annotations
 import asyncio
 import email.utils
 import json
+import math
 import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -118,18 +120,6 @@ def mutation_request_id(thread_id: str, request_id: str) -> str:
     return f"genie:{thread_id}:{request_id}:cart"
 
 
-def _word_quantity(text: str) -> int | None:
-    match = re.search(r"\b(?:make it|set it to|change it to|for|x)\s*(\d{1,2})\b", text)
-    if match:
-        return int(match.group(1))
-    words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
-    match = re.search(r"\b(?:make it|set it to|change it to|for|order|get|add)\s+(one|two|three|four|five)\b", text)
-    if match:
-        return words[match.group(1)]
-    match = re.search(r"\b(?:order|get|add)\s+(?:me\s+)?(\d{1,2})\b", text)
-    return int(match.group(1)) if match else None
-
-
 def _text_restaurant_reference(text: str) -> str | None:
     # "at most 500", "at home" and "from 7pm" are not restaurant names.
     match = re.search(r"\b(?:from|at)\s+(?!(?:most|least|around|about|home|work|night|noon|once|rs|inr)\b|[\d\u20b9])([^,.;!?]+?)(?=\s+(?:for|under|below|within|that arrives|no|without)\b|\s*[,.;!?]|$)", text, flags=re.IGNORECASE)
@@ -175,6 +165,11 @@ _REFERENCE_NOISE = frozenset(
     allergic allergy allergies intolerant free
     budget price priced cost costs costing total limit cap max maximum min minimum spend spending
     inr rs rupee rupees minute minutes min mins hour hours eta delivery time
+    quantity qty number count amount many much away cart selected current already same another extra additional fewer altogether couple dozen
+    increase reduce decrease raise bump update adjust double
+    level scale heat spiciness spicier milder hotter bland moderate moderately slightly bit little touch
+    list compare browse browsing available top
+    don't dont can't cant won't isn't doesn't shouldn't wouldn't couldn't didn't aren't handle tolerate
     """.split()
 ) | frozenset(_NUMBER_WORDS)
 # Temperature and "veg" words can legitimately start a dish name, so they are
@@ -196,11 +191,16 @@ _CUISINES: tuple[tuple[str, str], ...] = (
     (r"mexican", "mexican"),
 )
 _CITY_ALIASES = {"bangalore": "Bengaluru", "bombay": "Mumbai", "new delhi": "Delhi", "madras": "Chennai", "poona": "Pune"}
+_CART_REFERENCE = re.compile(
+    r"\b(?:make|set|change|remove|delete|swap|replace)\s+(?:it|that|this|them|the|my)\b", re.IGNORECASE
+)
 _DIET_STRICTNESS = {"nonveg": 0, "eggetarian": 1, "veg": 2, "jain": 3}
 # Dish spice is 0..5 and "spicy" already means >= 4, so "mild" is the band
-# below the midpoint and "not too spicy" is everything below "spicy".
+# below the midpoint, "not too spicy" is everything below "spicy", and
+# "medium" is the part of that range which still has some heat.
 MILD_MAX_SPICE = 2
 NOT_TOO_SPICY_MAX_SPICE = 3
+MEDIUM_MIN_SPICE = 2
 
 
 def _tokens(text: str) -> list[str]:
@@ -346,8 +346,8 @@ def _text_diet(text: str) -> str | None:
 # Wording that makes a provider's *inferred* diet plausible ("nothing with meat").
 _DIET_EVIDENCE = re.compile(
     r"\b(?:veg\w*|jain\w*|eggetarian|eggless|meatless|meat[\s-]free|plant[\s-]based|shakahari|sat+vi[ck]|vrat|fasting"
-    r"|diet\w*|religious|onions?|garlic"
-    r"|(?:no|not|without|avoid|never|don't|dont|nothing)\b[^,.;!?]*\b(?:meat|flesh|animal\w*|chicken|mutton|fish|eggs?))\b",
+    r"|diet\w*|religious"
+    r"|(?:no|not|without|avoid|never|don't|dont|nothing)\b[^,.;!?]*\b(?:meat|flesh|animal\w*|chicken|mutton|fish|eggs?|onions?|garlic))\b",
     re.IGNORECASE,
 )
 
@@ -427,29 +427,46 @@ def _text_eta(text: str) -> int | None:
 # Keep this definition adjacent to the normalization boundary so all callers
 # use the same currency-aware parser, including real U+20B9 input.
 _CURRENCY = r"(?:inr|rs\.?|rupees?|\u20b9|\u00e2\u201a\u00b9)"
-_AMOUNT = r"(\d{1,3}(?:,\d{2,3})+|\d+)\b(?!,\d)(?!\s*(?:minutes?|mins?)\b)"
+_AMOUNT = (
+    r"((?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?(?:\s*(?:k|thousand)\b)?)(?![\d\w]|[.,]\d)"
+    r"(?!\s*(?:minutes?|mins?|hours?|hrs?)\b)"
+)
+_NOT_EXCEED = r"(?:not|never|n't|no)\s+(?:to\s+)?(?:exceed(?:ing)?|over|above|more\s+than|(?:go|going|cost(?:ing)?)\s+(?:over|above))"
+
+
+def _rupees(value: str) -> Decimal:
+    number = re.sub(r"[^\d.]", "", value)
+    return Decimal(number) * (1000 if re.search(r"(?:k|thousand)$", value.strip(), re.IGNORECASE) else 1)
 
 
 def _parse_budget(text: str) -> tuple[int, bool] | None:
-    """Return ``(maximum payable amount, inclusive wording)`` stated by the user."""
+    """Return ``(maximum payable amount, inclusive wording)`` stated by the user.
 
+    Catalogue prices are whole rupees, so the exact limit becomes the largest
+    whole total it permits: under 300 is 299, but under 300.50 is 300.
+    """
+
+    text = _parse_spice(text).remaining.replace("\u2019", "'")
     if re.search(r"\b(?:not|no longer|never)\s+(?:be\s+)?(?:under|below|less than)\b", text, re.IGNORECASE):
         return None
 
-    def amount(match: re.Match[str]) -> int:
-        return int(next(group for group in match.groups() if group is not None).replace(",", ""))
+    def amount(match: re.Match[str]) -> Decimal:
+        return _rupees(next(group for group in match.groups() if group is not None))
 
-    strict = re.search(rf"\b(?:under|below|less than|cheaper than)\s*{_CURRENCY}?\s*{_AMOUNT}", text, re.IGNORECASE)
+    strict = re.search(
+        rf"\b(?:under|below|(?<!no )less than|cheaper than|lower than)\s*{_CURRENCY}?\s*{_AMOUNT}", text, re.IGNORECASE
+    )
     if strict:
-        return max(0, amount(strict) - 1), False
+        return max(0, math.ceil(amount(strict)) - 1), False
     inclusive = re.search(
-        rf"\b(?:at most|no more than|not more than|up\s*to)\s*{_CURRENCY}?\s*{_AMOUNT}"
+        rf"(?:\bat most|{_NOT_EXCEED}|\bup\s*to)\s*{_CURRENCY}?\s*{_AMOUNT}"
+        rf"|{_AMOUNT}\s*{_CURRENCY}\s*(?:or\s+(?:less|under|below)|max(?:imum)?|tops)\b"
         rf"|\b(?:budget|price\s+cap|spend|limit|max(?:imum)?)\D{{0,20}}{_AMOUNT}"
         rf"|(?<!above )(?<!over )(?<!than )(?<!least ){_CURRENCY}\s*{_AMOUNT}",
         text,
         re.IGNORECASE,
     )
-    return (amount(inclusive), True) if inclusive else None
+    return (math.floor(amount(inclusive)), True) if inclusive else None
 
 
 def _text_budget(text: str) -> int | None:
@@ -457,33 +474,313 @@ def _text_budget(text: str) -> int | None:
     return parsed[0] if parsed else None
 
 
-def _text_spice(text: str) -> tuple[bool | None, bool]:
-    """Return explicit spicy/less-spicy intent without treating negation as a positive."""
-
-    lower = text.casefold()
-    negated = bool(re.search(r"\b(?:not|no|without|avoid|non)[\s-]+(?:too\s+|very\s+|so\s+)?(?:spicy|spice|fiery|hot)\b", lower))
-    less = bool(re.search(r"\b(?:(?:less|low|lightly|mildly)[\s-]+(?:spicy|spiced?)|mild)\b", lower))
-    positive = bool(re.search(r"\b(?:spicy|fiery|hot)\b", lower)) and not negated and not less
-    if positive:
-        return True, False
-    if negated or less:
-        return False, True
-    return None, False
-
-
-def _text_max_spice(text: str) -> int | None:
-    """Map absolute mild wording to a catalogue bound; comparatives need a source dish."""
-
-    lower = text.casefold()
-    if re.search(r"\bnot\s+(?:too|very|so)\s+(?:spicy|hot|fiery)\b", lower):
-        return NOT_TOO_SPICY_MAX_SPICE
-    if re.search(r"\b(?:mild(?:ly)?|low[\s-]spice|(?:not|non|no|without|avoid)[\s-]+(?:spicy|spice|fiery))\b", lower):
-        return MILD_MAX_SPICE
-    return None
-
-
 def _to_count(value: str) -> int:
     return int(value) if value.isdigit() else _NUMBER_WORDS[value.casefold()]
+
+
+# -- spice -------------------------------------------------------------------
+@dataclass(frozen=True)
+class SpiceRequest:
+    minimum: int | None = None
+    maximum: int | None = None
+    # ``None`` means the user said nothing decisive about wanting heat.
+    spicy: bool | None = None
+    less: bool = False
+    # "less"/"more" only for a comparison with something else.
+    comparison: str | None = None
+    # A level was stated that the 0..5 catalogue scale cannot represent.
+    unusable: bool = False
+    # The text without spice wording, so "spice under 3" is never a budget.
+    remaining: str = ""
+
+
+_SPICE_NOUN = r"(?:(?:spice|spiciness|heat)(?:[\s-]+(?:level|limit|rating|scale|cap))?|spicy[\s-]+level)"
+_SPICE_LEVEL = rf"(10|\d|{'|'.join(_NUMBER_WORDS)}|zero)\b(?!\.\d)(?:\s*(?:/|out\s+of)\s*(\d{{1,2}})\b)?(?!\s*(?:{_CURRENCY}|minutes?|mins?)\b)"
+_NEGATED = r"(?:not|no|never|don't|dont|doesn't|shouldn't|mustn't|must\s+not|should\s+not|can't|cannot)"
+# Negated comparators come first: "not above 3" is a maximum.
+_COMPARATORS: tuple[tuple[str, str], ...] = (
+    ("le", rf"at\s+most|up\s*to|{_NEGATED}\s+(?:more|higher|greater|hotter|spicier)\s+than|{_NEGATED}\s+(?:go\s+|be\s+)?(?:above|over|exceed(?:ing)?|beyond)|max(?:imum)?|capped\s+at|within"),
+    ("ge", rf"at\s+least|{_NEGATED}\s+(?:less|lower|milder)\s+than|{_NEGATED}\s+(?:go\s+|be\s+)?(?:below|under)|min(?:imum)?"),
+    ("lt", r"under|below|less\s+than|lower\s+than|milder\s+than"),
+    ("gt", r"over|above|more\s+than|higher\s+than|greater\s+than|hotter\s+than|spicier\s+than"),
+    ("eq", r"exactly|between|from"),
+)
+_COMPARATOR = "(?:" + "|".join(pattern for _, pattern in _COMPARATORS) + ")"
+_SPICE_LINK = r"(?:(?:of|to|at|is|be|should|must|a|the|level|stay|:|=)\s*)*"
+_SPICE_NUMERIC = (
+    # "max spice 2", "spice level under 3", "spice between 1 and 3", "spice 2 or less"
+    rf"(?:\b({_COMPARATOR})\s+(?:a\s+|the\s+)?)?\b({_SPICE_NOUN})\s*{_SPICE_LINK}({_COMPARATOR})?\s*{_SPICE_LINK}{_SPICE_LEVEL}"
+    rf"(?:\s*(?:-|\u2013|to|and)\s*{_SPICE_LEVEL})?(\s+or\s+(?:less|lower|below|under|milder|more|higher|above|over|hotter))?"
+)
+_SPICE_NUMERIC_BEFORE = (
+    # "at most 3 spice", "level 2 spice", "2/5 spice"
+    rf"(?:\b({_COMPARATOR})\s+(?:level\s+)?|\blevel\s+|(?=\d\s*/|\bzero\b)){_SPICE_LEVEL}\s*(?:on\s+the\s+|for\s+)?{_SPICE_NOUN}"
+)
+_SPICE_NUMERIC_THAN = (
+    # "less spicy than 3", "not spicier than level 2"
+    rf"\b((?:{_NEGATED}\s+)?(?:less\s+spicy|milder|more\s+spicy|spicier|hotter))\s+than\s+(?:a\s+|level\s+)*{_SPICE_LEVEL}"
+)
+# Words that may sit between a negation and the spice word it negates. Anything
+# else ("no peanuts, spicy") is a different negated object.
+_NEGATION_FILLER = r"(?:(?:make|making|it|them|this|that|which|be|want|like|need|eat|eating|handle|tolerate|take|have|anything|something|food|dishes|is|are|any|do|a|the|really|overly\s+do|to)\s+)*"
+_ANY_NEGATION = r"\b(?:not|no|non|nothing|never|without|avoid|(?:do|does|is|are|ca|wo|should|would|could|did)n't|dont|cant|cannot)[\s-]+"
+_HEAT = r"(?:spicy|spices?|spiced|fiery|hot)"
+# Provider "spicy" needs some wording for heat; a dish called "chilli ..." is not enough.
+_HEAT_EVIDENCE = re.compile(r"\b(?:spic\w*|hot(?:ter)?|fiery|heat|teekh\w*|kick|punch)\b", re.IGNORECASE)
+
+
+def _comparison_kind(phrase: str | None) -> str | None:
+    if not phrase:
+        return None
+    return next(
+        (kind for kind, pattern in _COMPARATORS if re.fullmatch(pattern, phrase.strip(), re.IGNORECASE)), None
+    )
+
+
+def _level(value: str, scale: str | None) -> int | None:
+    number = 0 if value.casefold() == "zero" else _to_count(value)
+    return number if number <= 5 and scale in {None, "5"} else None
+
+
+def _level_bounds(kind: str, level: int) -> tuple[int | None, int | None]:
+    return {
+        "le": (None, level),
+        "lt": (None, level - 1),
+        "ge": (level, None),
+        "gt": (level + 1, None),
+    }.get(kind, (level, level))
+
+
+def _parse_spice(text: str) -> SpiceRequest:
+    """Read explicit levels, negation, absolute wording and comparisons, in that order.
+
+    Each phrase is consumed once understood, so "not too spicy" can never also
+    count as "spicy".
+    """
+
+    rest = text.replace("\u2019", "'")
+    minimum: int | None = None
+    maximum: int | None = None
+    unusable = False
+
+    def take(pattern: str) -> re.Match[str] | None:
+        nonlocal rest
+        match = re.search(pattern, rest, re.IGNORECASE)
+        if match:
+            rest = f"{rest[: match.start()]} , {rest[match.end() :]}"
+        return match
+
+    def bound(kind: str, value: str, scale: str | None) -> None:
+        nonlocal minimum, maximum, unusable
+        level = _level(value, scale)
+        low, high = _level_bounds(kind, level) if level is not None else (None, None)
+        if level is None or (low is not None and low > 5) or (high is not None and high < 0):
+            unusable = True
+            return
+        if low is not None:
+            minimum = low if minimum is None else max(minimum, low)
+        if high is not None:
+            maximum = high if maximum is None else min(maximum, high)
+
+    # Bounded: a message has at most a couple of explicit levels.
+    for _ in range(3):
+        than = take(_SPICE_NUMERIC_THAN)
+        if than:
+            phrase = than.group(1).casefold()
+            up = bool(re.search(r"more|spicier|hotter", phrase))
+            negated = bool(re.match(_NEGATED, phrase))
+            bound(("le" if up else "ge") if negated else ("gt" if up else "lt"), than.group(2), than.group(3))
+            continue
+        after = take(_SPICE_NUMERIC)
+        if after:
+            before_kind, noun, after_kind, first, scale, second, second_scale, suffix = after.groups()
+            is_limit = bool(re.search(r"(?:limit|cap)$", noun, re.IGNORECASE))
+            kind = _comparison_kind(after_kind) or _comparison_kind(before_kind) or ("le" if is_limit else "eq")
+            if suffix:
+                kind = "ge" if re.search(r"more|higher|above|over|hotter", suffix) else "le"
+            if second is None:
+                bound("le" if is_limit and kind == "eq" else kind, first, scale)
+            elif is_limit:
+                # "change the spice limit from 2 to 4" states a new limit, not a range.
+                bound("le", second, second_scale)
+            else:
+                ends = sorted((_level(first, scale) or 0, _level(second, second_scale or scale) or 0))
+                if _level(first, scale) is None or _level(second, second_scale or scale) is None:
+                    unusable = True
+                else:
+                    minimum, maximum = ends[0], ends[1]
+            continue
+        prefixed = take(_SPICE_NUMERIC_BEFORE)
+        if not prefixed:
+            break
+        bound(_comparison_kind(prefixed.group(1)) or "eq", prefixed.group(2), prefixed.group(3))
+
+    low: int | None = None
+    high: int | None = None
+    less = False
+    comparison: str | None = None
+    softened = False
+    if take(rf"{_ANY_NEGATION}{_NEGATION_FILLER}(?:less\s+spicy|milder)\b"):
+        softened = True
+    if take(rf"{_ANY_NEGATION}{_NEGATION_FILLER}(?:as\s+(?:spicy|hot)|so\s+(?:spicy|hot)\s+as)\b") or take(
+        r"\b(?:less|reduced?|lower|decrease|tone\s+down)\s+(?:the\s+)?(?:spicy|spices?|spiced|hot|heat)\b|\bmilder\b"
+    ):
+        comparison, less = "less", True
+    if take(rf"{_ANY_NEGATION}{_NEGATION_FILLER}(?:spicier|hotter|more\s+spicy)\b"):
+        high, less = NOT_TOO_SPICY_MAX_SPICE, True
+    if take(r"\b(?:more|increase|raise)\s+(?:the\s+)?(?:spicy|spices?|spiced|heat)\b|\b(?:spicier|hotter)\b"):
+        comparison = comparison or "more"
+    if take(rf"{_ANY_NEGATION}(?:(?!\bbut\b)[^,.;!?]){{0,40}}?\btoo\s+(?:much\s+)?{_HEAT}\b") or take(
+        rf"{_ANY_NEGATION}{_NEGATION_FILLER}(?:very|so|overly|super|that|extremely)\s+(?:much\s+)?{_HEAT}\b"
+    ):
+        high, less = NOT_TOO_SPICY_MAX_SPICE, True
+    if take(rf"{_ANY_NEGATION}{_NEGATION_FILLER}(?:too\s+|very\s+)?(?:mild|bland)\b"):
+        low = MILD_MAX_SPICE + 1
+    if take(rf"{_ANY_NEGATION}{_NEGATION_FILLER}(?:spicy|spices?|spiced|fiery)\b") or take(
+        # "don't make the dosa spicy": the negation covers whatever is being made.
+        r"\b(?:do\s+not|don't|dont|never)\s+make\s+[^,.;!?]{0,30}?\b(?:spicy|spiced|fiery)\b"
+    ):
+        high, less = MILD_MAX_SPICE, True
+    if take(r"\b(?:medium|moderate(?:ly)?)[\s-]+(?:spicy|spiced?|hot|heat)\b"):
+        low, high = MEDIUM_MIN_SPICE, NOT_TOO_SPICY_MAX_SPICE
+    if take(r"\b(?:a\s+(?:little|bit|touch)(?:\s+bit)?(?:\s+of)?|slightly|somewhat)\s+(?:spicy|spiced?|heat|hot)\b"):
+        high = NOT_TOO_SPICY_MAX_SPICE
+    if take(r"\b(?:low|lightly|mildly|mild)[\s-]+(?:spicy|spices?|spiced|heat|hot)\b|\bmild(?:ly)?\b"):
+        high, less = MILD_MAX_SPICE, True
+    positive = bool(take(r"\b(?:(?:extra|very|really|super|extremely)\s+)?(?:spicy|fiery)\b"))
+    if positive and high is not None:
+        # "Spicy but not too hot" asks for some heat below the "spicy" band.
+        positive, low = False, max(low or 0, min(MEDIUM_MIN_SPICE, high))
+    decided = less or softened or low is not None or high is not None or comparison is not None
+    return SpiceRequest(
+        minimum=minimum if minimum is not None or maximum is not None else low,
+        maximum=maximum if minimum is not None or maximum is not None else high,
+        spicy=True if positive else (False if decided or minimum is not None or maximum is not None else None),
+        less=less,
+        comparison=comparison,
+        unusable=unusable,
+        remaining=rest,
+    )
+
+
+# -- quantity ----------------------------------------------------------------
+_AMOUNT_WORDS = {"a couple": 2, "a couple of": 2, "half a dozen": 6, "a dozen": 12, "a": 1, "an": 1, "zero": 0}
+_QUANTITY = (
+    rf"((?:half\s+)?a\s+(?:couple(?:\s+of)?|dozen)|zero|{_COUNT})\b(?!\.\d|,\d)"
+    r"(?!\s*(?:minutes?|mins?|hours?|hrs?|days?|rupees?|rs|inr|stars?|km|%)\b)"
+)
+_ADDITIONAL = r"(?:more|additional|extra|further)\b(?!\s+(?:than|things?|time|questions?|options?|spic\w+|cheese|large|hot))"
+
+
+def _amount(value: str) -> int:
+    key = re.sub(r"\s+", " ", value.casefold())
+    return _AMOUNT_WORDS[key] if key in _AMOUNT_WORDS else _to_count(key)
+
+
+def _parse_quantity(text: str) -> tuple[str | None, int | None]:
+    """Return ``(set | add | remove | None, amount)`` from the user's words.
+
+    ``None`` with an amount is a plain portion count ("two dosas"). Suggestion
+    counts and spice levels are removed before looking, so they never match.
+    """
+
+    value = _recommendation_count(_parse_spice(text).remaining)[1].replace("\u2019", "'")
+
+    def find(pattern: str) -> re.Match[str] | None:
+        return re.search(pattern, value, re.IGNORECASE)
+
+    removed = (
+        find(rf"\b(?:remove|delete|drop|cancel|take\s+(?:off|out|away))\s+(?:just\s+|only\s+)?(?:{_QUANTITY}|(an?)\b)")
+        or find(rf"\b(?:reduce|decrease|lower|cut)\b[^,.;!?]*\bby\s+{_QUANTITY}")
+        or find(rf"\b{_QUANTITY}\s+fewer\b")
+    )
+    if removed:
+        return "remove", _amount(next(group for group in removed.groups() if group))
+    if not re.search(r"\bno\s+more\s+than\b", value, re.IGNORECASE):
+        added = find(rf"\b(?:increase|raise|bump)\b[^,.;!?]*\bby\s+{_QUANTITY}") or find(
+            rf"\b{_QUANTITY}\s+{_ADDITIONAL}"
+        ) or find(rf"\banother\s+{_QUANTITY}")
+        if added:
+            return "add", _amount(added.group(1))
+        if find(r"\banother\s+(?!(?:restaurant|option|suggestion|idea|recommendation|place|day|time|thing|one\s+from|kind|type|address)\b)\w"):
+            return "add", 1
+    changed = find(
+        r"\b(?:make|set|change|update|adjust|reduce|decrease|lower|increase|raise|bump|keep)\b([^,.;!?]{0,60}?)"
+        rf"\b(?:to|it|them|at|(?:that|this)(?!\s+one\b))\s+(?:just\s+|only\s+|be\s+)?{_QUANTITY}"
+    )
+    if changed and not re.search(r"budget|limit|cap\b|price|spend|\beta\b|deliver|constraint|address", changed.group(0), re.IGNORECASE):
+        return "set", _amount(changed.group(2))
+    total = find(rf"\b{_QUANTITY}\s+(?:[\w'-]+\s+){{0,3}}?(?:in\s+total|altogether)\b") or find(rf"\btotal\s+of\s+{_QUANTITY}")
+    if total:
+        return "set", _amount(total.group(1))
+    plain = (
+        find(rf"\b(?:for|x)\s*(?:the\s+)?{_QUANTITY}")
+        or find(rf"\b(?:order|get|add|want|need|bring|send|give)\s+(?:me\s+|us\s+)?{_QUANTITY}(?<!\bone)")
+        or find(r"\b(?:order|get|add)\s+(?:me\s+|us\s+)?(one|1)\b")
+    )
+    return None, _amount(plain.group(1)) if plain else None
+
+
+def _grounded_quantity(value: Any, text: str) -> bool:
+    """A provider count must be a number the user actually wrote."""
+
+    words = {re.sub(r"\s+", " ", match.casefold()) for match in re.findall(rf"\b(?:{_COUNT}|(?:half\s+)?a\s+(?:couple|dozen))\b", text, re.IGNORECASE)}
+    amounts = {_amount(word) for word in words}
+    if re.search(r"\b(?:single|another)\b", text, re.IGNORECASE):
+        amounts.add(1)
+    return value in amounts
+
+
+_READ_ONLY = re.compile(
+    # Asking for advice, in any position.
+    r"^\s*(?:(?:hi|hey|hello|ok|okay|so|please|kindly|genie|just|now|then)[\s,]+)*(?:suggest|recommend|advise)\b"
+    r"|\b(?:can|could|would|will|please|kindly|to|might)\s+(?:you\s+)?(?:please\s+|kindly\s+)?(?:suggest|recommend|advise)\b"
+    r"|\b(?:what|which|where)\b[^.;!?]*\b(?:recommend\w*|suggest\w*|should\s+(?:i|we)|good|best|options?|available|do\s+you\s+have|have\s+you\s+got|would\s+(?:you|go|suit))\b"
+    r"|\b(?:do\s+you\s+have|have\s+you\s+got|is\s+there|are\s+there)\s+(?:any|some|a|an)\b"
+    r"|\b(?:any|some|your|few|need|want|give\s+me|looking\s+for)\s+(?:[\w'-]+\s+){0,3}?(?:suggestions?|recommendations?|ideas?|options|choices|alternatives)\b"
+    # Explicitly declining to change anything.
+    r"|\b(?:just|only)\s+(?:browsing|looking|exploring|checking|curious)\b"
+    r"|\b(?:do\s+not|don't|dont|without)\s+(?:add(?:ing)?|order(?:ing)?|buy(?:ing)?|plac(?:e|ing)|chang(?:e|ing))\s+(?:anything|any\s+of|it|them|yet|my\s+cart|to\s+(?:my|the)\s+cart|an?\s+order)\b",
+    re.IGNORECASE,
+)
+_BROWSE_VERB = re.compile(
+    r"^\s*(?:(?:hi|hey|hello|ok|okay|so|please|kindly|can|could|would|will|you|just)[\s,]+)*"
+    r"(?:show|find|search|list|browse|look\s+for|compare|explore)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_MUTATION = re.compile(
+    r"\b(?:add|order|buy|put|get\s+me|remove|delete|replace|swap|make\s+it|set\s+it|change\s+it)\b", re.IGNORECASE
+)
+
+
+_DIRECT_ORDER = re.compile(
+    r"^\W*(?:please\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
+    r"order\s+(?:(?:me|us)\s+)?(?:an?|the|some|one|two|three|four|five|\d+)\s+\w",
+    re.IGNORECASE,
+)
+
+
+def _is_direct_order(text: str) -> bool:
+    """An unconditional "order a ...", with no browsing, sorting or condition in it."""
+
+    return (
+        bool(_DIRECT_ORDER.search(text))
+        and not re.search(r"\b(?:if|unless|by|show|list|compare|options?|results?)\b", text, re.IGNORECASE)
+        and not _is_read_only_request(text)
+    )
+
+
+def _is_read_only_request(text: str) -> bool:
+    """Advice and browsing never authorize a cart or order change.
+
+    Advice wins even if the same message also mentions ordering: the user can
+    confirm in a follow-up, whereas an unwanted change cannot be unasked.
+    """
+
+    value = text.replace("\u2019", "'")
+    if _READ_ONLY.search(value) or _recommendation_count(value)[0] is not None:
+        return True
+    return bool(_BROWSE_VERB.search(value)) and not _EXPLICIT_MUTATION.search(value)
 
 
 def _recommendation_count(text: str) -> tuple[int | None, str]:
@@ -492,27 +789,46 @@ def _recommendation_count(text: str) -> tuple[int | None, str]:
     "Two dosa options" is a number of recommendations, not a cart quantity.
     """
 
-    pattern = (
+    patterns = (
         rf"\b({_COUNT})\s+(?:(?!(?:and|or|then|with|of|plates?|portions?|servings?)\b)[\w'-]+\s+){{0,6}}?"
-        r"(?:options?|choices?|suggestions?|recommendations?|alternatives?|ideas?)\b"
+        r"(?:options?|choices?|suggestions?|recommendations?|alternatives?|ideas?)\b",
+        # "recommend three dosas", "the best five thalis"
+        rf"\b(?:suggest|recommend|show|list)\s+(?:me\s+|us\s+)?(?:the\s+|your\s+)?(?:top\s+|best\s+)?({_COUNT})\b",
+        rf"\b(?:top|best)\s+({_COUNT})\b",
     )
-    match = re.search(pattern, text, re.IGNORECASE)
+    match = next((found for pattern in patterns if (found := re.search(pattern, text, re.IGNORECASE))), None)
     if not match:
         return None, text
     count = _to_count(match.group(1))
     return (count if count >= 1 else None), text[: match.start()] + " , " + text[match.end() :]
 
 
-def _asks_for_suggestions(text: str) -> bool:
-    """A leading request for advice is read-only, whatever operation was proposed."""
+# Non-nullable intent fields for which ``null`` plainly means "not stated".
+# JSON-object providers do not enforce the schema and send null booleans.
+_NULL_MEANS_DEFAULT = frozenset(
+    name
+    for name, info in AgentIntent.model_fields.items()
+    if name != "operation" and info.get_default(call_default_factory=True) is not None
+)
 
-    return bool(
-        re.match(
-            r"^\s*(?:(?:hi|hey|hello|please|can you|could you|would you|will you|kindly)[\s,]+)*(?:suggest|recommend)\b",
-            text,
-            re.IGNORECASE,
-        )
-    )
+
+# Wording that shows the user did raise an optional filter. Diet and allergens are
+# deliberately absent: uncertainty about those must always reach the user.
+_OPTIONAL_FILTER_EVIDENCE = {
+    "cuisine": re.compile(r"\b(?:cuisine|style|type|kind)\b", re.IGNORECASE),
+    "recommendation_count": re.compile(r"\b(?:options?|choices|suggestions?|recommendations?)\b", re.IGNORECASE),
+    "city": re.compile(r"\b(?:city|town|hometown|area|location|near\w*|deliver\w*|there|(?:in|at)\s+\w+)\b", re.IGNORECASE),
+    "max_eta_minutes": re.compile(
+        r"\b(?:min\w*|hours?|time|fast\w*|quick\w*|soon\w*|asap|urgent\w*|hurry|by|before|within)\b", re.IGNORECASE
+    ),
+    "budget": re.compile(
+        rf"\d|{_CURRENCY}|\b(?:budget|cheap\w*|price\w*|cost\w*|afford\w*|expensive|money|spend\w*)\b", re.IGNORECASE
+    ),
+}
+
+
+def _null_defaults(value: dict[str, Any]) -> list[str]:
+    return sorted(name for name in _NULL_MEANS_DEFAULT if name in value and value[name] is None)
 
 
 def _normalize_intent(
@@ -522,7 +838,8 @@ def _normalize_intent(
     *,
     context: str = "",
 ) -> AgentIntent:
-    normalized = dict(value)
+    defaulted = set(_null_defaults(value))
+    normalized = {name: item for name, item in value.items() if name not in defaulted}
     # Groq's compatibility layer has returned these documented legacy names
     # in JSON-object repair mode. Canonicalize only known aliases; every other
     # undocumented field remains rejected by the strict Pydantic model.
@@ -548,45 +865,101 @@ def _normalize_intent(
             for item in normalized.get("allergens", []) + text_allergens
         }
     )
-    recommendation_count, quantity_text = _recommendation_count(source_text)
-    text_quantity = _word_quantity(quantity_text.lower())
+    recommendation_count, _ = _recommendation_count(source_text)
+    quantity_kind, text_quantity = _parse_quantity(source_text)
+    read_only = bool(source_text) and _is_read_only_request(source_text)
+    spice = _parse_spice(source_text)
+    if normalized.get("operation") == "order":
+        normalized["operation"] = "add"
+    elif normalized.get("operation") == "place":
+        normalized["operation"] = "checkout"
     if source_text:
         normalized["recommendation_count"] = recommendation_count
-    if text_quantity is not None:
-        normalized["quantity"] = text_quantity
-    elif recommendation_count is not None and normalized.get("quantity") == recommendation_count:
-        normalized["quantity"] = None
-    elif (
-        normalized.get("quantity") == 1
-        and normalized.get("operation") in {"search", "add", "order", "clarify"}
-        and not re.search(r"\b(?:1|one|single|an?)\b", source_text, re.IGNORECASE)
-    ):
-        # One portion is already the default; do not record it as a user choice.
-        normalized["quantity"] = None
-    if normalized.get("operation") in {"add", "order", "clarify"} and (
-        recommendation_count is not None or _asks_for_suggestions(source_text)
-    ):
-        # Asking for suggestions never authorizes a cart mutation.
-        normalized["operation"] = "search"
-        normalized["quantity_operation"] = None
+        if text_quantity is not None:
+            normalized["quantity"] = text_quantity
+        elif not _grounded_quantity(normalized.get("quantity"), f"{context} . {spice.remaining}") or (
+            recommendation_count is not None and normalized.get("quantity") == recommendation_count
+        ):
+            # An unstated count is the default portion, not a user choice.
+            normalized["quantity"] = None
+        if read_only:
+            quantity_kind = None
+            uncertain = normalized.get("operation") == "clarify" and bool(normalized.get("unresolved_fields"))
+            if not uncertain and normalized.get("operation") not in {"search", "track", "decline"}:
+                # Asking for suggestions never authorizes a mutation.
+                normalized["operation"] = "search"
+        elif quantity_kind is not None and (
+            normalized.get("operation") in {"search", "add", "set_quantity", "remove"}
+            # A provider that asked for clarification is overruled only when a dish is named.
+            or (
+                normalized.get("operation") == "clarify"
+                and (normalized.get("dish_reference") or _text_request_reference(spice.remaining))
+            )
+        ):
+            normalized["operation"] = {"set": "set_quantity", "add": "add", "remove": "remove"}[quantity_kind]
+        elif (
+            spice.comparison is not None
+            and normalized.get("operation") in {"add", "clarify", "set_quantity"}
+            # "A less spicy dosa" describes a new dish; "less spicy please" does not.
+            and (_CART_REFERENCE.search(source_text) or not _text_request_reference(spice.remaining))
+        ):
+            normalized["operation"] = "replace"
+        elif (
+            normalized.get("operation") == "search"
+            and _is_direct_order(source_text)
+            and _text_request_reference(spice.remaining)
+        ):
+            # "Order a thali" is an instruction, even if the provider only searched.
+            normalized["operation"] = "add"
+        if quantity_kind == "set" and text_quantity == 0:
+            normalized["operation"], normalized["quantity"] = "remove", None
+        elif normalized.get("operation") == "remove" and quantity_kind != "remove":
+            # "Remove the dosa" means the whole line.
+            normalized["quantity"] = None
+        normalized["quantity_operation"] = {"set_quantity": "set", "add": "add", "remove": "remove"}.get(
+            str(normalized.get("operation"))
+        )
+        normalized["browse_only"] = normalized.get("operation") == "search"
     text_eta = _text_eta(source_text)
     if text_eta is not None:
         normalized["max_eta_minutes"] = text_eta
     text_budget = _parse_budget(source_text)
+    if isinstance(normalized.get("budget"), float) and math.isfinite(normalized["budget"]):
+        # Whole-rupee prices: 300.50 can only ever be spent up to 300.
+        normalized["budget"] = math.floor(normalized["budget"])
     if text_budget is not None:
         normalized["budget"], normalized["budget_inclusive"] = text_budget
+    elif isinstance(normalized.get("budget"), int):
+        # "Spice limit 5" is not also a budget of INR 5.
+        proposed = normalized["budget"]
+        stated, elsewhere = (
+            {limit for number in re.findall(r"\d+", part) for limit in (int(number), int(number) - 1)}
+            for part in (source_text, spice.remaining)
+        )
+        if proposed in stated and proposed not in elsewhere:
+            normalized["budget"], normalized["budget_inclusive"] = None, False
+    if normalized.get("budget") is None:
+        # Without a limit there is no boundary to include.
+        normalized["budget_inclusive"] = False
     if source_text:
         normalized["city"] = _text_city(source_text)
         normalized["diet"] = _ground_diet(normalized.get("diet"), source_text, context)
-    text_spicy, text_less_spicy = _text_spice(source_text)
-    if text_spicy is not None:
-        normalized["spicy"] = text_spicy
-    if text_less_spicy:
-        normalized["less_spicy"] = True
     if source_text:
+        if spice.spicy is not None:
+            normalized["spicy"] = spice.spicy
+        elif not _HEAT_EVIDENCE.search(f"{context} . {source_text}"):
+            normalized["spicy"] = False
+        normalized["less_spicy"] = spice.less
+        normalized["more_spicy"] = spice.comparison == "more"
         # Numeric bounds are filters, so take them from the user's words only.
-        normalized["min_spice"] = None
-        normalized["max_spice"] = _text_max_spice(source_text)
+        normalized["min_spice"], normalized["max_spice"] = spice.minimum, spice.maximum
+        if (
+            spice.comparison == "less"
+            and spice.maximum is None
+            and normalized.get("operation") in {"search", "add"}
+        ):
+            # Without a cart dish to compare with, "less spicy" is "not too spicy".
+            normalized["max_spice"] = NOT_TOO_SPICY_MAX_SPICE
     restaurant_reference = _text_restaurant_reference(source_text)
     if restaurant_reference:
         normalized["restaurant_reference"] = restaurant_reference
@@ -595,8 +968,8 @@ def _normalize_intent(
     if source_text:
         normalized["cuisine"] = _ground_cuisine(normalized.get("cuisine"), source_text, context)
         reference = _ground_reference(provider_reference, source_text)
-        fallback = _text_request_reference(source_text)
-        if reference is None and normalized.get("operation") in {"search", "add", "order", "clarify"}:
+        fallback = _text_request_reference(spice.remaining)
+        if reference is None and normalized.get("operation") in {"search", "add", "clarify"}:
             reference = fallback
         # A bare cuisine is a filter, not a dish. "Biryani" is legitimately both.
         if reference and any(
@@ -607,16 +980,21 @@ def _normalize_intent(
             reference = None
         normalized["dish_reference"] = normalized["query"] = reference
         reference_resolved = reference is not None
-    if normalized.get("operation") == "order":
-        normalized["operation"] = "add"
-    elif normalized.get("operation") == "place":
-        normalized["operation"] = "checkout"
     if normalized.get("restaurant_reference") and restaurant_reference:
         normalized["restaurant_reference"] = restaurant_reference
     unresolved = set(normalized.get("unresolved_fields", []))
     if reference_resolved:
         unresolved.discard("dish_reference")
         unresolved.discard("query")
+    if source_text:
+        # A filter the user never brought up is not an ambiguity. Cuisine may be,
+        # but only while there is nothing else to search by.
+        unresolved -= {
+            field
+            for field, evidence in _OPTIONAL_FILTER_EVIDENCE.items()
+            if not evidence.search(source_text)
+            and (field != "cuisine" or reference_resolved or normalized.get("cuisine"))
+        }
     if (reference_resolved or normalized.get("cuisine")) and not restaurant_reference:
         # Not naming a restaurant is normal, not an ambiguity to clarify.
         unresolved -= {"restaurant", "restaurant_reference", "restaurant_name"}
@@ -626,6 +1004,10 @@ def _normalize_intent(
         unresolved.discard("quantity")
     if text_budget is not None:
         unresolved.discard("budget")
+    if spice.unusable:
+        unresolved.add("spice_level")
+    elif source_text:
+        unresolved -= {"spicy", "less_spicy", "min_spice", "max_spice"}
     normalized["unresolved_fields"] = sorted(unresolved)
     # A constrained request can be actionable even when the provider calls
     # it ``clarify`` (for example, "something spicy under 300"). Preserve any
@@ -641,9 +1023,14 @@ def _normalize_intent(
         or normalized.get("budget") is not None
         or normalized.get("max_eta_minutes") is not None
         or normalized.get("spicy")
+        or normalized.get("min_spice") is not None
+        or normalized.get("max_spice") is not None
     )
+    if quantity_kind in {"set", "remove"}:
+        # An unresolved cart edit must never turn into a new order.
+        actionable = False
     if actionable and normalized.get("operation") == "clarify" and not normalized.get("unresolved_fields"):
-        normalized["operation"] = "add"
+        normalized["operation"] = normalized["quantity_operation"] = "add"
     return AgentIntent.model_validate(normalized)
 
 
@@ -651,9 +1038,16 @@ def _explicit_policy_conflict(text: str, intent: dict[str, Any], profile: dict[s
     lower = text.casefold()
     diet = str(profile.get("diet", "")).casefold()
     def mentioned(term: str) -> bool:
-        return bool(re.search(rf"\b{re.escape(term)}\b", lower)) and not bool(
-            re.search(rf"\b(?:no|without|avoid|not|allergic\s+to)\s+(?:\w+\s+)?{re.escape(term)}\b", lower)
+        name = re.escape(term)
+        # Drop the mentions that exclude the term ("no gluten", "gluten-free"); any
+        # mention left over is a request for it.
+        wanted = re.sub(
+            rf"\b(?:no|without|avoid|not|allergic\s+to|free\s+(?:of|from))\s+(?:\w+\s+)?{name}\b"
+            rf"|\b{name}[\s-]+free\b(?!\s+(?:delivery|shipping|with)\b)",
+            " ",
+            lower,
         )
+        return bool(re.search(rf"\b{name}\b", wanted))
 
     nonveg_terms = [term for term in ("chicken", "mutton", "fish", "meat", "nonveg") if mentioned(term)]
     if diet in {"veg", "jain"} and nonveg_terms:
@@ -815,8 +1209,17 @@ class ProviderTelemetry:
     reasoning_tokens: int | None = None
     # Requests that may have consumed tokens without reporting them.
     usage_unreported_count: int = 0
+    # Successful responses that reported usage but no reasoning detail. Such a
+    # request makes the reasoning total unknown, which is not a measured zero.
+    reasoning_unreported_count: int = 0
+    # Repeats of the same request after HTTP 429/5xx. Asking the model to fix an
+    # invalid answer is ``repair_count``; a dropped connection is a transport failure.
     retry_count: int = 0
+    repair_count: int = 0
+    transport_failure_count: int = 0
     validation_failures: int = 0
+    # Null booleans/lists accepted as "not stated" instead of forcing a repair.
+    null_defaulted_fields: list[str] = field(default_factory=list)
     latency_ms: int = 0
     request_count: int = 0
     rate_limit_count: int = 0
@@ -828,11 +1231,21 @@ class ProviderTelemetry:
     endpoint_host: str | None = None
     rate_limit_headers: dict[str, str] = field(default_factory=dict)
     validation_error_fields: list[str] = field(default_factory=list)
+    # "field:pydantic_error_type" for the latest failure; never the rejected value.
+    validation_error_types: list[str] = field(default_factory=list)
+
+    @property
+    def reasoning_tokens_or_unknown(self) -> int | None:
+        """The reasoning total, only when every counted response reported it."""
+
+        return None if self.reasoning_unreported_count else self.reasoning_tokens
 
     def record_usage(self, usage: Any) -> None:
         parsed = parse_provider_usage(usage)
         if parsed["input_tokens"] is None or parsed["output_tokens"] is None:
             self.usage_unreported_count += 1
+        if parsed["reasoning_tokens"] is None:
+            self.reasoning_unreported_count += 1
         for name, value in parsed.items():
             if value is not None:
                 setattr(self, name, (getattr(self, name) or 0) + value)
@@ -936,7 +1349,8 @@ class OpenAICompatibleProvider:
                 " Boolean fields must be true or false, never null."
                 " dish_reference is only the dish name as the user wrote it. Set cuisine and diet only when the"
                 " user states them. quantity is portions to buy; recommendation_count is how many suggestions"
-                " the user asked for. List unresolved_fields only for ambiguous references the user made."
+                " the user asked for. quantity_operation is set for a new total, add for more, remove for fewer."
+                " Set min_spice or max_spice only when the user states a spice level. List unresolved_fields only for ambiguous references the user made."
             )
         last_error: Exception | None = None
         stop_repair = False
@@ -945,11 +1359,14 @@ class OpenAICompatibleProvider:
             if repair_attempt == 0:
                 response_format = {"type": "json_schema", "json_schema": {"name": "intent", "strict": True, "schema": schema}}
             else:
+                self.telemetry.repair_count += 1
                 messages.append({"role": "user", "content": "Repair the previous output. Return one valid JSON object matching the intent schema; do not add fields."})
                 response_format = {"type": "json_object"}
             for attempt in range(self.settings.genie_provider_max_retries + 1):
                 started = time.perf_counter()
                 request_elapsed_recorded = False
+                # Set while a request may have used tokens nobody has counted yet.
+                usage_pending = True
                 try:
                     timeout = httpx.Timeout(self.settings.genie_request_timeout_seconds)
                     self.telemetry.request_count += 1
@@ -1000,6 +1417,9 @@ class OpenAICompatibleProvider:
                         if header_value is not None:
                             self.telemetry.rate_limit_headers[header_name] = header_value
                     if response.status_code == 429 or response.status_code >= 500:
+                        if response.status_code >= 500:
+                            self.telemetry.usage_unreported_count += 1
+                        usage_pending = False
                         if response.status_code == 429:
                             self.telemetry.rate_limit_count += 1
                             self.telemetry.failure_code = "UPSTREAM_429"
@@ -1014,12 +1434,15 @@ class OpenAICompatibleProvider:
                             self.telemetry.retry_delays_ms.append(retry_after * 1000)
                             await asyncio.sleep(retry_after)
                             continue
+                    if response.status_code >= 400:
+                        usage_pending = False
                     response.raise_for_status()
                     body = response.json()
                     response_model = body.get("model")
                     if isinstance(response_model, str) and response_model:
                         self.telemetry.response_model = response_model
                     self.telemetry.record_usage(body.get("usage"))
+                    usage_pending = False
                     message = body["choices"][0]["message"]
                     content = message.get("content")
                     if not isinstance(content, str) or not content.strip():
@@ -1038,19 +1461,25 @@ class OpenAICompatibleProvider:
                         parsed = json.loads(content[start : end + 1])
                     if not isinstance(parsed, dict):
                         raise ValueError("provider intent is not an object")
+                    self.telemetry.null_defaulted_fields = sorted(
+                        {*self.telemetry.null_defaulted_fields, *_null_defaults(parsed)}
+                    )
                     return _normalize_intent(parsed, text, context=_user_context(state)).model_dump()
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                     last_error = exc
                     if not request_elapsed_recorded:
                         self.telemetry.latency_ms += round((time.perf_counter() - started) * 1000)
-                    self.telemetry.validation_failures += 1
+                    if usage_pending:
+                        self.telemetry.usage_unreported_count += 1
+                    if not isinstance(exc, httpx.HTTPError):
+                        self.telemetry.validation_failures += 1
                     if isinstance(exc, httpx.HTTPStatusError):
                         if self.telemetry.failure_code not in {"UPSTREAM_429", "UPSTREAM_RESET_WINDOW"}:
                             self.telemetry.failure_code = "UPSTREAM_HTTP_ERROR"
                         stop_repair = True
                     elif isinstance(exc, httpx.HTTPError):
                         self.telemetry.failure_code = "UPSTREAM_NETWORK_ERROR"
-                        self.telemetry.usage_unreported_count += 1
+                        self.telemetry.transport_failure_count += 1
                         stop_repair = True
                     elif isinstance(exc, json.JSONDecodeError):
                         self.telemetry.failure_code = "INVALID_INTENT_JSON"
@@ -1059,6 +1488,12 @@ class OpenAICompatibleProvider:
                         self.telemetry.validation_error_fields = sorted(
                             {
                                 ".".join(str(part) for part in error.get("loc", ()))
+                                for error in exc.errors()
+                            }
+                        )[:16]
+                        self.telemetry.validation_error_types = sorted(
+                            {
+                                ".".join(str(part) for part in error.get("loc", ())) + ":" + str(error.get("type"))
                                 for error in exc.errors()
                             }
                         )[:16]
@@ -1074,13 +1509,15 @@ class OpenAICompatibleProvider:
             "model": self.model,
             "request_count": self.telemetry.request_count,
             "retry_count": self.telemetry.retry_count,
+            "repair_count": self.telemetry.repair_count,
+            "transport_failure_count": self.telemetry.transport_failure_count,
             "rate_limit_count": self.telemetry.rate_limit_count,
             "last_status": self.telemetry.last_status,
             "retry_after_seconds": self.telemetry.last_retry_after_seconds,
             "retry_delays_ms": list(self.telemetry.retry_delays_ms),
             "input_tokens": self.telemetry.input_tokens,
             "output_tokens": self.telemetry.output_tokens,
-            "reasoning_tokens": self.telemetry.reasoning_tokens,
+            "reasoning_tokens": self.telemetry.reasoning_tokens_or_unknown,
             "usage_unreported_count": self.telemetry.usage_unreported_count,
             "latency_ms": self.telemetry.latency_ms,
             "failure_code": self.telemetry.failure_code or "PROVIDER_UNAVAILABLE",
@@ -1088,6 +1525,7 @@ class OpenAICompatibleProvider:
             "endpoint_host": self.telemetry.endpoint_host,
             "rate_limit_headers": dict(self.telemetry.rate_limit_headers),
             "validation_error_fields": list(self.telemetry.validation_error_fields),
+            "validation_error_types": list(self.telemetry.validation_error_types),
         }
         raise ProviderFailure(
             "The configured language provider could not produce a valid intent.", telemetry=telemetry
@@ -1115,6 +1553,18 @@ def _tool_payload(result: Any) -> Any:
     return {}
 
 
+_MUTATING_TOOLS = frozenset(
+    {
+        "add_to_cart",
+        "preview_order",
+        "place_order",
+        "cancel_order",
+        "update_cart_budget",
+        "revise_cart_constraints",
+    }
+)
+
+
 class MCPToolClient:
     def __init__(
         self,
@@ -1122,13 +1572,17 @@ class MCPToolClient:
         *,
         emit: Callable[[str, dict[str, Any]], None],
         assert_execution_fence: Callable[[], Awaitable[None]] | None = None,
+        read_only: bool = False,
     ):
         self.token = token
         self.emit = emit
         self.assert_execution_fence = assert_execution_fence
+        self.read_only = read_only
         self.calls = 0
 
     async def call(self, session: ClientSession, name: str, arguments: dict[str, Any]) -> Any:
+        if self.read_only and name in _MUTATING_TOOLS:
+            raise ToolFailure("READ_ONLY_TURN", "A request for suggestions cannot change your cart or order.", {})
         if self.assert_execution_fence is not None:
             await self.assert_execution_fence()
         self.calls += 1
@@ -1308,14 +1762,28 @@ class GenieAgent:
                 current["validation_failures"] = telemetry.validation_failures
             return current
 
-        def resolve_line(intent: dict[str, Any], cart: dict[str, Any], checkpoint: dict[str, Any]) -> dict[str, Any] | None:
+        def matching_lines(intent: dict[str, Any], cart: dict[str, Any]) -> list[dict[str, Any]]:
+            """Cart lines whose dish the user named; an exact name beats a partial one."""
+
+            reference = _catalogue_query(intent.get("dish_reference") or intent.get("query"))
+            if not reference:
+                return []
+            names = [(item, str(item.get("name", "")).casefold()) for item in cart.get("items", [])]
+            wanted = reference.casefold()
+            exact = [item for item, name in names if _catalogue_query(name) == wanted]
+            return exact or [item for item, name in names if wanted in name]
+
+        def resolve_line(
+            intent: dict[str, Any], cart: dict[str, Any], checkpoint: dict[str, Any], *, replacing: bool = False
+        ) -> dict[str, Any] | None:
             items = cart.get("items", [])
-            reference = intent.get("dish_reference") or intent.get("query")
-            if reference:
-                matches = [item for item in items if reference.lower() in str(item.get("name", "")).lower()]
+            if intent.get("dish_reference") or intent.get("query"):
+                matches = matching_lines(intent, cart)
                 if len(matches) == 1:
                     return matches[0]
-                if len(matches) > 1:
+                # A named dish that is not in the cart must never fall through to
+                # some other line. In a swap the name may be the *new* dish.
+                if matches or not replacing:
                     return None
             last_id = checkpoint.get("last_dish_id")
             if last_id:
@@ -1364,6 +1832,8 @@ class GenieAgent:
                 or intent.get("budget") is not None
                 or intent.get("max_eta_minutes") is not None
                 or intent.get("spicy")
+                or intent.get("min_spice") is not None
+                or intent.get("max_spice") is not None
                 or intent.get("restaurant_reference")
             )
             cart_edit_operation = operation in {"set_quantity", "remove", "replace"} or bool(
@@ -1412,6 +1882,7 @@ class GenieAgent:
                             self.token,
                             emit=record,
                             assert_execution_fence=self.assert_execution_fence,
+                            read_only=operation == "search" or _is_read_only_request(current["text"]),
                         )
 
                         if operation == "checkout":
@@ -1492,8 +1963,10 @@ class GenieAgent:
                             constraints["max_total"] = min(old_limit, intent["budget"]) if old_limit is not None else intent["budget"]
                         if intent.get("max_eta_minutes") is not None:
                             constraints["max_eta_minutes"] = min(constraints.get("max_eta_minutes", intent["max_eta_minutes"]), intent["max_eta_minutes"])
-                        if intent.get("spicy"):
+                        if intent.get("spicy") and operation != "replace":
                             constraints["min_spice"] = max(constraints.get("min_spice") or 0, 4)
+                        if intent.get("min_spice") is not None and operation != "replace":
+                            constraints["min_spice"] = max(constraints.get("min_spice") or 0, intent["min_spice"])
                         if intent.get("max_spice") is not None and operation != "replace":
                             old_spice = constraints.get("max_spice")
                             constraints["max_spice"] = (
@@ -1537,6 +2010,15 @@ class GenieAgent:
                                 patch = {key: constraints[key] for key in ("max_total", "min_spice", "max_spice", "max_eta_minutes") if key in constraints}
                                 if intent.get("max_eta_minutes") is not None:
                                     patch["max_eta_minutes"] = intent["max_eta_minutes"]
+                                # A revision replaces the old bound once the user approves
+                                # it in the browser; merging could only ever tighten it.
+                                for bound, opposite in (("min_spice", "max_spice"), ("max_spice", "min_spice")):
+                                    if intent.get(bound) is not None:
+                                        patch[bound] = intent[bound]
+                                        if intent.get(opposite) is None and opposite in patch and (
+                                            patch["min_spice"] > patch["max_spice"]
+                                        ):
+                                            patch[opposite] = None
                                 if not patch:
                                     current["result_text"] = "What safety constraint should I propose changing?"
                                     add_event(current, "assistant_text_delta", {"text": current["result_text"]})
@@ -1564,7 +2046,7 @@ class GenieAgent:
                                 result = await client.call(
                                     session,
                                     "search_dishes",
-                                    {"quantity": 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": intent.get("query"), "constraints": constraints}},
+                                    {"quantity": 1, "filters": {"city": self.profile.get("city"), "cuisine": intent.get("cuisine"), "query": _catalogue_query(intent.get("query")), "constraints": constraints}},
                                 )
                                 names = [
                                     item.get("dish", item).get("name", item.get("id", "dish"))
@@ -1617,25 +2099,78 @@ class GenieAgent:
                         # normal dish discovery into a cart-line mutation.
                         # Only explicit "more/additional" language mutates an
                         # existing line.
-                        add_more = bool(re.search(r"\b(?:add|another)\s+(?:one|two|\d+)\s+(?:more|additional)\b", current["text"].lower()))
-                        mutate_existing = operation in {"set_quantity", "remove", "replace"} or (operation == "add" and add_more)
-                        cart = await client.call(session, "view_cart", {}) if mutate_existing else None
+                        additive = operation == "add" and _parse_quantity(current["text"])[0] == "add"
+                        named = bool(intent.get("dish_reference") or intent.get("query"))
+                        mutate_existing = operation in {"set_quantity", "remove", "replace"} or additive
+                        cart = None
+                        if mutate_existing or (
+                            # "Add two dosas" with that dosa already in the cart adds to
+                            # its line instead of picking another variant by rating.
+                            operation == "add"
+                            and named
+                            and not intent.get("restaurant_reference")
+                            and not re.search(r"\b(?:different|other|instead)\b", current["text"], re.IGNORECASE)
+                        ):
+                            cart = await client.call(session, "view_cart", {})
+                        source = (
+                            resolve_line(intent, cart, current.get("checkpoint", {}), replacing=operation == "replace")
+                            if cart is not None
+                            else None
+                        )
+                        if operation == "add" and named:
+                            if additive and source is None and len(matching_lines(intent, cart or {})) > 1:
+                                current["result_text"] = "Which cart item should I change?"
+                                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                return current
+                            # A named dish that is not in the cart is a new order.
+                            mutate_existing = source is not None
                         if mutate_existing:
-                            source = resolve_line(intent, cart or {}, current.get("checkpoint", {}))
                             if source is None:
                                 current["result_text"] = "Which cart item should I change?"
+                                if named and not matching_lines(intent, cart or {}):
+                                    current["result_text"] = (
+                                        f"I couldn't find {intent.get('dish_reference') or intent.get('query')} in your "
+                                        "cart, so I changed nothing. Which cart item should I change?"
+                                    )
+                                add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                return current
+                            if operation == "set_quantity" and intent.get("quantity") is None:
+                                current["result_text"] = f"How many {source.get('name', 'of that dish')} would you like in total?"
                                 add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                 return current
                             if operation == "replace":
                                 source_spice = int(source.get("spice_level", 0))
-                                if source_spice <= 0:
-                                    current["result_text"] = "That dish is already the least spicy item in your cart."
+                                hotter = bool(intent.get("more_spicy"))
+                                wording = "spicier" if hotter else "less-spicy"
+                                if source_spice >= 5 if hotter else source_spice <= 0:
+                                    current["result_text"] = (
+                                        f"That dish is already the {'most' if hotter else 'least'} spicy item available."
+                                    )
                                     add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                     return current
-                                search = await client.call(session, "search_dishes", {"quantity": source["quantity"], "replacing_dish_id": source["dish_id"], "filters": {"query": intent.get("query"), "constraints": {**constraints, "max_spice": source_spice - 1}}})
+                                bounds = dict(constraints)
+                                if hotter:
+                                    bounds["min_spice"] = max(bounds.get("min_spice") or 0, source_spice + 1)
+                                else:
+                                    ceiling = bounds.get("max_spice")
+                                    bounds["max_spice"] = min(source_spice - 1, 5 if ceiling is None else ceiling)
+                                # An explicit level in the same message narrows the comparison.
+                                if intent.get("min_spice") is not None:
+                                    bounds["min_spice"] = max(bounds.get("min_spice") or 0, intent["min_spice"])
+                                if intent.get("max_spice") is not None:
+                                    ceiling = bounds.get("max_spice")
+                                    bounds["max_spice"] = min(intent["max_spice"], 5 if ceiling is None else ceiling)
+                                if (bounds.get("min_spice") or 0) > (5 if bounds.get("max_spice") is None else bounds["max_spice"]):
+                                    current["result_text"] = (
+                                        "That spice level conflicts with the one already set for this cart. "
+                                        "Ask me to change the spice limit first; I will not guess which one you want."
+                                    )
+                                    add_event(current, "assistant_text_delta", {"text": current["result_text"]})
+                                    return current
+                                search = await client.call(session, "search_dishes", {"quantity": source["quantity"], "replacing_dish_id": source["dish_id"], "filters": {"query": _catalogue_query(intent.get("query")), "constraints": bounds}})
                                 candidates = search.get("items", [])
                                 if not candidates:
-                                    current["result_text"] = "I could not find a strictly less-spicy eligible replacement."
+                                    current["result_text"] = f"I could not find a strictly {wording} eligible replacement."
                                     add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                                     return current
                                 target = cast(dict[str, Any], candidates[0].get("dish", candidates[0]))
@@ -1643,10 +2178,16 @@ class GenieAgent:
                                 if intent.get("quantity") is not None:
                                     args["quantity"] = intent["quantity"]
                             else:
-                                mutation_operation = "remove" if operation == "remove" else ("add" if operation == "add" else "set")
+                                mutation_operation = {"remove": "remove", "add": "add"}.get(operation, "set")
+                                quantity = intent.get("quantity")
+                                if operation == "remove" and quantity is not None:
+                                    # The remove tool deletes the whole line, so taking away
+                                    # part of it is a versioned set to what is left.
+                                    left = int(source.get("quantity", 0)) - int(quantity)
+                                    mutation_operation, quantity = ("set", left) if left > 0 else ("remove", None)
                                 args = {"dish_id": source["dish_id"], "operation": mutation_operation, "expected_version": (cart or {}).get("version"), "request_id": mutation_request_id(current["thread_id"], current["request_id"]), "constraints": constraints}
-                                if operation != "remove":
-                                    args["quantity"] = intent.get("quantity")
+                                if mutation_operation != "remove":
+                                    args["quantity"] = quantity or 1
                         else:
                             if intent.get("restaurant_reference"):
                                 restaurant_items: list[dict[str, Any]] = []
@@ -1694,7 +2235,7 @@ class GenieAgent:
                                         "get_menu",
                                         {
                                             "restaurant_id": exact_restaurant["id"],
-                                            "query": intent.get("query") or intent.get("dish_reference"),
+                                            "query": _catalogue_query(intent.get("query") or intent.get("dish_reference")),
                                             "limit": 100,
                                             "offset": menu_offset,
                                             "constraints": constraints,
@@ -1713,7 +2254,7 @@ class GenieAgent:
                                     projected_arguments: dict[str, Any] = {
                                         "quantity": intent.get("quantity") or 1,
                                         "filters": {
-                                            "query": intent.get("query") or intent.get("dish_reference"),
+                                            "query": _catalogue_query(intent.get("query") or intent.get("dish_reference")),
                                             "cuisine": intent.get("cuisine"),
                                             "constraints": constraints,
                                         },
@@ -1740,7 +2281,7 @@ class GenieAgent:
                                     "search_complete": not bool(projected_cursor),
                                 }
                             else:
-                                search_query = intent.get("query")
+                                search_query = _catalogue_query(intent.get("query"))
                                 search_items: list[dict[str, Any]] = []
                                 search_cursor: str | None = None
                                 search_cart_version: int | None = None
@@ -1851,7 +2392,13 @@ class GenieAgent:
                                 },
                             )
                         add_event(current, "cart_update", _safe_cart(cart))
-                        current["result_text"] = "I updated your cart. Say checkout when you want me to prepare a preview."
+                        changed = next(
+                            (item for item in cart.get("items", []) if item.get("dish_id") == preferred_id), None
+                        )
+                        current["result_text"] = "I updated your cart"
+                        if changed and changed.get("name") and changed.get("quantity"):
+                            current["result_text"] += f": it now has {changed['quantity']} × {changed['name']}"
+                        current["result_text"] += ". Say checkout when you want me to prepare a preview."
                         add_event(current, "assistant_text_delta", {"text": current["result_text"]})
                         return current
 
@@ -1867,7 +2414,16 @@ class GenieAgent:
                 "provider_usage": {
                     "input_tokens": current.get("input_tokens", 0),
                     "output_tokens": current.get("output_tokens", 0),
-                    "reasoning_tokens": getattr(getattr(self.provider, "telemetry", None), "reasoning_tokens", None),
+                    "reasoning_tokens": getattr(
+                        getattr(self.provider, "telemetry", None), "reasoning_tokens_or_unknown", None
+                    ),
+                    "repair_count": getattr(getattr(self.provider, "telemetry", None), "repair_count", 0),
+                    "transport_failure_count": getattr(
+                        getattr(self.provider, "telemetry", None), "transport_failure_count", 0
+                    ),
+                    "null_defaulted_fields": list(
+                        getattr(getattr(self.provider, "telemetry", None), "null_defaulted_fields", [])
+                    ),
                     "usage_unreported_count": getattr(
                         getattr(self.provider, "telemetry", None), "usage_unreported_count", 0
                     ),
@@ -1915,6 +2471,20 @@ class GenieAgent:
             raise
         result["latency_ms"] = round((time.perf_counter() - started) * 1000)
         return result
+
+
+def _catalogue_query(reference: str | None) -> str | None:
+    """Singularize the last word: catalogue search is a literal substring match."""
+
+    if not reference:
+        return None
+    head, _, last = reference.rpartition(" ")
+    lower = last.casefold()
+    if len(lower) > 5 and lower.endswith("ies"):
+        last = last[:-3] + "y"
+    elif len(lower) > 3 and lower.endswith("s") and not lower.endswith("ss"):
+        last = last[:-1]
+    return f"{head} {last}".strip()
 
 
 def _safe_cart(cart: dict[str, Any]) -> dict[str, Any]:

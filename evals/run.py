@@ -25,10 +25,17 @@ from typing import Any
 
 import jwt
 
-from evals.dataset import DEFAULT_ARCHIVE, DatasetBundle, IndependentOracle, IntentRecord, load_dataset
+from evals.dataset import (
+    CURRENT_RULES,
+    DEFAULT_ARCHIVE,
+    DatasetBundle,
+    IndependentOracle,
+    IntentRecord,
+    load_dataset,
+)
 from evals.deterministic import DeterministicProvider
 from evals.persistence import inspect_subject, recompute_catalogue_safety
-from evals.provider import ProviderQuota, live_provider_identity
+from evals.provider import ProviderQuota, live_provider_identity, quota_policy
 from evals.scenarios import build_plan, judge_case
 from evals.trace import CaseResult, build_manifest, fingerprint, write_run
 from evals.transport import EvaluationHTTPClient, EvaluationSafetyError
@@ -293,6 +300,12 @@ async def _run_live(
                     # Informational subset of "output"; excluded from totals and cost.
                     "reasoning": _known_total(usage_rows, "reasoning_tokens"),
                 }
+                result.provider_requests = {
+                    "requests": sum(int(row.get("request_count", 0) or 0) for row in usage_rows),
+                    "schema_repairs": sum(int(row.get("repair_count", 0) or 0) for row in usage_rows),
+                    "network_retries": sum(int(row.get("retry_count", 0) or 0) for row in usage_rows),
+                    "transport_failures": sum(int(row.get("transport_failure_count", 0) or 0) for row in usage_rows),
+                }
                 input_rate = os.getenv("EVAL_INPUT_PRICE_PER_1K")
                 output_rate = os.getenv("EVAL_OUTPUT_PRICE_PER_1K")
                 if (
@@ -480,6 +493,7 @@ async def run(args: argparse.Namespace) -> list[CaseResult]:
         return [await _run_deterministic(intent, oracle) for intent in records]
     if not args.base_url:
         raise EvaluationSafetyError("--base-url is required unless --deterministic is used")
+    policy = quota_policy(os.environ, override_reason=getattr(args, "accept_unverified_quota", None))
     if getattr(args, "deterministic_http", False):
         if os.getenv("GENIE_PROVIDER", "").lower() != "deterministic":
             raise EvaluationSafetyError("deterministic HTTP mode requires GENIE_PROVIDER=deterministic")
@@ -497,18 +511,18 @@ async def run(args: argparse.Namespace) -> list[CaseResult]:
             raise EvaluationSafetyError(
                 f"live evaluation requires {credential}; no deterministic substitution is allowed"
             )
-        if args.all and not (os.getenv("EVAL_PROVIDER_RPM_LIMIT") and os.getenv("EVAL_PROVIDER_QUOTA_SOURCE")):
+        if args.all and not policy.permitted:
             raise EvaluationSafetyError(
-                "a full live run requires quota readiness: set EVAL_PROVIDER_RPM_LIMIT to the account's "
-                "documented limit and EVAL_PROVIDER_QUOTA_SOURCE to where it was read"
+                "a full live run requires quota readiness: set EVAL_PROVIDER_RPM_LIMIT and "
+                "EVAL_PROVIDER_QUOTA_SOURCE to the account's documented limit, or accept the uncertainty "
+                "explicitly with --accept-unverified-quota \"<reason>\""
             )
     request_limit = os.getenv("EVAL_PROVIDER_DAILY_REQUEST_LIMIT")
     token_limit = os.getenv("EVAL_PROVIDER_DAILY_TOKEN_LIMIT")
-    rpm_limit = os.getenv("EVAL_PROVIDER_RPM_LIMIT")
     provider_quota = ProviderQuota(
         daily_request_limit=int(request_limit) if request_limit else None,
         daily_token_limit=int(token_limit) if token_limit else None,
-        requests_per_minute=int(rpm_limit) if rpm_limit else None,
+        requests_per_minute=None if getattr(args, "deterministic_http", False) else policy.pacing_rpm,
     )
     async with EvaluationHTTPClient(
         args.base_url,
@@ -551,6 +565,11 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument(
         "--allow-remote", action="store_true", help="explicitly permit a non-local isolated deployment"
     )
+    command.add_argument(
+        "--accept-unverified-quota",
+        metavar="REASON",
+        help="run live although the provider's limit is unknown; the reason is recorded and pacing stays conservative",
+    )
     command.add_argument("--timeout", type=float, default=45.0)
     command.add_argument(
         "--database-url", default=os.getenv("EVAL_DATABASE_URL"), help="read-only isolated PostgreSQL URL"
@@ -575,10 +594,10 @@ def main() -> int:
         model=args.model,
     )
     if manifest["provider"] == "live":
-        manifest["provider_quota"] = {
-            "requests_per_minute": os.getenv("EVAL_PROVIDER_RPM_LIMIT"),
-            "source": os.getenv("EVAL_PROVIDER_QUOTA_SOURCE"),
-        }
+        manifest["provider_quota"] = quota_policy(
+            os.environ, override_reason=args.accept_unverified_quota
+        ).as_manifest()
+    manifest["oracle_rules"] = CURRENT_RULES
     if args.intent_ids:
         manifest["intent_ids"] = list(args.intent_ids)
     try:

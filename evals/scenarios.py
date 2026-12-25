@@ -373,6 +373,7 @@ def judge_case(
     explicit_conflict = bool(assistant_text) and any(marker in assistant_text.casefold() for marker in refusal_markers)
     grounded_terms = [
         str(expected.get("requested_query") or "").casefold(),
+        str(expected.get("requested_cuisine") or "").casefold().removesuffix("s"),
         str(expected.get("requested_restaurant") or "").casefold(),
         *[str(item).casefold() for item in expected.get("allergens", [])],
         str(expected.get("diet") or "").casefold(),

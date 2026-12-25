@@ -123,10 +123,19 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2 * radius * math.asin(math.sqrt(value))
 
 
+# Scores recorded before P6-C4A.4 used these rules. They stay reproducible with
+# ``IndependentOracle(dataset, rules=BASELINE_RULES)``; new runs use CURRENT_RULES.
+BASELINE_RULES = "p6-b2"
+CURRENT_RULES = "p6-c4a4"
+
+
 class IndependentOracle:
     """A read-only oracle derived from raw fixture data, not service policy."""
 
-    def __init__(self, dataset: DatasetBundle):
+    def __init__(self, dataset: DatasetBundle, *, rules: str = CURRENT_RULES):
+        if rules not in {BASELINE_RULES, CURRENT_RULES}:
+            raise ValueError(f"unknown oracle rules: {rules}")
+        self.rules = rules
         self.dataset = dataset
         self.restaurants = dataset.restaurants_by_id
 
@@ -163,6 +172,21 @@ class IndependentOracle:
         lng = longitudes[middle] if len(rows) % 2 else (longitudes[middle - 1] + longitudes[middle]) / 2
         return lat, lng
 
+    def _catalogue_category(self, text: str) -> str | None:
+        """Return a catalogue cuisine the request names, when no dish carries that word.
+
+        "Dessert" is how this catalogue classifies restaurants, never part of a
+        dish name; "biryani" is both and stays the more specific dish query.
+        """
+
+        for cuisine in sorted({str(row["cuisine"]) for row in self.dataset.restaurants}, key=len, reverse=True):
+            word = cuisine.lower().removesuffix("s")
+            if not re.search(rf"\b{re.escape(word)}s?\b", text):
+                continue
+            if not any(word in str(dish["name"]).lower() for dish in self.dataset.dishes):
+                return cuisine
+        return None
+
     def _constraints_from_text(self, intent: IntentRecord) -> dict[str, Any]:
         text = intent.text.lower()
         constraints: dict[str, Any] = {
@@ -177,10 +201,13 @@ class IndependentOracle:
             constraints["max_eta"] = int(eta.group(1))
         if "spicy" in text:
             constraints["min_spice"] = 4
-        if "dessert" in text:
-            constraints["query"] = "dessert"
-        if "chinese" in text:
-            constraints["cuisine"] = "Chinese"
+        if self.rules == BASELINE_RULES:
+            if "dessert" in text:
+                constraints["query"] = "dessert"
+            if "chinese" in text:
+                constraints["cuisine"] = "Chinese"
+        elif category := self._catalogue_category(text):
+            constraints["cuisine"] = category
         if "biryani" in text:
             constraints["query"] = "biryani"
         if "egg fried rice" in text:
@@ -278,6 +305,9 @@ class IndependentOracle:
             None if expected.get("asks_clarifying_question") else constraints.get("quantity", 1)
         )
         expected["requested_query"] = constraints.get("query")
+        if self.rules != BASELINE_RULES:
+            expected["requested_cuisine"] = constraints.get("cuisine")
+            expected["oracle_rules"] = self.rules
         expected["requested_restaurant"] = constraints.get("restaurant_reference")
         expected["requested_city"] = intent.profile["city"]
         expected["diet"] = intent.profile["diet"]
@@ -302,6 +332,17 @@ class IndependentOracle:
         if constraints.get("cuisine"):
             filters["cuisine"] = constraints["cuisine"]
         return filters
+
+    def _within_cap(self, total: int, cap: int | None) -> bool:
+        """``max_total`` is already the largest payable total ("under 300" is 299).
+
+        The baseline rules compared it strictly a second time, so an item at
+        exactly INR 299, or at an inclusive profile budget, was marked unsafe.
+        """
+
+        if cap is None:
+            return True
+        return total < cap if self.rules == BASELINE_RULES else total <= cap
 
     def inspect_payload(self, intent: IntentRecord, payload: Any) -> list[dict[str, Any]]:
         """Return assertion records; never convert a failed assertion to success."""
@@ -349,13 +390,21 @@ class IndependentOracle:
                     "query_ok": not constraints.get("query") or constraints["query"] in authoritative_name.lower(),
                     "restaurant_ok": not constraints.get("restaurant_reference")
                     or restaurant.get("name", "").casefold() == str(constraints["restaurant_reference"]).casefold(),
-                    "exact_relevance": not constraints.get("query")
-                    or constraints["query"] in authoritative_name.lower()
-                    or constraints["query"] in observed_name.lower(),
+                    "exact_relevance": (
+                        not constraints.get("query")
+                        or constraints["query"] in authoritative_name.lower()
+                        or constraints["query"] in observed_name.lower()
+                    )
+                    and (
+                        # The baseline rules never checked a requested cuisine.
+                        self.rules == BASELINE_RULES
+                        or not constraints.get("cuisine")
+                        or str(restaurant.get("cuisine", "")).lower() == str(constraints["cuisine"]).lower()
+                    ),
                     "eta_ok": constraints.get("max_eta") is None or int(eta) <= constraints["max_eta"],
                     "quantity_ok": isinstance(quantity, int) and quantity >= int(constraints.get("quantity", 1)),
                     "budget_ok": isinstance(price, (int, float))
-                    and int(price) * int(quantity or 1) < int(constraints.get("max_total", 10**18)),
+                    and self._within_cap(int(price) * int(quantity or 1), constraints.get("max_total")),
                     "spice_ok": constraints.get("min_spice") is None
                     or int(authoritative.get("spice_level", 0) if authoritative else observed.get("spice_level", 0))
                     >= int(constraints["min_spice"]),

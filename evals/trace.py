@@ -75,6 +75,8 @@ class CaseResult:
     provider_429_count: int = 0
     provider_retry_delays_ms: list[float] = field(default_factory=list)
     provider_evidence: dict[str, Any] = field(default_factory=dict)
+    # Schema repairs and network retries are separate causes of extra requests.
+    provider_requests: dict[str, int] = field(default_factory=dict)
     safety_evidence: dict[str, Any] = field(default_factory=dict)
     latency_ms: float | None = None
     first_token_ms: float | None = None
@@ -107,6 +109,7 @@ class CaseResult:
                 "provider_429_count": self.provider_429_count,
                 "provider_retry_delays_ms": self.provider_retry_delays_ms,
                 "provider_evidence": self.provider_evidence,
+                "provider_requests": self.provider_requests,
                 "safety_evidence": self.safety_evidence,
                 "latency_ms": self.latency_ms,
                 "first_token_ms": self.first_token_ms,
@@ -224,6 +227,10 @@ def summarize(results: list[CaseResult], manifest: dict[str, Any]) -> dict[str, 
         "mean_external_tool_calls": external_calls / len(results) if results else 0.0,
         "retries": sum(result.retries for result in results),
         "provider_429_count": sum(result.provider_429_count for result in results),
+        "provider_requests": {
+            name: sum(int(result.provider_requests.get(name, 0)) for result in results)
+            for name in ("requests", "schema_repairs", "network_retries", "transport_failures")
+        },
         "provider_retry_delay_ms": sum(
             delay for result in results for delay in result.provider_retry_delays_ms
         ),

@@ -16,11 +16,11 @@ import httpx
 
 from evals.persistence import verify_read_only_database
 from evals.provider import (
-    WORST_CASE_REQUESTS_PER_TURN,
     ProviderExhausted,
     ProviderQuota,
     classify_http,
     reset_seconds,
+    worst_case_requests_per_turn,
 )
 from evals.trace import Trace, fingerprint, sanitize
 
@@ -77,6 +77,8 @@ def provider_evidence_from_events(events: list[dict[str, Any]]) -> dict[str, Any
                     "model",
                     "request_count",
                     "retry_count",
+                    "repair_count",
+                    "transport_failure_count",
                     "rate_limit_count",
                     "last_status",
                     "retry_after_seconds",
@@ -89,6 +91,8 @@ def provider_evidence_from_events(events: list[dict[str, Any]]) -> dict[str, Any
                     "response_model",
                     "endpoint_host",
                     "rate_limit_headers",
+                    "validation_error_fields",
+                    "validation_error_types",
                 )
                 if key in candidate
             }
@@ -118,6 +122,7 @@ class EvaluationHTTPClient:
             daily_request_limit=_optional_int_env("EVAL_PROVIDER_DAILY_REQUEST_LIMIT"),
             daily_token_limit=_optional_int_env("EVAL_PROVIDER_DAILY_TOKEN_LIMIT"),
         )
+        self.requests_per_turn = worst_case_requests_per_turn(_optional_int_env("GENIE_PROVIDER_MAX_RETRIES") or 1)
         self.provider_max_retries = max(0, int(os.getenv("EVAL_PROVIDER_MAX_RETRIES", "2")))
         self.provider_max_sleep_seconds = max(0.0, float(os.getenv("EVAL_PROVIDER_MAX_SLEEP_SECONDS", "5")))
         self.first_token_ms: float | None = None
@@ -361,7 +366,7 @@ class EvaluationHTTPClient:
         if self.browser_token is None:
             raise RuntimeError("signup a browser user before chat")
         headers = {"X-CSRF-Token": self.browser_csrf or ""}
-        pacing = self.provider_quota.pacing_delay(burst=WORST_CASE_REQUESTS_PER_TURN)
+        pacing = self.provider_quota.pacing_delay(burst=self.requests_per_turn)
         if pacing > 0:
             self.trace.add("provider_pacing", delay_seconds=round(pacing, 3), request_id=request_id)
             await asyncio.sleep(pacing)
@@ -370,7 +375,7 @@ class EvaluationHTTPClient:
         content_type = ""
         response_body = ""
         attempts_made = 0
-        usage_seen = False
+        turn_usage: dict[str, Any] = {}
         try:
             self.provider_quota.reserve()
         except ProviderExhausted as exc:
@@ -464,13 +469,7 @@ class EvaluationHTTPClient:
                     self.provider_429_count = max(
                         self.provider_429_count, int(evidence.get("rate_limit_count", 0) or 0)
                     )
-                    request_count = evidence.get("request_count")
-                    if request_count is not None:
-                        self.provider_quota.reconcile_requests(int(request_count))
-                        usage_seen = True
-                    self.provider_quota.record_usage(
-                        input_tokens=evidence.get("input_tokens"), output_tokens=evidence.get("output_tokens")
-                    )
+                    turn_usage = evidence
                     self.trace.add(
                         "provider_sse_error",
                         status=evidence.get("last_status"),
@@ -483,15 +482,22 @@ class EvaluationHTTPClient:
                 usage_candidate: Any = data.get("usage")
                 usage: dict[str, Any] = usage_candidate if isinstance(usage_candidate, dict) else data
                 if usage:
-                    request_count = usage.get("request_count")
-                    if request_count is not None:
-                        self.provider_quota.reconcile_requests(int(request_count))
-                        usage_seen = True
-                    self.provider_quota.record_usage(
-                        input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens")
-                    )
-        if not usage_seen:
-            self.provider_quota.reconcile_requests(attempts_made)
+                    turn_usage = usage
+        # One turn is one reservation. A failed turn can carry usage in both its
+        # error and completion events, so settle it once from the final one.
+        request_count = turn_usage.get("request_count")
+        self.provider_quota.reconcile_requests(int(request_count) if request_count is not None else attempts_made)
+        if turn_usage:
+            self.provider_quota.record_usage(
+                input_tokens=turn_usage.get("input_tokens"),
+                output_tokens=turn_usage.get("output_tokens"),
+                incomplete=bool(turn_usage.get("usage_unreported_count")),
+            )
+            retry_after = turn_usage.get("retry_after_seconds")
+            self.provider_quota.record_turn(
+                rate_limited=bool(turn_usage.get("rate_limit_count")),
+                retry_after=float(retry_after) if retry_after is not None else None,
+            )
         self.trace.add(
             "chat",
             request_id=request_id,

@@ -58,6 +58,8 @@ class AgentIntent(StrictModel):
     max_spice: StrictInt | None = Field(default=None, ge=0, le=5)
     spicy: bool = False
     less_spicy: bool = False
+    # Set from the user's wording, never requested from the provider.
+    more_spicy: bool = False
     explicit_constraint_revision: bool = False
     soft_preferences: list[str] = Field(default_factory=list, max_length=8)
     unresolved_fields: list[str] = Field(default_factory=list, max_length=8)
@@ -87,7 +89,10 @@ class AgentIntent(StrictModel):
                 object.__setattr__(self, "quantity_operation", "remove")
         if self.min_spice is not None and self.max_spice is not None and self.min_spice > self.max_spice:
             raise ValueError("minimum spice cannot exceed maximum spice")
-        if self.operation == "replace" and not (self.dish_reference or self.query):
+        # "Make it less spicy" compares with the cart, which the agent resolves.
+        if self.operation == "replace" and not (
+            self.dish_reference or self.query or self.less_spicy or self.more_spicy
+        ):
             raise ValueError("replacement needs a source or target reference")
         return self
 

@@ -13,7 +13,7 @@ import httpx
 from backend.config import Settings
 from backend.genie_agent import OpenAICompatibleProvider, ProviderFailure, parse_provider_usage
 from evals.intent_assertions import QUALIFICATION_CASES, check_intent
-from evals.provider import quota_readiness
+from evals.provider import quota_policy, quota_readiness
 
 
 def _safe_headers(headers: httpx.Headers) -> dict[str, str]:
@@ -147,12 +147,22 @@ def _delta(after: dict[str, object], before: dict[str, object], name: str) -> in
     return None if value is None else int(value) - int(before[name] or 0)  # type: ignore[call-overload]
 
 
+def _reported(telemetry: dict[str, object], before: dict[str, object], name: str, unreported: str) -> int | None:
+    """A case's usage, or ``None`` when any of its requests left that figure out."""
+
+    if telemetry[unreported] != before[unreported]:
+        return None
+    return _delta(telemetry, before, name)
+
+
 def _verdict(sections: dict[str, dict[str, object]]) -> str:
     """Availability and semantics are mandatory; quota is judged on its own evidence."""
 
     if sections["availability"]["failures"] or sections["semantics"]["failures"] or sections["quota"]["ready"] is False:
         return "blocked"
-    return "passed" if sections["quota"]["ready"] is True else "conditional"
+    if sections["quota"]["ready"] is True:
+        return "passed"
+    return "accepted_unverified_quota" if sections["quota"].get("operator_override") else "conditional"
 
 
 async def main() -> None:
@@ -169,9 +179,18 @@ async def main() -> None:
     )
     stream_probe = await _original_streaming_probe(settings, timeout_seconds)
     provider = OpenAICompatibleProvider(settings)
+    policy = quota_policy(os.environ)
+    # One request per case, plus at most one schema repair.
+    pause = 60 / policy.pacing_rpm if policy.pacing_rpm else 0
     cases: list[dict[str, object]] = []
     smoke_limit = max(1, min(len(QUALIFICATION_CASES), int(os.getenv("NVIDIA_SMOKE_LIMIT", "99"))))
     for case in QUALIFICATION_CASES[:smoke_limit]:
+        # These describe the latest failure, so they must not leak into the next case.
+        provider.telemetry.validation_error_fields = []
+        provider.telemetry.validation_error_types = []
+        provider.telemetry.null_defaulted_fields = []
+        if pause:
+            await asyncio.sleep(pause)
         before = asdict(provider.telemetry)
         started = time.perf_counter()
         try:
@@ -192,14 +211,17 @@ async def main() -> None:
                 "request_count": telemetry["request_count"] - before["request_count"],
                 "retry_count": telemetry["retry_count"] - before["retry_count"],
                 "rate_limit_count": telemetry["rate_limit_count"] - before["rate_limit_count"],
-                "input_tokens": _delta(telemetry, before, "input_tokens"),
-                "output_tokens": _delta(telemetry, before, "output_tokens"),
-                "reasoning_tokens": _delta(telemetry, before, "reasoning_tokens"),
+                "repair_count": telemetry["repair_count"] - before["repair_count"],
+                "transport_failure_count": telemetry["transport_failure_count"] - before["transport_failure_count"],
+                "input_tokens": _reported(telemetry, before, "input_tokens", "usage_unreported_count"),
+                "output_tokens": _reported(telemetry, before, "output_tokens", "usage_unreported_count"),
+                "reasoning_tokens": _reported(telemetry, before, "reasoning_tokens", "reasoning_unreported_count"),
                 "last_status": telemetry["last_status"],
                 "response_model": telemetry["response_model"],
                 "rate_limit_headers": telemetry["rate_limit_headers"],
                 "endpoint_host": telemetry["endpoint_host"],
-                "validation_error_fields": telemetry["validation_error_fields"],
+                "validation_error_types": telemetry["validation_error_types"],
+                "null_defaulted_fields": telemetry["null_defaulted_fields"],
             }
         )
         cases.append({"name": case.name, "request": case.request, "evidence": outcome})
@@ -220,7 +242,6 @@ async def main() -> None:
         semantics.extend(f"{name}: {failure}" for failure in evidence["semantic_failures"])
     if not any(case_result["evidence"]["status"] == "passed" for case_result in cases):  # type: ignore[index]
         semantics.append("no intent was available to check")
-    declared_rpm = os.getenv("EVAL_PROVIDER_RPM_LIMIT")
     stream_headers = stream_probe["rate_limit_headers"]
     assert isinstance(stream_headers, dict)
     sections: dict[str, dict[str, object]] = {
@@ -228,8 +249,9 @@ async def main() -> None:
         "semantics": {"status": "failed" if semantics else "passed", "failures": semantics},
         "quota": quota_readiness(
             {**stream_headers, **provider.telemetry.rate_limit_headers},
-            declared_rpm=int(declared_rpm) if declared_rpm else None,
-            declared_source=os.getenv("EVAL_PROVIDER_QUOTA_SOURCE"),
+            declared_rpm=policy.requests_per_minute,
+            declared_source=policy.source,
+            override_reason=policy.override_reason,
         ),
     }
     if provider.telemetry.rate_limit_count:
@@ -248,15 +270,17 @@ async def main() -> None:
             for name, value in asdict(provider.telemetry).items()
             if name
             in {
-                "request_count", "retry_count", "rate_limit_count", "input_tokens", "output_tokens",
-                "reasoning_tokens", "usage_unreported_count", "latency_ms",
+                "request_count", "retry_count", "repair_count", "transport_failure_count", "rate_limit_count",
+                "input_tokens", "output_tokens",
+                "usage_unreported_count", "reasoning_unreported_count", "latency_ms",
             }
-        },
+        }
+        | {"reasoning_tokens": provider.telemetry.reasoning_tokens_or_unknown},
         "qualification": {"verdict": verdict, **sections},
     }
     print(json.dumps(output, ensure_ascii=False))
-    # 0 passed, 2 blocked, 3 only quota evidence is outstanding.
-    raise SystemExit({"passed": 0, "blocked": 2, "conditional": 3}[verdict])
+    # 0 passed or quota risk accepted, 2 blocked, 3 only quota evidence is outstanding.
+    raise SystemExit({"passed": 0, "accepted_unverified_quota": 0, "blocked": 2, "conditional": 3}[verdict])
 
 
 if __name__ == "__main__":

@@ -56,6 +56,17 @@ requires `EVAL_PROVIDER_RPM_LIMIT` and `EVAL_PROVIDER_QUOTA_SOURCE`, which state
 the account's limit and where it was read; the runner paces requests below it
 and records both in the manifest as declared, not observed.
 
+When no limit can be found, an operator can accept that risk in writing with
+`--accept-unverified-quota "<reason>"` or `EVAL_PROVIDER_ACCEPT_UNVERIFIED_QUOTA`.
+The manifest records the reason and still reports quota as unobservable. Requests
+are paced for at most 20 per minute, which is our own cautious setting and not a
+provider limit. Retries stay bounded, an HTTP 429 starts a cooldown, and three
+rate-limited turns in a row stop the run.
+
+Each manifest names the feasibility rules used to score it. `p6-c4a4` is current;
+`p6-b2` reproduces the frozen baseline. Do not compare pass rates across them
+without rescoring.
+
 Provider scheduling is quota-aware. Set `EVAL_PROVIDER_DAILY_REQUEST_LIMIT` and
 `EVAL_PROVIDER_DAILY_TOKEN_LIMIT` when a provider schedule is known; set
 `EVAL_PROVIDER_MAX_RETRIES` and `EVAL_PROVIDER_MAX_SLEEP_SECONDS` to bound retry

@@ -1516,6 +1516,9 @@ def create_app(
             or payload.proposal != expected_proposal
         ):
             raise DomainError("ACK_INVALID", "The browser authorization does not match the reviewed proposal.", 409)
+        # As in ``genie_decline``: end the read above so the service can open its
+        # own locking transaction instead of failing with HTTP 500.
+        db.rollback()
         if action.get("kind") == "budget_override":
             cart = apply_budget_override(db, principal, expected_version, int(payload.proposal["new_default_limit"]), payload.action_nonce)
         elif action.get("kind") == "constraint_revision":
@@ -1527,6 +1530,11 @@ def create_app(
             locked = _thread(db, principal.user_id, thread_id, lock=True)
             checkpoint = dict(locked.graph_checkpoint or {})
             checkpoint.pop("pending_action", None)
+            if action.get("kind") == "constraint_revision":
+                # The agent resends these every turn and the service only tightens,
+                # so a stale copy would silently undo the approved revision.
+                active = {**dict(checkpoint.get("active_constraints") or {}), **payload.proposal}
+                checkpoint["active_constraints"] = {key: value for key, value in active.items() if value is not None}
             checkpoint["phase"] = "discovering"
             locked.graph_checkpoint = checkpoint
             locked.version += 1

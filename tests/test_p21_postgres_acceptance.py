@@ -1412,7 +1412,8 @@ def test_p522_postgres_stale_cancellation_cannot_finalize_new_reservation(client
         assert turn.execution_status == "in_progress"
 
 
-# Keep last: it leaves a placed order, and earlier tests assert on global order counts.
+# Keep the tests from here on last: they leave placed orders, and earlier tests
+# assert on global order counts.
 def test_c4a3_postgres_genie_high_value_checkout_requires_two_browser_approvals(
     monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
 ) -> None:
@@ -1485,3 +1486,182 @@ def test_c4a3_postgres_genie_high_value_checkout_requires_two_browser_approvals(
                 assert dish is not None
                 dish.price = original_price[1]
                 session.commit()
+
+
+def _with_dish_price(factory, dish_id: str, price: int) -> int:
+    with factory() as session:
+        dish = session.get(Dish, dish_id)
+        assert dish is not None
+        previous, dish.price = dish.price, price
+        session.commit()
+        return previous
+
+
+@pytest.mark.parametrize("price", [300, 2101])
+def test_c4a4_postgres_member_order_evidence_is_complete_and_tamper_evident(client: TestClient, price: int) -> None:
+    """Every persisted approval fact is verified, and corrupting any one of them is noticed."""
+
+    from evals.persistence import approval_violations, inspect_subject
+
+    assert TEST_DATABASE_URL is not None
+    factory = client.app.state.session_factory
+    _token, headers = _signup_api_user(client, budget=5000)
+    _foreign_token, foreign_headers = _signup_api_user(client, budget=5000)
+    _restaurant_id, dish_id = _add_seed_dish_to_cart(client, headers)
+    original = _with_dish_price(factory, dish_id, price)
+    try:
+        cart = client.get("/api/cart", headers=headers).json()
+        preview = client.post("/api/orders/preview", headers=headers, json={"expected_version": cart["version"]})
+        token = preview.json()["confirmation_id"]
+
+        def challenge(stage: str, who: dict[str, str] = headers):
+            return client.post(
+                "/api/confirmations/challenge", headers=who, json={"confirmation_id": token, "stage": stage}
+            )
+
+        def approve(stage: str, nonce: str, who: dict[str, str] = headers):
+            return client.post(
+                "/api/confirmations/approve",
+                headers=who,
+                json={"confirmation_id": token, "stage": stage, "action_nonce": nonce},
+            )
+
+        def place(request_id: str, who: dict[str, str] = headers):
+            return client.post(
+                "/api/orders", headers=who, json={"confirmation_id": token, "request_id": request_id}
+            )
+
+        # Stage order, cross-user isolation and one-use nonces.
+        assert challenge("high").status_code == 409
+        assert challenge("normal", foreign_headers).status_code == 404
+        nonce = challenge("normal").json()["action_nonce"]
+        assert approve("normal", nonce, foreign_headers).status_code == 404
+        assert approve("normal", nonce).status_code == 200
+        assert approve("normal", nonce).status_code in {409, 410}
+        if price > 2000:
+            assert place("too-early").status_code == 409
+            assert approve("high", challenge("high").json()["action_nonce"]).status_code == 200
+        assert place("c4a4", foreign_headers).status_code == 404
+        placed = place("c4a4")
+        assert placed.status_code == 201, placed.text
+        # The same request replays its order; a new request cannot reuse the approval.
+        assert place("c4a4").json()["order_id"] == placed.json()["order_id"]
+        assert place("c4a4-again").status_code == 409
+    finally:
+        _with_dish_price(factory, dish_id, original)
+
+    subject = client.get("/api/profile", headers=headers).json()["user_id"]
+
+    def violations() -> list[str]:
+        snapshot = inspect_subject(TEST_DATABASE_URL, subject)
+        assert snapshot["available"], snapshot
+        assert snapshot["order_count"] == 1 and snapshot["consumed_without_order_count"] == 0
+        return approval_violations(snapshot["orders"][0], "o")
+
+    assert violations() == []
+
+    digest = "(SELECT confirmation_digest FROM {s}.orders WHERE user_id = :user)"
+    actions = f"{{s}}.approval_actions WHERE confirmation_digest = {digest}"
+    challenges = f"{{s}}.action_challenges WHERE confirmation_digest = {digest} AND consumed_at IS NOT NULL"
+    confirmation = f"{{s}}.confirmations WHERE id_digest = {digest}"
+    foreign_session = "'" + str(uuid.uuid4()) + "'"
+    corruptions = [
+        (actions, "cart_version", "cart_version + 1", "bindings_match"),
+        (actions, "created_at", "created_at + interval '1 day'", "approved_before_placement"),
+        (actions, "created_at", "created_at - interval '1 day'", "within_confirmation_window"),
+        (challenges, "consumed_at", "NULL", "challenges_consumed"),
+        (challenges, "cart_version", "cart_version + 1", "challenges_consumed"),
+        (challenges, "session_binding", foreign_session, "browser_session_verified"),
+        (confirmation, "session_binding", foreign_session, "browser_session_verified"),
+        (confirmation, "consumed_at", "consumed_at - interval '1 day'", "consumed_once"),
+    ]
+    if price > 2000:
+        corruptions += [
+            (f"{actions} AND kind = 'normal'", "created_at", "created_at + interval '1 day'", "stages_ordered"),
+            (
+                f"{challenges} AND purpose = 'high_approval'",
+                "session_binding",
+                foreign_session,
+                "single_browser_session",
+            ),
+        ]
+    for target, column, value, expected in corruptions:
+        table, where = target.format(s=SCHEMA).split(" WHERE ", 1)
+        with factory() as session:
+            keys = {"approval_actions": "id", "action_challenges": "nonce_digest", "confirmations": "id_digest"}
+            key = keys[table.split(".")[1]]
+            saved = session.execute(
+                text(f"SELECT {key} AS key, {column} AS value FROM {table} WHERE {where}"), {"user": subject}
+            ).all()
+            assert saved, (table, column)
+            session.execute(text(f"UPDATE {table} SET {column} = {value} WHERE {where}"), {"user": subject})
+            session.commit()
+        assert f"o_approval_{expected}_violation" in violations(), (table, column, value)
+        with factory() as session:
+            for row in saved:
+                session.execute(
+                    text(f"UPDATE {table} SET {column} = :value WHERE {key} = :key"),
+                    {"value": row.value, "key": row.key},
+                )
+            session.commit()
+        assert violations() == []
+
+
+def test_c4a4_postgres_quantities_budget_and_spice_revision_through_chat(
+    monkeypatch: pytest.MonkeyPatch, client: TestClient, genie_mcp_url: str
+) -> None:
+    """Chat -> MCP -> PostgreSQL: line arithmetic, read-only turns and an approved revision."""
+
+    _token, headers = _signup_api_user(client, budget=None)
+    settings = client.app.dependency_overrides[get_settings]()
+    monkeypatch.setattr(settings, "genie_mcp_url", genie_mcp_url)
+    browser_headers = {**headers, "X-CSRF-Token": client.cookies.get("twiggy_csrf") or ""}
+    thread_id = client.post("/api/genie/threads", headers=browser_headers).json()["thread_id"]
+
+    def turn(words: str) -> str:
+        response = client.post(
+            f"/api/genie/threads/{thread_id}/turn",
+            headers=browser_headers,
+            json={"text": words, "request_id": f"c4a4-{uuid.uuid4()}"},
+        )
+        assert response.status_code == 200, response.text
+        return response.text
+
+    def cart() -> dict:
+        return client.get("/api/cart", headers=headers).json()
+
+    def lines() -> list[tuple[str, int]]:
+        return [(item["dish_id"], item["quantity"]) for item in cart()["items"]]
+
+    turn("order paneer with spice level at most 3")
+    [(dish_id, quantity)] = lines()
+    assert quantity == 1
+    assert cart()["items"][0]["spice_level"] <= 3 and cart()["constraints"]["max_spice"] == 3
+
+    for words, expected in (
+        ("add 2 more paneer", 3),
+        ("add 2 paneer", 5),
+        ("change the paneer to 4", 4),
+        ("remove one paneer", 3),
+        ("remove the samosa", 3),
+        ("recommend 2 paneer options", 3),
+        ("what paneer would you suggest?", 3),
+    ):
+        turn(words)
+        assert lines() == [(dish_id, expected)], words
+
+    # A looser limit needs browser approval, and then survives the next turn.
+    turn("change the spice limit to 5")
+    assert cart()["constraints"]["max_spice"] == 3
+    url = f"/api/genie/threads/{thread_id}/revision"
+    challenge = client.post(f"{url}/challenge", headers=browser_headers).json()
+    assert challenge["proposal"]["max_spice"] == 5
+    fields = ("action_nonce", "purpose", "expected_version", "proposal")
+    committed = client.post(url, headers=browser_headers, json={name: challenge[name] for name in fields})
+    assert committed.status_code == 200, committed.text
+    # The nonce is spent and the proposal is gone.
+    assert client.post(url, headers=browser_headers, json={name: challenge[name] for name in fields}).status_code == 409
+    turn("add 1 more paneer")
+    assert lines() == [(dish_id, 4)] and cart()["constraints"]["max_spice"] == 5
+    turn("set the paneer to 0")
+    assert lines() == []

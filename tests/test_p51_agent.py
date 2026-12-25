@@ -540,7 +540,8 @@ def test_provider_records_latency_for_network_failures(monkeypatch) -> None:
             return None
 
         async def post(self, url, **_kwargs):
-            await asyncio.sleep(0.002)
+            # Longer than the ~16 ms Windows clock tick, so elapsed time is never 0.
+            await asyncio.sleep(0.03)
             raise httpx.ConnectError("unreachable", request=httpx.Request("POST", url))
 
     monkeypatch.setattr("backend.genie_agent.httpx.AsyncClient", FailingClient)
