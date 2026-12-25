@@ -424,8 +424,11 @@ def test_p631_upstream_429_reaches_http200_sse_evaluator(monkeypatch: pytest.Mon
         evidence = provider_evidence_from_events(events)
         assert evidence is not None
         assert evidence["last_status"] == 429
-        assert evidence["rate_limit_count"] == 4
-        assert evidence["request_count"] == 4
+        # One bounded retry is allowed at the provider boundary.  A 429 must
+        # then stop the repair path rather than issuing duplicate mutation-like
+        # requests.
+        assert evidence["rate_limit_count"] == 2
+        assert evidence["request_count"] == 2
         assert evidence["retry_after_seconds"] == 0.0
         assert client.get("/api/orders", headers=headers).json()["items"] == []
     finally:
