@@ -41,6 +41,9 @@ test("fresh signup creates, selects, persists and uses a structured address thro
   await page.getByLabel("Message Genie").fill("paneer under ₹400");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.locator("details.trace").first()).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel("Message Genie").fill("add the first one");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByRole("complementary", { name: "Live cart" }).locator(".cart-lines")).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Message Genie").fill("checkout");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("CHECKOUT PREVIEW", { exact: true })).toBeVisible({ timeout: 30_000 });
