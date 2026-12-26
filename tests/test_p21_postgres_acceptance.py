@@ -153,6 +153,86 @@ def test_signup_profile_address_update_and_mcp_scope(client: TestClient) -> None
     assert client.get("/api/profile", headers={"Authorization": f"Bearer {mcp.json()['token']}"}).status_code == 401
 
 
+def test_p7_q_a_structured_address_crud_default_persistence_and_legacy_compatibility(client: TestClient) -> None:
+    email = f"p7-address-{uuid.uuid4().hex}@example.com"
+    signup = client.post(
+        "/api/auth/signup",
+        json={"email": email, "password": "correct horse battery staple", "profile": _profile()},
+    )
+    assert signup.status_code == 201
+    token = signup.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    def payload(label: str, street: str) -> dict[str, str]:
+        return {
+            "label": label,
+            "recipient_name": "Asha Rao",
+            "mobile_number": "9876543210",
+            "house_flat_number": "12B",
+            "building_society_name": "Lake View Apartments",
+            "street_locality": street,
+            "landmark": "Near Metro",
+            "city": "Bengaluru",
+            "state": "Karnataka",
+            "postal_code": "560038",
+        }
+
+    home = client.post("/api/addresses", headers=headers, json=payload("Home", "Indiranagar"))
+    work = client.post("/api/addresses", headers=headers, json=payload("Work", "Whitefield"))
+    other = client.post("/api/addresses", headers=headers, json=payload("Other", "Koramangala"))
+    assert home.status_code == work.status_code == other.status_code == 201
+    profile = client.get("/api/profile", headers=headers).json()
+
+    selected_home = client.put(
+        "/api/profile/address",
+        headers=headers,
+        json={"address_id": home.json()["id"], "expected_version": profile["version"]},
+    )
+    assert selected_home.status_code == 200
+    selected_work = client.put(
+        "/api/profile/address",
+        headers=headers,
+        json={"address_id": work.json()["id"], "expected_version": selected_home.json()["version"]},
+    )
+    assert selected_work.status_code == 200
+    assert client.get("/api/profile", headers=headers).json()["address_id"] == work.json()["id"]
+
+    edited = client.patch(
+        f"/api/addresses/{other.json()['id']}",
+        headers=headers,
+        json={**payload("Other", "HSR Layout"), "expected_version": other.json()["version"]},
+    )
+    assert edited.status_code == 200 and edited.json()["street_locality"] == "HSR Layout"
+    assert client.delete(f"/api/addresses/{home.json()['id']}", headers=headers).status_code == 204
+    labels = {item["label"] for item in client.get("/api/addresses", headers=headers).json()["items"]}
+    assert labels == {"Work", "Other"}
+
+    csrf = client.cookies.get("twiggy_csrf")
+    logout = client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert logout.status_code == 204
+    login = client.post("/api/auth/login", json={"email": email, "password": "correct horse battery staple"})
+    assert login.status_code == 200
+    login_headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    assert client.get("/api/profile", headers=login_headers).json()["address_id"] == work.json()["id"]
+
+    second = client.post(
+        "/api/auth/signup",
+        json={
+            "email": f"p7-address-pune-{uuid.uuid4().hex}@example.com",
+            "password": "correct horse battery staple",
+            "profile": {**_profile(), "city": "Pune"},
+        },
+    )
+    assert second.status_code == 201
+    pune_headers = {"Authorization": f"Bearer {second.json()['token']}"}
+    pune_address = client.post(
+        "/api/addresses",
+        headers=pune_headers,
+        json={**payload("Home", "Koregaon Park"), "city": "Pune", "state": "Maharashtra", "postal_code": "411001"},
+    )
+    assert pune_address.status_code == 201
+
+
 def test_cookie_logout_revokes_session_and_children(client: TestClient) -> None:
     email = f"logout-{uuid.uuid4().hex}@example.com"
     response = client.post(

@@ -34,4 +34,5 @@ h1, h2, h3, p { margin-top: 0; } h1 { font-size: clamp(30px, 4vw, 44px); letter-
 .address-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .address-actions button { border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 7px 9px; color: var(--ink); }
 .address-form { margin-top: 18px; }
+.address-errors { margin: 8px 0 0; padding: 10px 10px 10px 28px; border-radius: 8px; background: #fff2f0; color: #9a554e; font-size: 12px; line-height: 1.45; }
 @media (max-width: 700px) { .top-actions .ghost:first-of-type { display: inline-block; } .profile-drawer { left: 0; right: 0; top: 64px; width: 100%; max-height: calc(100vh - 64px); border-radius: 18px 18px 0 0; padding: 20px 16px 32px; } .profile-drawer .close { min-width: 44px; min-height: 44px; } }

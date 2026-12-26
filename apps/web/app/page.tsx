@@ -64,6 +64,7 @@ export default function Home() {
   const [profileDraft, setProfileDraft] = useState<ProfileDraft>({ city: "Bengaluru", diet: "veg", allergens: "", budget: "" });
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressEditId, setAddressEditId] = useState<string | null>(null);
+  const [addressErrors, setAddressErrors] = useState<string[]>([]);
   const [addressDraft, setAddressDraft] = useState<AddressDraft>({ label: "Home", recipientName: "", mobileNumber: "", houseFlatNumber: "", buildingSocietyName: "", streetLocality: "", landmark: "", city: "Bengaluru", state: "Karnataka", postalCode: "" });
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
@@ -221,23 +222,32 @@ export default function Home() {
 
   function editAddress(address: Address) {
     setAddressEditId(address.id);
+    setAddressErrors([]);
     setAddressDraft({ label: address.label === "Work" || address.label === "Other" ? address.label : "Home", recipientName: address.recipient_name ?? "", mobileNumber: address.mobile_number ?? "", houseFlatNumber: address.house_flat_number ?? "", buildingSocietyName: address.building_society_name ?? "", streetLocality: address.street_locality ?? "", landmark: address.landmark ?? "", city: address.city, state: address.state ?? "", postalCode: address.postal_code ?? "" });
   }
 
   function resetAddressDraft() {
     setAddressEditId(null);
+    setAddressErrors([]);
     setAddressDraft({ label: "Home", recipientName: "", mobileNumber: "", houseFlatNumber: "", buildingSocietyName: "", streetLocality: "", landmark: "", city: profile?.city ?? "Bengaluru", state: profile?.city === "Bengaluru" ? "Karnataka" : profile?.city === "Mumbai" || profile?.city === "Pune" ? "Maharashtra" : profile?.city === "Hyderabad" ? "Telangana" : profile?.city === "Chennai" ? "Tamil Nadu" : "Delhi", postalCode: "" });
   }
 
   async function saveAddress() {
-    if (!profile || !addressDraft.recipientName.trim() || !addressDraft.mobileNumber.trim() || !addressDraft.houseFlatNumber.trim() || !addressDraft.buildingSocietyName.trim() || !addressDraft.streetLocality.trim() || !addressDraft.state.trim() || !/^\\d{6}$/.test(addressDraft.postalCode)) {
-      setStreamError("Complete the recipient, phone, house, building, street, state and six-digit PIN fields.");
+    const errors: string[] = [];
+    if (!profile) errors.push("Your session has expired. Log in again.");
+    if (!addressDraft.recipientName.trim()) errors.push("Recipient name is required.");
+    if (!/^\d{7,15}$/.test(addressDraft.mobileNumber.trim())) errors.push("Mobile number must contain 7 to 15 digits.");
+    if (!addressDraft.houseFlatNumber.trim()) errors.push("House / flat number is required.");
+    if (!addressDraft.buildingSocietyName.trim()) errors.push("Building / society name is required.");
+    if (!addressDraft.streetLocality.trim()) errors.push("Street / locality is required.");
+    if (!addressDraft.state.trim()) errors.push("State is required.");
+    if (!/^\d{6}$/.test(addressDraft.postalCode.trim())) errors.push("PIN code must contain exactly six digits.");
+    if (profile && addressDraft.city !== profile.city) errors.push("Address city must match your selected profile city.");
+    if (errors.length) {
+      setAddressErrors(errors);
       return;
     }
-    if (addressDraft.city !== profile.city) {
-      setStreamError("Save the profile city first, then add an address in that city.");
-      return;
-    }
+    setAddressErrors([]);
     try {
       if (addressEditId) await api<Address>(`/api/addresses/${addressEditId}`, { method: "PATCH", body: JSON.stringify({ ...addressPayload(), expected_version: addresses.find((item) => item.id === addressEditId)?.version ?? 1 }) });
       else await api<Address>("/api/addresses", { method: "POST", body: JSON.stringify(addressPayload()) });
@@ -278,7 +288,7 @@ export default function Home() {
       <p className="fine-print">Genie never treats past orders as permission to relax diet or allergens.</p>
       <h3>Delivery addresses</h3><p className="fine-print">{profile.address_id ? "The selected address is used for discovery, checkout and tracking. Delivery times are approximate and city-based." : "Add and select an address before searching dishes."}</p>
       {addresses.map((address) => <div className={profile.address_id === address.id ? "address-card selected" : "address-card"} key={address.id}><div><strong>{address.label}</strong>{profile.address_id === address.id && <span className="address-default">Default</span>}<small>{address.address_text}</small><small>Approximate delivery estimate based on {address.city}; not a precise location.</small></div><div className="address-actions"><button type="button" onClick={() => void selectAddress(address.id)} disabled={profile.address_id === address.id}>{profile.address_id === address.id ? "Selected" : "Use as default"}</button><button type="button" onClick={() => editAddress(address)}>Edit</button><button type="button" onClick={() => void removeAddress(address.id)}>Delete</button></div></div>)}
-      <form className="stacked-form address-form" onSubmit={(event) => { event.preventDefault(); void saveAddress(); }}><h4>{addressEditId ? "Edit address" : "Add address"}</h4>
+      <form className="stacked-form address-form" onSubmit={(event) => { event.preventDefault(); void saveAddress(); }}><h4>{addressEditId ? "Edit address" : "Add address"}</h4>{addressErrors.length > 0 && <ul className="address-errors" role="alert">{addressErrors.map((error) => <li key={error}>{error}</li>)}</ul>}
         <label>Address label<select value={addressDraft.label} onChange={(event) => setAddressDraft({ ...addressDraft, label: event.target.value as AddressDraft["label"] })}><option>Home</option><option>Work</option><option>Other</option></select></label>
         <label>Recipient name<input value={addressDraft.recipientName} onChange={(event) => setAddressDraft({ ...addressDraft, recipientName: event.target.value })} required /></label><label>Mobile number<input inputMode="numeric" pattern="[0-9]{7,15}" value={addressDraft.mobileNumber} onChange={(event) => setAddressDraft({ ...addressDraft, mobileNumber: event.target.value })} required /></label>
         <label>House / flat number<input value={addressDraft.houseFlatNumber} onChange={(event) => setAddressDraft({ ...addressDraft, houseFlatNumber: event.target.value })} required /></label><label>Building / society name<input value={addressDraft.buildingSocietyName} onChange={(event) => setAddressDraft({ ...addressDraft, buildingSocietyName: event.target.value })} required /></label>
