@@ -10,7 +10,7 @@ type EventMessage = { kind: string; data: Record<string, unknown> };
 type ChatMessage = { role: "user" | "assistant"; text: string; events?: EventMessage[] };
 type ProfileDraft = { city: string; diet: string; allergens: string; budget: string };
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const API = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "");
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
 
 function csrf() {
