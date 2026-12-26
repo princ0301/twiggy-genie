@@ -28,7 +28,7 @@ test("fresh signup creates, selects, persists and uses a structured address thro
   await expect(page.getByText("PIN code must contain exactly six digits.")).toBeVisible();
   await page.getByLabel("Six-digit PIN code").fill("560038");
   await page.getByRole("button", { name: "Save address" }).click();
-  await expect(page.getByText("Home", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").locator("strong").filter({ hasText: "Home" })).toBeVisible();
   await page.getByRole("button", { name: "Use as default" }).click();
   await expect(page.getByRole("button", { name: "Selected" })).toBeVisible();
 
