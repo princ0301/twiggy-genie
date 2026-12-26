@@ -19,8 +19,10 @@ test("fresh signup creates, selects, persists and uses a structured address thro
   await page.getByLabel("Building / society name").fill("Lake View Apartments");
   await page.getByLabel("Street / locality").fill("Indiranagar");
   await page.getByLabel("Landmark (optional)").fill("Near Metro");
-  await page.getByLabel("City", { exact: true }).last().selectOption("Bengaluru");
-  await page.getByLabel("State", { exact: true }).selectOption("Karnataka");
+  const addressCity = page.getByRole("dialog").locator("select").nth(3);
+  await addressCity.scrollIntoViewIfNeeded();
+  await addressCity.selectOption("Bengaluru");
+  await page.getByRole("dialog").locator("label").filter({ hasText: "State" }).locator("select").selectOption("Karnataka");
   await page.getByLabel("Six-digit PIN code").fill("56003");
   await page.getByRole("button", { name: "Save address" }).click();
   await expect(page.getByText("PIN code must contain exactly six digits.")).toBeVisible();
