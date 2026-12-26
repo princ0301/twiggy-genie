@@ -139,7 +139,9 @@ def _issue_member_session_tokens(db: Session, user: User, settings: Settings) ->
     _, refresh_token = create_session_record(
         db,
         user,
-        channel="refresh",
+        # Keep the existing database channel constraint unchanged. This
+        # session is member-scoped but carries only the refresh capability.
+        channel="member",
         scopes={"refresh"},
         lifetime_minutes=settings.refresh_token_minutes,
         settings=settings,
@@ -192,7 +194,7 @@ def authenticate_member(db: Session, email: str, password: str, settings: Settin
 
 
 def rotate_member_session_tokens(db: Session, refresh_principal: Principal, settings: Settings) -> tuple[str, str]:
-    if refresh_principal.channel != "refresh" or not refresh_principal.has_scope("refresh"):
+    if refresh_principal.channel != "member" or not refresh_principal.has_scope("refresh"):
         raise DomainError("AUTHENTICATION_FAILED", "Invalid credentials.", 401)
     db.rollback()
     with db.begin():
@@ -201,7 +203,7 @@ def rotate_member_session_tokens(db: Session, refresh_principal: Principal, sett
             .where(
                 AuthSession.id == refresh_principal.session_id,
                 AuthSession.user_id == refresh_principal.user_id,
-                AuthSession.channel == "refresh",
+                AuthSession.channel == "member",
             )
             .with_for_update()
         )

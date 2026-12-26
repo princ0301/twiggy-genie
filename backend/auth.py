@@ -239,7 +239,7 @@ def get_refresh_principal(request: Request, db: Session, settings: Settings | No
         required_scopes={"refresh"},
         settings=settings,
     )
-    if principal.channel != "refresh":
+    if principal.channel != "member":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     return Principal(
         user_id=principal.user_id,
