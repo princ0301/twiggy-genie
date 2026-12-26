@@ -38,10 +38,10 @@ test("fresh signup creates, selects, persists and uses a structured address thro
   await expect(page.getByRole("button", { name: "Selected" })).toBeVisible();
   await page.getByRole("button", { name: "Close profile" }).click();
 
-  await page.getByLabel("Message Genie").fill("paneer under ₹400");
+  await page.getByLabel("Message Genie").fill("Mysore Masala Dosa under ₹400");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.locator("details.trace").first()).toBeVisible({ timeout: 30_000 });
-  await page.getByLabel("Message Genie").fill("add the first one");
+  await page.getByLabel("Message Genie").fill("add Mysore Masala Dosa");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByRole("complementary", { name: "Live cart" }).locator(".cart-lines")).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Message Genie").fill("checkout");
