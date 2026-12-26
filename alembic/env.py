@@ -17,6 +17,15 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def ensure_schema(connection) -> None:
+    schema_exists = connection.execute(
+        text("SELECT to_regnamespace(:schema_name) IS NOT NULL"),
+        {"schema_name": SCHEMA},
+    ).scalar_one()
+    if not schema_exists:
+        connection.execute(text(f"CREATE SCHEMA {SCHEMA}"))
+
+
 def run_migrations_offline() -> None:
     settings = get_settings()
     url = settings.migration_database_url or settings.database_url
@@ -30,7 +39,6 @@ def run_migrations_offline() -> None:
         dialect_opts={"paramstyle": "named"},
     )
     with context.begin_transaction():
-        context.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
         context.run_migrations()
 
 
@@ -51,7 +59,7 @@ def run_migrations_online() -> None:
             compare_type=True,
         )
         with context.begin_transaction():
-            connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+            ensure_schema(connection)
             context.run_migrations()
     connectable.dispose()
 

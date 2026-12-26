@@ -11,7 +11,6 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE SCHEMA IF NOT EXISTS twiggy;
         CREATE TABLE twiggy.users (
             id UUID NOT NULL, kind VARCHAR(16) NOT NULL, email_normalized VARCHAR(320), password_hash TEXT,
             created_at TIMESTAMP WITH TIME ZONE NOT NULL, expires_at TIMESTAMP WITH TIME ZONE,
