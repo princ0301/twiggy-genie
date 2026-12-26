@@ -110,6 +110,28 @@ from backend.service import (
 
 LOGGER = logging.getLogger("twiggy")
 
+_ADDRESS_REQUIRED_GUIDANCE = (
+    "Please add an active delivery address in Profile before searching dishes, then retry."
+)
+
+
+def _address_required_guidance(error: BaseException) -> str | None:
+    """Return actionable guidance for an address validation failure.
+
+    The MCP SDK can wrap tool failures in an ExceptionGroup while closing its
+    stream. Keep the domain validation intact, but recognize this one expected
+    user-actionable failure through that wrapper.
+    """
+
+    if isinstance(error, ToolFailure) and error.code == "ADDRESS_REQUIRED":
+        return _ADDRESS_REQUIRED_GUIDANCE
+    if isinstance(error, BaseExceptionGroup):
+        for child in error.exceptions:
+            guidance = _address_required_guidance(child)
+            if guidance:
+                return guidance
+    return None
+
 
 def _turn_request_digest(request_id: str, text: str) -> str:
     return hashlib.sha256(json.dumps({"request_id": request_id, "text": text}, sort_keys=True).encode()).hexdigest()
@@ -1246,23 +1268,29 @@ def create_app(
                         execution_generation,
                     )
                     raise
-                except Exception:
+                except Exception as exc:
                     execution_status = "failed"
-                    LOGGER.exception(
-                        "genie_turn_failed", extra={"thread_id": str(thread_id), "user_id": str(principal.user_id)}
-                    )
+                    guidance = _address_required_guidance(exc)
+                    if guidance is None:
+                        LOGGER.exception(
+                            "genie_turn_failed", extra={"thread_id": str(thread_id), "user_id": str(principal.user_id)}
+                        )
+                        guidance_code = "RECOVERABLE_ERROR"
+                        guidance = "I could not complete that turn. Reload the cart or order state before retrying."
+                    else:
+                        guidance_code = "ADDRESS_REQUIRED"
                     events.extend(
                         [
                             {
                                 "kind": "recoverable_error",
                                 "data": {
-                                    "code": "RECOVERABLE_ERROR",
-                                    "message": "I could not complete that turn. Reload the cart or order state before retrying.",
+                                    "code": guidance_code,
+                                    "message": guidance,
                                 },
                             },
                             {
                                 "kind": "assistant_text_delta",
-                                "data": {"text": "I could not complete that turn. Reload the cart or order state before retrying."},
+                                "data": {"text": guidance},
                             },
                         ]
                     )

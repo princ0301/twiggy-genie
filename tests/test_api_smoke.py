@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
-from backend.api import app
+from backend.api import _address_required_guidance, app
+from backend.genie_agent import ToolFailure
 
 
 def test_liveness_does_not_require_database() -> None:
@@ -27,3 +28,12 @@ def test_invalid_eval_profile_is_rejected_before_database_allocation() -> None:
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_address_required_tool_failure_has_profile_guidance_even_when_grouped() -> None:
+    failure = ExceptionGroup("MCP task failed", [ToolFailure("ADDRESS_REQUIRED", "address needed", {})])
+
+    assert _address_required_guidance(failure) == (
+        "Please add an active delivery address in Profile before searching dishes, then retry."
+    )
+    assert _address_required_guidance(ToolFailure("DIET_BLOCKED", "blocked", {})) is None
