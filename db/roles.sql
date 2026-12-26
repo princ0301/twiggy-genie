@@ -32,7 +32,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON twiggy.users, twiggy.profiles, twiggy.pr
     twiggy.addresses, twiggy.carts, twiggy.cart_items, twiggy.auth_sessions,
     twiggy.confirmations, twiggy.orders, twiggy.order_items, twiggy.status_events,
     twiggy.conversations, twiggy.turns, twiggy.mutation_receipts, twiggy.action_challenges,
-    twiggy.preference_memory, twiggy.rate_limit_buckets, twiggy.approval_actions TO twiggy_runtime;
+    twiggy.preference_memory, twiggy.rate_limit_buckets, twiggy.approval_actions,
+    twiggy.genie_approvals TO twiggy_runtime;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA twiggy TO twiggy_runtime;
 -- Worker can update lifecycle tables but cannot alter schema.
 GRANT SELECT, INSERT, UPDATE, DELETE ON twiggy.orders, twiggy.order_items, twiggy.status_events TO twiggy_worker;
