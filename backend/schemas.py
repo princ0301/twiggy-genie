@@ -10,6 +10,14 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictFloat, Strict
 DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
 CITIES = {"Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"}
+CITY_STATES = {
+    "Bengaluru": "Karnataka",
+    "Mumbai": "Maharashtra",
+    "Pune": "Maharashtra",
+    "Delhi": "Delhi",
+    "Hyderabad": "Telangana",
+    "Chennai": "Tamil Nadu",
+}
 
 
 class StrictModel(BaseModel):
@@ -202,6 +210,12 @@ class AddressCreate(StrictModel):
         if value is not None and (not value.isdigit() or len(value) != 6):
             raise ValueError("PIN code must contain exactly six digits")
         return value
+
+    @model_validator(mode="after")
+    def valid_city_state(self) -> AddressCreate:
+        if self.state is not None and CITY_STATES.get(self.city) != self.state:
+            raise ValueError("state must match the supported delivery city")
+        return self
 
 
 class AddressUpdate(AddressCreate):

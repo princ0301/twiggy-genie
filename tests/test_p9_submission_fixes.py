@@ -72,3 +72,16 @@ def test_structured_address_does_not_require_manual_coordinates() -> None:
             state="Karnataka",
             postal_code="56003",
         )
+
+    with pytest.raises(ValueError, match="state must match"):
+        AddressCreate(
+            label="Home",
+            recipient_name="Asha Rao",
+            mobile_number="9876543210",
+            house_flat_number="12B",
+            building_society_name="Lake View Apartments",
+            street_locality="Indiranagar",
+            city="Bengaluru",
+            state="Maharashtra",
+            postal_code="560038",
+        )
