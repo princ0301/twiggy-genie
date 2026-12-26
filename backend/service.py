@@ -127,18 +127,36 @@ def provision_user(
     return user
 
 
-def create_member_token(db: Session, profile: ProfileInput, email: str, password: str, settings: Settings) -> str:
+def _issue_member_session_tokens(db: Session, user: User, settings: Settings) -> tuple[str, str]:
+    _, access_token = create_session_record(
+        db,
+        user,
+        channel="member",
+        scopes={"api", "profile"},
+        lifetime_minutes=settings.access_token_minutes,
+        settings=settings,
+    )
+    _, refresh_token = create_session_record(
+        db,
+        user,
+        channel="refresh",
+        scopes={"refresh"},
+        lifetime_minutes=settings.refresh_token_minutes,
+        settings=settings,
+    )
+    return access_token, refresh_token
+
+
+def create_member_session_tokens(
+    db: Session, profile: ProfileInput, email: str, password: str, settings: Settings
+) -> tuple[str, str]:
     with db.begin():
         user = provision_user(db, profile, kind="member", email=email, password=password, settings=settings)
-        _, token = create_session_record(
-            db,
-            user,
-            channel="member",
-            scopes={"api", "profile"},
-            lifetime_minutes=settings.access_token_minutes,
-            settings=settings,
-        )
-    return token
+        return _issue_member_session_tokens(db, user, settings)
+
+
+def create_member_token(db: Session, profile: ProfileInput, email: str, password: str, settings: Settings) -> str:
+    return create_member_session_tokens(db, profile, email, password, settings)[0]
 
 
 def create_eval_token(db: Session, profile: ProfileInput, settings: Settings) -> str:
@@ -155,7 +173,7 @@ def create_eval_token(db: Session, profile: ProfileInput, settings: Settings) ->
     return token
 
 
-def authenticate_member(db: Session, email: str, password: str, settings: Settings) -> str:
+def authenticate_member_session_tokens(db: Session, email: str, password: str, settings: Settings) -> tuple[str, str]:
     user = db.scalar(select(User).where(User.email_normalized == email.lower().strip(), User.kind == "member"))
     if (
         user is None
@@ -166,15 +184,40 @@ def authenticate_member(db: Session, email: str, password: str, settings: Settin
         raise DomainError("AUTHENTICATION_FAILED", "Invalid email or password.", 401)
     db.rollback()
     with db.begin():
-        _, token = create_session_record(
-            db,
-            user,
-            channel="member",
-            scopes={"api", "profile"},
-            lifetime_minutes=settings.access_token_minutes,
-            settings=settings,
+        return _issue_member_session_tokens(db, user, settings)
+
+
+def authenticate_member(db: Session, email: str, password: str, settings: Settings) -> str:
+    return authenticate_member_session_tokens(db, email, password, settings)[0]
+
+
+def rotate_member_session_tokens(db: Session, refresh_principal: Principal, settings: Settings) -> tuple[str, str]:
+    if refresh_principal.channel != "refresh" or not refresh_principal.has_scope("refresh"):
+        raise DomainError("AUTHENTICATION_FAILED", "Invalid credentials.", 401)
+    db.rollback()
+    with db.begin():
+        refresh_record = db.scalar(
+            select(AuthSession)
+            .where(
+                AuthSession.id == refresh_principal.session_id,
+                AuthSession.user_id == refresh_principal.user_id,
+                AuthSession.channel == "refresh",
+            )
+            .with_for_update()
         )
-    return token
+        user = db.get(User, refresh_principal.user_id)
+        now = datetime.now(UTC)
+        if (
+            refresh_record is None
+            or refresh_record.revoked_at is not None
+            or refresh_record.expires_at <= now
+            or user is None
+            or user.kind != "member"
+            or user.disabled_at is not None
+        ):
+            raise DomainError("AUTHENTICATION_FAILED", "Invalid credentials.", 401)
+        refresh_record.revoked_at = now
+        return _issue_member_session_tokens(db, user, settings)
 
 
 def issue_mcp_token(

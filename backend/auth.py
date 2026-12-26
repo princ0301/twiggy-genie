@@ -227,6 +227,30 @@ def get_principal(
     )
 
 
+def get_refresh_principal(request: Request, db: Session, settings: Settings | None = None) -> Principal:
+    settings = settings or get_settings()
+    token = request.cookies.get(settings.refresh_cookie_name)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+    principal = decode_token(
+        token,
+        db,
+        audience=settings.jwt_audience,
+        required_scopes={"refresh"},
+        settings=settings,
+    )
+    if principal.channel != "refresh":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    return Principal(
+        user_id=principal.user_id,
+        session_id=principal.session_id,
+        jti=principal.jti,
+        channel=principal.channel,
+        scopes=principal.scopes,
+        auth_method="cookie",
+    )
+
+
 def enforce_cookie_csrf(request: Request, principal: Principal, settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     if principal.auth_method != "cookie":

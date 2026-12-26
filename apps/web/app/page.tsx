@@ -19,12 +19,29 @@ function csrf() {
   return document.cookie.split("; ").find((part) => part.startsWith("twiggy_csrf="))?.split("=")[1] ?? "";
 }
 
+async function refreshSession(): Promise<boolean> {
+  const response = await fetch(`${API}/api/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf() },
+    body: "{}",
+  });
+  return response.ok;
+}
+
 async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
-  const token = csrf();
-  if (token) headers.set("X-CSRF-Token", decodeURIComponent(token));
-  const response = await fetch(`${API}${path}`, { ...init, headers, credentials: "include" });
+  const request = () => {
+    const headers = new Headers(init.headers);
+    headers.set("Content-Type", "application/json");
+    const token = csrf();
+    if (token) headers.set("X-CSRF-Token", decodeURIComponent(token));
+    return fetch(`${API}${path}`, { ...init, headers, credentials: "include" });
+  };
+  let response = await request();
+  const method = (init.method ?? "GET").toUpperCase();
+  if (response.status === 401 && (method === "GET" || method === "HEAD") && await refreshSession()) {
+    response = await request();
+  }
   const body = response.status === 204 ? null : await response.json();
   if (!response.ok) throw new Error(body?.error?.message ?? "Request failed");
   return body as T;
@@ -108,7 +125,9 @@ export default function Home() {
     setMessages((previous) => [...previous, { role: "user", text: value }]);
     const requestId = crypto.randomUUID();
     try {
-      const response = await fetch(`${API}/api/genie/threads/${threadId}/turn`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf(), "X-Request-ID": requestId }, body: JSON.stringify({ text: value, request_id: requestId }) });
+      const requestTurn = () => fetch(`${API}/api/genie/threads/${threadId}/turn`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf()), "X-Request-ID": requestId }, body: JSON.stringify({ text: value, request_id: requestId }) });
+      let response = await requestTurn();
+      if (response.status === 401 && await refreshSession()) response = await requestTurn();
       if (!response.ok || !response.body) throw new Error("Genie stream could not start");
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let pending = ""; const events: EventMessage[] = []; let assistantText = "";
       setMessages((previous) => [...previous, { role: "assistant", text: "", events }]);

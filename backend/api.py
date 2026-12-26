@@ -26,7 +26,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.auth import Principal, enforce_cookie_csrf, get_principal, revoke_session
+from backend.auth import Principal, enforce_cookie_csrf, get_principal, get_refresh_principal, revoke_session
 from backend.commerce import (
     _open_handle,
     apply_budget_override,
@@ -97,13 +97,14 @@ from backend.schemas import (
 from backend.service import (
     DomainError,
     add_address,
-    authenticate_member,
+    authenticate_member_session_tokens,
     create_eval_token,
-    create_member_token,
+    create_member_session_tokens,
     issue_mcp_token,
     list_addresses,
     preference_context,
     profile_view,
+    rotate_member_session_tokens,
     select_address,
     update_profile,
 )
@@ -397,7 +398,7 @@ def _allow_rate(db: Session, local: SlidingWindowLimiter, key: str, limit: int) 
     return False
 
 
-def _set_session_cookies(response: Response, token: str, settings: Settings) -> None:
+def _set_session_cookies(response: Response, token: str, refresh_token: str, settings: Settings) -> None:
     csrf = secrets.token_urlsafe(24)
     response.set_cookie(
         settings.session_cookie_name,
@@ -409,12 +410,21 @@ def _set_session_cookies(response: Response, token: str, settings: Settings) -> 
         path="/",
     )
     response.set_cookie(
+        settings.refresh_cookie_name,
+        refresh_token,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        max_age=settings.refresh_token_minutes * 60,
+        path="/",
+    )
+    response.set_cookie(
         settings.csrf_cookie_name,
         csrf,
         httponly=False,
         secure=settings.cookie_secure,
         samesite="lax",
-        max_age=settings.access_token_minutes * 60,
+        max_age=settings.refresh_token_minutes * 60,
         path="/",
     )
 
@@ -615,11 +625,13 @@ def create_app(
                 content={"error": {"code": "RATE_LIMITED", "message": "Try again later."}},
             )
         try:
-            token = create_member_token(db, payload.profile, str(payload.email), payload.password, settings)
+            token, refresh_token = create_member_session_tokens(
+                db, payload.profile, str(payload.email), payload.password, settings
+            )
         except IntegrityError as exc:
             db.rollback()
             raise DomainError("EMAIL_IN_USE", "Unable to create account with those credentials.", 409) from exc
-        _set_session_cookies(response, token, settings)
+        _set_session_cookies(response, token, refresh_token, settings)
         return TokenResponse(token=token)
 
     @app.post("/api/auth/login", response_model=TokenResponse)
@@ -632,9 +644,22 @@ def create_app(
                 headers={"Retry-After": "60"},
                 content={"error": {"code": "RATE_LIMITED", "message": "Try again later."}},
             )
-        token = authenticate_member(db, str(payload.email), payload.password, settings)
-        _set_session_cookies(response, token, settings)
+        token, refresh_token = authenticate_member_session_tokens(db, str(payload.email), payload.password, settings)
+        _set_session_cookies(response, token, refresh_token, settings)
         return TokenResponse(token=token)
+
+    @app.post("/api/auth/refresh", status_code=204)
+    def refresh_session(
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> Response:
+        principal = get_refresh_principal(request, db, settings)
+        enforce_cookie_csrf(request, principal, settings)
+        token, refresh_token = rotate_member_session_tokens(db, principal, settings)
+        _set_session_cookies(response, token, refresh_token, settings)
+        response.status_code = status.HTTP_204_NO_CONTENT
+        return response
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(
