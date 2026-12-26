@@ -560,6 +560,13 @@ def _text_city(text: str) -> str | None:
     return names[match.group(1).casefold()] if match else None
 
 
+def _city_name(value: Any) -> str | None:
+    if not value:
+        return None
+    names = {**{city.casefold(): city for city in CITIES}, **_CITY_ALIASES}
+    return names.get(str(value).strip().casefold())
+
+
 def _text_diet(text: str) -> str | None:
     """Return an explicitly stated diet. "Veg" inside a dish name does not count."""
 
@@ -1346,6 +1353,11 @@ def _normalize_intent(
         normalized["budget"] = math.floor(normalized["budget"])
     if text_budget is not None:
         normalized["budget"], normalized["budget_inclusive"] = text_budget
+        if re.search(r"\b(?:per|each)\s+(?:item|dish|portion|serving)\b", source_text, re.IGNORECASE):
+            normalized["budget"] *= text_quantity or 1
+        if re.search(r"\b(?:increase|raise|bump|expand|higher)\b[^,.;!?]{0,30}\b(?:budget|limit|cap|spend)\b", source_text, re.IGNORECASE):
+            normalized["operation"] = "constraint_revision"
+            normalized["explicit_constraint_revision"] = True
     elif isinstance(normalized.get("budget"), int):
         # "Spice limit 5" is not also a budget of INR 5.
         proposed = normalized["budget"]
@@ -1408,6 +1420,8 @@ def _normalize_intent(
             reference = None
         if reference and restaurant_reference and reference.casefold() in restaurant_reference.casefold():
             reference = None
+        if _city_name(reference) is not None:
+            reference = None
         if reference:
             reference = _with_variant(reference, source_text)
         normalized["dish_reference"] = normalized["query"] = reference
@@ -1415,6 +1429,8 @@ def _normalize_intent(
     if source_text and not restaurant_reference and normalized.get("restaurant_reference"):
         if _is_generic_restaurant(str(normalized["restaurant_reference"]), normalized.get("dish_reference")):
             normalized["restaurant_reference"] = None
+    if _city_name(normalized.get("restaurant_reference")) is not None:
+        normalized["restaurant_reference"] = None
     unresolved = set(normalized.get("unresolved_fields", [])) - _INTERNAL_FIELDS
     if reference_resolved:
         unresolved.discard("dish_reference")
@@ -2532,6 +2548,12 @@ class GenieAgent:
             exact = [item for item, name in names if _catalogue_query(name) == wanted]
             return exact or [item for item, name in names if wanted in name]
 
+        def ordinal_index(text: str) -> int | None:
+            match = re.search(r"\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th)\b", text, re.IGNORECASE)
+            if not match:
+                return None
+            return {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3, "fifth": 4, "5th": 4}[match.group(1).casefold()]
+
         def resolve_line(
             intent: dict[str, Any], cart: dict[str, Any], checkpoint: dict[str, Any], *, replacing: bool = False
         ) -> dict[str, Any] | None:
@@ -2574,6 +2596,15 @@ class GenieAgent:
             """The named version is unavailable: show the others and let the user choose."""
 
             intent = current["intent"]
+            ordinal = ordinal_index(current["text"])
+            remembered = current.get("checkpoint", {}).get("last_recommendations", [])
+            if ordinal is not None and ordinal < len(remembered):
+                selected = remembered[ordinal]
+                if isinstance(selected, dict) and selected.get("name"):
+                    intent["query"] = intent["dish_reference"] = selected["name"]
+                    if re.search(r"\b(?:add|order|buy|get|take|put)\b", current["text"], re.IGNORECASE):
+                        intent["operation"] = "add"
+                        intent["quantity"] = intent.get("quantity") or 1
             wanted = str(intent.get("dish_reference") or intent.get("query") or "")
             if not _split_variant(wanted)[1]:
                 return False
@@ -3344,6 +3375,10 @@ class GenieAgent:
                         return current
 
         async def finalize(current: AgentState) -> AgentState:
+            recommendations = next(
+                (event.get("data", {}).get("items") for event in reversed(current.get("events", [])) if event.get("kind") == "assistant_recommendation"),
+                None,
+            )
             current["checkpoint"] = {
                 **current.get("checkpoint", {}),
                 "pending_confirmation": current.get("pending_confirmation"),
@@ -3383,6 +3418,12 @@ class GenieAgent:
                     ),
                 },
             }
+            if isinstance(recommendations, list) and recommendations:
+                current["checkpoint"]["last_recommendations"] = [
+                    {"id": item.get("id"), "name": item.get("name")}
+                    for item in recommendations
+                    if isinstance(item, dict) and item.get("name")
+                ]
             current["events"].append(
                 {
                     "kind": "turn_complete",

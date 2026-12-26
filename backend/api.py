@@ -69,6 +69,7 @@ from backend.schemas import (
     AddressCreate,
     AddressList,
     AddressSelectionRequest,
+    AddressUpdate,
     BudgetOverrideChallengeRequest,
     BudgetOverrideRequest,
     CartItemInput,
@@ -100,12 +101,14 @@ from backend.service import (
     authenticate_member_session_tokens,
     create_eval_token,
     create_member_session_tokens,
+    delete_address,
     issue_mcp_token,
     list_addresses,
     preference_context,
     profile_view,
     rotate_member_session_tokens,
     select_address,
+    update_address,
     update_profile,
 )
 
@@ -673,6 +676,7 @@ def create_app(
         db.commit()
         response.status_code = status.HTTP_204_NO_CONTENT
         response.delete_cookie(settings.session_cookie_name, path="/")
+        response.delete_cookie(settings.refresh_cookie_name, path="/")
         response.delete_cookie(settings.csrf_cookie_name, path="/")
         return response
 
@@ -718,6 +722,28 @@ def create_app(
     @app.get("/api/addresses", response_model=AddressList)
     def get_addresses(principal: Principal = Depends(_profile_principal), db: Session = Depends(get_db)):
         return {"items": list_addresses(db, principal.user_id)}
+
+    @app.patch("/api/addresses/{address_id}", response_model=dict)
+    def patch_address(
+        address_id: uuid.UUID,
+        payload: AddressUpdate,
+        request: Request,
+        principal: Principal = Depends(_profile_principal),
+        db: Session = Depends(get_db),
+    ):
+        enforce_cookie_csrf(request, principal, settings)
+        return update_address(db, principal.user_id, address_id, payload)
+
+    @app.delete("/api/addresses/{address_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def remove_address(
+        address_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(_profile_principal),
+        db: Session = Depends(get_db),
+    ) -> Response:
+        enforce_cookie_csrf(request, principal, settings)
+        delete_address(db, principal.user_id, address_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.put("/api/profile/address", response_model=ProfileView)
     def put_address(

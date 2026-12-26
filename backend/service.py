@@ -22,7 +22,7 @@ from backend.models import (
     Restaurant,
     User,
 )
-from backend.schemas import AddressCreate, ProfileInput, ProfilePatch
+from backend.schemas import AddressCreate, AddressUpdate, ProfileInput, ProfilePatch
 
 
 class DomainError(Exception):
@@ -295,11 +295,20 @@ def address_view(address: Address) -> dict:
         "label": address.label,
         "address_text": address.address_text,
         "city": address.city,
+        "recipient_name": address.recipient_name,
+        "mobile_number": address.mobile_number,
+        "house_flat_number": address.house_flat_number,
+        "building_society_name": address.building_society_name,
+        "street_locality": address.street_locality,
+        "landmark": address.landmark,
+        "state": address.state,
+        "postal_code": address.postal_code,
         "lat": float(address.lat),
         "lng": float(address.lng),
         "version": address.version,
         "source": address.source,
         "active": address.active,
+        "estimate_precision": "city_approximate",
     }
 
 
@@ -352,19 +361,116 @@ def add_address(db: Session, user_id: uuid.UUID, payload: AddressCreate) -> dict
             raise DomainError("NOT_FOUND", "Profile not found.", 404)
         if payload.city != profile.city:
             raise DomainError("CITY_MISMATCH", "Address city must match the profile city.", 422)
+        if payload.address_text is None and not all(
+            getattr(payload, field) for field in (
+                "recipient_name", "mobile_number", "house_flat_number", "building_society_name",
+                "street_locality", "state", "postal_code",
+            )
+        ):
+            raise DomainError("INVALID_ADDRESS", "Complete the required delivery address fields.")
+        # New structured addresses deliberately use only a supported city-level
+        # estimate. Preserve coordinates from legacy/evaluation API callers so
+        # existing fixtures remain stable; the web form never accepts them.
+        lat, lng = (
+            (float(payload.lat), float(payload.lng))
+            if payload.address_text is not None and payload.lat is not None and payload.lng is not None
+            else _median_coordinates(db, payload.city)
+        )
+        address_text = payload.address_text or ", ".join(
+            part for part in (
+                payload.house_flat_number,
+                payload.building_society_name,
+                payload.street_locality,
+                payload.landmark,
+                payload.city,
+                payload.state,
+                payload.postal_code,
+            ) if part
+        )
         address = Address(
             user_id=user_id,
             label=payload.label,
-            address_text=payload.address_text,
+            address_text=address_text,
             city=payload.city,
-            lat=payload.lat,
-            lng=payload.lng,
+            recipient_name=payload.recipient_name,
+            mobile_number=payload.mobile_number,
+            house_flat_number=payload.house_flat_number,
+            building_society_name=payload.building_society_name,
+            street_locality=payload.street_locality,
+            landmark=payload.landmark,
+            state=payload.state,
+            postal_code=payload.postal_code,
+            lat=lat,
+            lng=lng,
             source="user",
             active=True,
         )
         db.add(address)
         db.flush()
     return address_view(address)
+
+
+def update_address(db: Session, user_id: uuid.UUID, address_id: uuid.UUID, payload: AddressUpdate) -> dict:
+    with db.begin():
+        address = db.scalar(
+            select(Address)
+            .where(Address.id == address_id, Address.user_id == user_id, Address.active.is_(True))
+            .with_for_update()
+        )
+        if address is None:
+            raise DomainError("NOT_FOUND", "Address not found.", 404)
+        if address.version != payload.expected_version:
+            raise DomainError(
+                "ADDRESS_CHANGED", "Address changed. Reload and retry.", 409, {"version": address.version}
+            )
+        if payload.city != address.city:
+            profile = db.get(Profile, user_id)
+            if profile is None or payload.city != profile.city:
+                raise DomainError("CITY_MISMATCH", "Address city must match the profile city.", 422)
+        lat, lng = _median_coordinates(db, payload.city)
+        address.label = payload.label
+        address.city = payload.city
+        address.recipient_name = payload.recipient_name
+        address.mobile_number = payload.mobile_number
+        address.house_flat_number = payload.house_flat_number
+        address.building_society_name = payload.building_society_name
+        address.street_locality = payload.street_locality
+        address.landmark = payload.landmark
+        address.state = payload.state
+        address.postal_code = payload.postal_code
+        address.address_text = payload.address_text or ", ".join(
+            part
+            for part in (
+                payload.house_flat_number,
+                payload.building_society_name,
+                payload.street_locality,
+                payload.landmark,
+                payload.city,
+                payload.state,
+                payload.postal_code,
+            )
+            if part
+        )
+        address.lat, address.lng = lat, lng
+        address.version += 1
+    return address_view(address)
+
+
+def delete_address(db: Session, user_id: uuid.UUID, address_id: uuid.UUID) -> None:
+    with db.begin():
+        profile = db.scalar(select(Profile).where(Profile.user_id == user_id).with_for_update())
+        address = db.scalar(
+            select(Address)
+            .where(Address.id == address_id, Address.user_id == user_id, Address.active.is_(True))
+            .with_for_update()
+        )
+        cart = db.scalar(select(Cart).where(Cart.user_id == user_id).with_for_update())
+        if profile is None or address is None or cart is None:
+            raise DomainError("NOT_FOUND", "Address not found.", 404)
+        if profile.active_address_id == address.id or cart.address_id == address.id:
+            raise DomainError("ACTIVE_ADDRESS", "Select another delivery address before deleting this one.", 409)
+        address.active = False
+        address.version += 1
 
 
 def select_address(db: Session, user_id: uuid.UUID, address_id: uuid.UUID, expected_version: int) -> dict:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any, Literal
 from uuid import UUID
 
@@ -168,10 +167,20 @@ class ProfilePatch(StrictModel):
 
 class AddressCreate(StrictModel):
     label: str = Field(min_length=1, max_length=80)
-    address_text: str = Field(min_length=1, max_length=500)
+    # Legacy clients may still submit address_text/lat/lng. The web UI uses the
+    # structured fields below and the service derives city-level coordinates.
+    address_text: str | None = Field(default=None, min_length=1, max_length=500)
     city: str
-    lat: StrictFloat = Field(ge=-90, le=90)
-    lng: StrictFloat = Field(ge=-180, le=180)
+    recipient_name: str | None = Field(default=None, min_length=1, max_length=120)
+    mobile_number: str | None = Field(default=None, min_length=7, max_length=15)
+    house_flat_number: str | None = Field(default=None, min_length=1, max_length=80)
+    building_society_name: str | None = Field(default=None, min_length=1, max_length=160)
+    street_locality: str | None = Field(default=None, min_length=1, max_length=200)
+    landmark: str | None = Field(default=None, max_length=160)
+    state: str | None = Field(default=None, min_length=1, max_length=80)
+    postal_code: str | None = Field(default=None, min_length=6, max_length=6)
+    lat: StrictFloat | None = Field(default=None, ge=-90, le=90)
+    lng: StrictFloat | None = Field(default=None, ge=-180, le=180)
 
     @field_validator("city")
     @classmethod
@@ -180,12 +189,23 @@ class AddressCreate(StrictModel):
             raise ValueError("city must be one of the supported delivery cities")
         return value
 
-    @field_validator("lat", "lng")
+    @field_validator("mobile_number")
     @classmethod
-    def finite_coordinate(cls, value: float) -> float:
-        if not math.isfinite(value):
-            raise ValueError("coordinates must be finite")
+    def valid_mobile(cls, value: str | None) -> str | None:
+        if value is not None and not value.isdigit():
+            raise ValueError("mobile number must contain digits only")
         return value
+
+    @field_validator("postal_code")
+    @classmethod
+    def valid_postal_code(cls, value: str | None) -> str | None:
+        if value is not None and (not value.isdigit() or len(value) != 6):
+            raise ValueError("PIN code must contain exactly six digits")
+        return value
+
+
+class AddressUpdate(AddressCreate):
+    expected_version: StrictInt = Field(ge=1)
 
 
 class AddressSelectionRequest(StrictModel):
@@ -206,6 +226,7 @@ class AddressView(AddressCreate):
     version: int
     source: Literal["user", "eval_fixture"]
     active: bool
+    estimate_precision: Literal["city_approximate"] = "city_approximate"
 
 
 class ProfileView(StrictModel):

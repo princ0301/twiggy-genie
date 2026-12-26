@@ -26,3 +26,12 @@ h1, h2, h3, p { margin-top: 0; } h1 { font-size: clamp(30px, 4vw, 44px); letter-
 @media (max-width: 340px) { .topbar { padding: 0 10px; }.brand { font-size: 16px; }.messages { padding-left: 10px; padding-right: 10px; }.composer { padding-left: 10px; padding-right: 10px; }.message { max-width: 95%; }.cart-panel { padding-left: 12px; padding-right: 12px; } }
 
 .order-history { display: grid; gap: 8px; margin-top: 28px; }.order-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; text-align: left; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }.order-row small { grid-column: 1 / -1; color: var(--muted); }.profile-drawer label { display: grid; gap: 5px; margin-top: 12px; font-size: 12px; color: var(--muted); }.profile-drawer input, .profile-drawer select { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: var(--ink); background: #fff; }.profile-drawer .primary { width: 100%; margin-top: 16px; }
+/* Accessible structured address cards and mobile profile drawer. */
+.address-card { display: grid; gap: 9px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.address-card.selected { border-color: #7354db; background: #faf8ff; }
+.address-card small { display: block; margin-top: 4px; color: var(--muted); line-height: 1.35; }
+.address-default { margin-left: 8px; color: #426b4b; font-size: 11px; }
+.address-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.address-actions button { border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 7px 9px; color: var(--ink); }
+.address-form { margin-top: 18px; }
+@media (max-width: 700px) { .top-actions .ghost:first-of-type { display: inline-block; } .profile-drawer { left: 0; right: 0; top: 64px; width: 100%; max-height: calc(100vh - 64px); border-radius: 18px 18px 0 0; padding: 20px 16px 32px; } .profile-drawer .close { min-width: 44px; min-height: 44px; } }

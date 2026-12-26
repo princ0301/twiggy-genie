@@ -181,7 +181,10 @@ def test_cookie_logout_revokes_session_and_children(client: TestClient) -> None:
         assert child.channel == "external"
     csrf = response.cookies.get("twiggy_csrf")
     assert csrf
-    assert client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf}).status_code == 204
+    logout = client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert logout.status_code == 204
+    cookie_header = logout.headers.get("set-cookie", "")
+    assert "twiggy_refresh" in cookie_header and "Max-Age=0" in cookie_header
     assert client.get("/api/profile").status_code == 401
     with factory() as session:
         with pytest.raises(HTTPException) as error:
